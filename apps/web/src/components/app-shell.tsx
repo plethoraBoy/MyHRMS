@@ -174,66 +174,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           collapsed ? "w-20" : "w-64",
         )}
       >
-        <div className={cx("flex items-center gap-3 px-2 py-3", collapsed && "justify-center px-0")}>
+        <div className={cx("flex items-center gap-2 px-2 py-2", collapsed ? "justify-center px-0" : "justify-end")}>
+          <TooltipTrigger>
+            <Button
+              variant="ghost"
+              size="small"
+              iconOnly
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
+              onClick={toggleSidebar}
+            />
+            <Tooltip placement="right">{collapsed ? "Expand sidebar" : "Collapse sidebar"}</Tooltip>
+          </TooltipTrigger>
+        </div>
+
+        <div className={cx("flex items-center gap-3 px-2 pb-3", collapsed && "justify-center px-0")}>
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-950 text-body-medium text-text-white">
             D
           </span>
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-title-3-semibold text-text-primary">Dorcos HR</p>
-              <p className="truncate text-caption-1-regular text-text-tertiary">
-                Workforce platform
-              </p>
+              <p className="truncate text-caption-1-regular text-text-tertiary">Workforce platform</p>
             </div>
           )}
         </div>
 
-        <div className="mt-4 flex-1">
+        <div className="mt-2 flex-1">
           <NavList pathname={pathname} sections={sections} collapsed={collapsed} />
-        </div>
-
-        <div className="flex flex-col gap-2 border-t border-separator-border pt-3">
-          <TooltipTrigger>
-            <Button
-              variant={collapsed ? "ghost" : "secondary"}
-              size="small"
-              iconOnly={collapsed}
-              className={cx(!collapsed && "w-full justify-start")}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
-              onClick={toggleSidebar}
-            >
-              {!collapsed && "Collapse"}
-            </Button>
-            {collapsed && <Tooltip placement="right">Expand sidebar</Tooltip>}
-          </TooltipTrigger>
-
-          <div className={cx("flex items-center gap-3 px-2 py-2", collapsed && "justify-center px-0")}>
-            <Avatar size="sm" initials={initials(user?.fullName ?? "User")} />
-            {!collapsed && (
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-body-2-medium text-text-primary">{user?.fullName}</p>
-                <p className="truncate text-caption-1-regular text-text-tertiary">
-                  {user?.roles[0]?.replaceAll("_", " ") ?? "member"}
-                </p>
-              </div>
-            )}
-          </div>
-
-          <TooltipTrigger>
-            <Button
-              variant="ghost"
-              size="small"
-              iconOnly={collapsed}
-              className={cx(!collapsed && "w-full justify-start")}
-              aria-label="Sign out"
-              leadingIcon={RiLogoutBoxRLine}
-              onClick={signOut}
-            >
-              {!collapsed && "Sign out"}
-            </Button>
-            {collapsed && <Tooltip placement="right">Sign out</Tooltip>}
-          </TooltipTrigger>
         </div>
       </aside>
 
