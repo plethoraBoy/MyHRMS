@@ -169,6 +169,31 @@ Goal weights per employee/cycle cannot exceed 100%. Reviews are final once compl
 | POST | `/enrollments/{id}/status` | owner (cancel) / `learning.manage` | enrolled→attended→completed, cancel, no-show; score 0–100 |
 | GET/POST | `/certifications` | view / `learning.manage` | scoped list with computed expiry state; HR issues |
 
+## Expenses (`/api/v1/expenses`)
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET/POST | `/categories` | view / `expense.manage` | categories with optional per-claim cap (NUMERIC) |
+| GET/POST | `/claims` | view / `expense.submit` | scoped claims; itemized lines stored as NUMERIC |
+| GET | `/claims/{id}` | owner or staff | claim + items |
+| POST | `/claims/{id}/status` | owner (submit/cancel) / `expense.approve` | submit → approve/reject → reimburse; authorization checked before the state machine |
+
+## Service desk (`/api/v1/servicedesk`)
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/me` | `servicedesk.view` | caller's linked employee id (nullable) |
+| GET/POST | `/categories` | view / `servicedesk.manage` | active ticket categories |
+| GET/POST | `/tickets` | view / `servicedesk.submit` | scoped tickets (own, or whole tenant for staff); `status`/`priority` filters |
+| GET | `/tickets/{id}` | requester or staff | ticket + comments; internal notes hidden from requesters |
+| POST | `/tickets/{id}/status` | staff / requester cancel+reopen | `{status, note?}`; lifecycle `open→in_progress→resolved→closed`, requester may cancel or reopen |
+| POST | `/tickets/{id}/assign` | `servicedesk.manage` | `{assignee_user_id}` (null unassigns) |
+| POST | `/tickets/{id}/comments` | requester or staff | `{body, is_internal?}`; internal notes require `servicedesk.manage` |
+
+Requester identity is resolved from the employee service (`/internal/employees/by-user`).
+Transitions are validated after authorization so unauthorized callers get 403, never a
+state hint.
+
 ## Health
 
 `GET /healthz` (liveness) and `GET /readyz` (database reachability) on every service

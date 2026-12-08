@@ -365,6 +365,37 @@ export interface ExpenseItemRow {
   receipt_url: string | null;
 }
 
+export interface ServiceDeskCategoryRow {
+  id: string;
+  name: string;
+  description: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface ServiceDeskTicketRow {
+  id: string;
+  employee_id: string;
+  category_id: string | null;
+  subject: string;
+  description: string;
+  priority: "low" | "normal" | "high" | "urgent";
+  status: "open" | "in_progress" | "resolved" | "closed" | "cancelled";
+  assignee_user_id: string | null;
+  resolved_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServiceDeskCommentRow {
+  id: string;
+  author_user_id: string;
+  body: string;
+  is_internal: boolean;
+  created_at: string;
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };

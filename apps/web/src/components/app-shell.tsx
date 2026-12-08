@@ -16,6 +16,7 @@ import {
   RiMoonLine,
   RiNotification3Line,
   RiPaletteLine,
+  RiQuestionAnswerLine,
   RiSettings3Line,
   RiSunLine,
   RiTeamLine,
@@ -64,6 +65,7 @@ const NAV_SECTIONS: { label: string; items: { href: string; label: string; icon:
   {
     label: "Workspace",
     items: [
+      { href: "/servicedesk", label: "Service desk", icon: RiQuestionAnswerLine },
       { href: "/theme", label: "Theme", icon: RiPaletteLine },
       { href: "/settings", label: "Security", icon: RiSettings3Line },
     ],
@@ -81,6 +83,7 @@ function titleFor(pathname: string): string {
   if (pathname.startsWith("/leave")) return "Leave";
   if (pathname.startsWith("/payroll")) return "Payroll";
   if (pathname.startsWith("/expenses")) return "Expenses";
+  if (pathname.startsWith("/servicedesk")) return "Service desk";
   if (pathname.startsWith("/notifications")) return "Notifications";
   if (pathname.startsWith("/theme")) return "Theme";
   if (pathname.startsWith("/settings")) return "Security";

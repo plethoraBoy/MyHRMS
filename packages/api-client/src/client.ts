@@ -10,6 +10,9 @@ import type {
   ExpenseCategoryRow,
   ExpenseClaimRow,
   ExpenseItemRow,
+  ServiceDeskCategoryRow,
+  ServiceDeskTicketRow,
+  ServiceDeskCommentRow,
   GoalRow,
   InterviewRow,
   LearningCertificationRow,
@@ -523,6 +526,36 @@ export const api = {
 
   setExpenseClaimStatus: (id: string, body: { status: string; note?: string }) =>
     request<{ data: ExpenseClaimRow }>(`/api/v1/expenses/claims/${id}/status`, { method: "POST", body }),
+
+  serviceDeskCategories: () =>
+    request<{ data: ServiceDeskCategoryRow[] }>("/api/v1/servicedesk/categories"),
+
+  createServiceDeskCategory: (body: { name: string; description?: string }) =>
+    request<{ data: ServiceDeskCategoryRow }>("/api/v1/servicedesk/categories", { method: "POST", body }),
+
+  serviceDeskTickets: (params: { status?: string; priority?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: ServiceDeskTicketRow[] }>(`/api/v1/servicedesk/tickets${query(params)}`),
+
+  createServiceDeskTicket: (body: {
+    subject: string;
+    description?: string;
+    category_id?: string;
+    priority?: string;
+  }) => request<{ data: ServiceDeskTicketRow }>("/api/v1/servicedesk/tickets", { method: "POST", body }),
+
+  serviceDeskTicket: (id: string) =>
+    request<{ data: { ticket: ServiceDeskTicketRow; comments: ServiceDeskCommentRow[] } }>(
+      `/api/v1/servicedesk/tickets/${id}`,
+    ),
+
+  setServiceDeskTicketStatus: (id: string, body: { status: string; note?: string }) =>
+    request<{ data: ServiceDeskTicketRow }>(`/api/v1/servicedesk/tickets/${id}/status`, { method: "POST", body }),
+
+  assignServiceDeskTicket: (id: string, body: { assignee_user_id: string | null }) =>
+    request<{ data: ServiceDeskTicketRow }>(`/api/v1/servicedesk/tickets/${id}/assign`, { method: "POST", body }),
+
+  addServiceDeskComment: (id: string, body: { body: string; is_internal?: boolean }) =>
+    request<{ data: ServiceDeskCommentRow }>(`/api/v1/servicedesk/tickets/${id}/comments`, { method: "POST", body }),
 };
 
 export type { AuditEntry };

@@ -25,9 +25,9 @@ deferred.
 
 ## Deferred (tracked in IMPLEMENTATION_CHECKLIST.md)
 
-Attendance, payroll, recruitment, onboarding, offboarding, performance, training,
-expenses, documents, HR service desk, notification delivery, reporting exports,
-admin settings, MFA/SSO, file storage, message broker consumption, Kubernetes.
+Onboarding, offboarding, documents, HR service desk reporting/analytics, notification
+delivery channels, reporting exports, admin settings, SSO, file storage, message broker
+consumption, Kubernetes.
 
 ## Documented assumptions
 

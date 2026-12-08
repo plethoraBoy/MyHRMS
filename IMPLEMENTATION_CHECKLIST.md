@@ -1,6 +1,6 @@
 # Enterprise HRMS — Live Implementation Checklist
 
-Last verified: 2026-12-08 against a live local stack (PostgreSQL 17, Redis 7, six
+Last verified: 2026-12-09 against a live local stack (PostgreSQL 17, Redis 7, thirteen
 services, Next.js dev server) and the automated suites.
 
 Scope: one **fully real vertical slice** with full microservice separation, plus the
@@ -21,20 +21,26 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 | Attendance | [x] check-in/out, policy, corrections approval, summaries |
 | Payroll | [x] components, salaries, run lifecycle, payslips, statutory config |
 | Notification | [x] outbox consumer, in-app center, dead letters |
+| Recruitment | [x] requisitions, candidates, applications, stages, interviews, offers |
+| Performance | [x] cycles, competencies, goals, reviews, self/manager assessment, feedback |
+| Learning | [x] programs, courses, sessions, enrollment capacity, certifications |
+| Expenses | [x] categories with caps, itemized claims, approvals, reimbursement |
+| Service desk | [x] categories, tickets, lifecycle, assignment, public/internal comments |
 | Tenant management | [ ] currently covered by bootstrap + org schema |
 | Approval workflow (standalone) | [ ] embedded in leave service |
 | Audit (standalone service) | [ ] query lives in auth service |
-| Attendance / payroll / recruitment / onboarding / offboarding / performance / learning / expenses / documents / HR desk / reporting / integration | [~] attendance, payroll, recruitment and performance backends done (attendance + payroll + recruitment UI); performance UI and the rest pending |
+| Onboarding / offboarding / documents / reporting / integration | [ ] not started |
 
 ## Quality gates (current)
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 71 tests pass (unit + PostgreSQL-backed integration) |
+| `cargo test --workspace` | 81 tests pass (unit + PostgreSQL-backed integration) |
 | `cargo clippy --workspace --all-targets -D warnings` | clean |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |
-| `yarn workspace web build` | passes, 6 routes |
+| `yarn workspace web build` | passes, 15 routes |
+| Live API check through the gateway | service desk: role scoping, lifecycle, internal-note isolation, 403/422 denials |
 | Playwright workflow E2E | passes: hire → apply leave → approve → balance update |
 
 ## Module matrix (this pass)
@@ -53,8 +59,8 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 
 - Standalone Tenant, Approval Workflow and Audit services are not split out yet.
 - No email/SMS delivery channel (in-app only); no WebSocket/SSE push yet.
-- Attendance, payroll, recruitment, onboarding/offboarding, performance, learning,
-  expenses and documents modules are not implemented.
+- Onboarding/offboarding, documents, reporting/analytics and integration modules are
+  not implemented. Documents need an S3-compatible storage backend first.
 - No S3-compatible document storage, no Kubernetes manifests.
 - Stateless JWT: logout cannot revoke a token before expiry; add a refresh-token /
   revocation store for real session management.

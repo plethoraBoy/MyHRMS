@@ -57,6 +57,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
             ("learning", env_or("LEARNING_URL", "http://learning:8090")),
             ("expenses", env_or("EXPENSE_URL", "http://expense:8091")),
+            (
+                "servicedesk",
+                env_or("SERVICEDESK_URL", "http://servicedesk:8092"),
+            ),
         ]),
     };
 

@@ -14,8 +14,8 @@ $env:DATABASE_URL = "postgres://$($vars.POSTGRES_USER):$($vars.POSTGRES_PASSWORD
 foreach ($key in @(
     "JWT_SECRET", "JWT_ISSUER", "ACCESS_TOKEN_TTL_SECONDS", "INTERNAL_SERVICE_TOKEN",
     "REDIS_URL", "AUTH_URL", "ORG_URL", "EMPLOYEE_URL", "LEAVE_URL", "NOTIFICATION_URL",
-    "ATTENDANCE_URL", "PAYROLL_URL", "RECRUITMENT_URL", "PERFORMANCE_URL", "LEARNING_URL", "EXPENSE_URL", "GATEWAY_ADDR", "AUTH_ADDR", "ORG_ADDR", "EMPLOYEE_ADDR",
-    "LEAVE_ADDR", "NOTIFICATION_ADDR", "ATTENDANCE_ADDR", "PAYROLL_ADDR", "RECRUITMENT_ADDR", "PERFORMANCE_ADDR", "LEARNING_ADDR", "EXPENSE_ADDR"
+    "ATTENDANCE_URL", "PAYROLL_URL", "RECRUITMENT_URL", "PERFORMANCE_URL", "LEARNING_URL", "EXPENSE_URL", "SERVICEDESK_URL", "GATEWAY_ADDR", "AUTH_ADDR", "ORG_ADDR", "EMPLOYEE_ADDR",
+    "LEAVE_ADDR", "NOTIFICATION_ADDR", "ATTENDANCE_ADDR", "PAYROLL_ADDR", "RECRUITMENT_ADDR", "PERFORMANCE_ADDR", "LEARNING_ADDR", "EXPENSE_ADDR", "SERVICEDESK_ADDR"
 )) {
     if ($vars.ContainsKey($key)) { Set-Item "env:$key" $vars[$key] }
 }
@@ -32,6 +32,7 @@ $services = @(
     @{ name = "performance"; crate = "hrms-performance" },
     @{ name = "learning"; crate = "hrms-learning" },
     @{ name = "expense"; crate = "hrms-expense" },
+    @{ name = "servicedesk"; crate = "hrms-servicedesk" },
     @{ name = "gateway"; crate = "hrms-gateway" }
 )
 

@@ -244,3 +244,22 @@ export function useExpenseClaim(id: string | null) {
     enabled: id !== null,
   });
 }
+
+export function useServiceDeskCategories() {
+  return useQuery({ queryKey: ["servicedesk", "categories"], queryFn: () => api.serviceDeskCategories() });
+}
+
+export function useServiceDeskTickets(params: { status?: string; priority?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["servicedesk", "tickets", params],
+    queryFn: () => api.serviceDeskTickets(params),
+  });
+}
+
+export function useServiceDeskTicket(id: string | null) {
+  return useQuery({
+    queryKey: ["servicedesk", "ticket", id],
+    queryFn: () => api.serviceDeskTicket(id as string),
+    enabled: id !== null,
+  });
+}

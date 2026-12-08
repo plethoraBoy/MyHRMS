@@ -88,6 +88,7 @@ services:
       PERFORMANCE_URL: ${PERFORMANCE_URL:-http://performance:8089}
       LEARNING_URL: ${LEARNING_URL:-http://learning:8090}
       EXPENSE_URL: ${EXPENSE_URL:-http://expense:8091}
+      SERVICEDESK_URL: ${SERVICEDESK_URL:-http://servicedesk:8092}
     depends_on:
       - auth
       - organization
@@ -100,6 +101,7 @@ services:
       - performance
       - learning
       - expense
+      - servicedesk
     ports: ["8080:8080"]
 
   notification:
@@ -181,6 +183,18 @@ services:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
     ports: ["8091:8091"]
+
+  servicedesk:
+    build: { context: ./backend, dockerfile: services/servicedesk/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${SERVICEDESK_ADDR:-0.0.0.0:8092}
+      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+    depends_on:
+      postgres: { condition: service_healthy }
+      employee: { condition: service_started }
+    ports: ["8092:8092"]
 
 volumes:
   postgres_data:

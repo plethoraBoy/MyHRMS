@@ -30,6 +30,9 @@ export const PERMISSIONS = {
   expenseSubmit: "expense.submit",
   expenseApprove: "expense.approve",
   expenseManage: "expense.manage",
+  serviceDeskView: "servicedesk.view",
+  serviceDeskSubmit: "servicedesk.submit",
+  serviceDeskManage: "servicedesk.manage",
   auditView: "audit.view",  reportsExport: "reports.export",
 } as const;
 
