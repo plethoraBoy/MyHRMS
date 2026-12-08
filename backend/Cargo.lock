@@ -1045,6 +1045,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "hrms-expense"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "hrms-common",
+ "hrms-database",
+ "hrms-security",
+ "reqwest",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "hrms-gateway"
 version = "0.1.0"
 dependencies = [

@@ -225,3 +225,22 @@ export function useLearningCertifications(params: { employee_id?: string; page?:
     queryFn: () => api.learningCertifications(params),
   });
 }
+
+export function useExpenseCategories() {
+  return useQuery({ queryKey: ["expenses", "categories"], queryFn: () => api.expenseCategories() });
+}
+
+export function useExpenseClaims(params: { status?: string; employee_id?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["expenses", "claims", params],
+    queryFn: () => api.expenseClaims(params),
+  });
+}
+
+export function useExpenseClaim(id: string | null) {
+  return useQuery({
+    queryKey: ["expenses", "claim", id],
+    queryFn: () => api.expenseClaim(id as string),
+    enabled: id !== null,
+  });
+}

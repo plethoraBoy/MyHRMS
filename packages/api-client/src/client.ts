@@ -7,6 +7,9 @@ import type {
   Department,
   Employee,
   EmployeeSalaryRow,
+  ExpenseCategoryRow,
+  ExpenseClaimRow,
+  ExpenseItemRow,
   GoalRow,
   InterviewRow,
   LearningCertificationRow,
@@ -499,6 +502,27 @@ export const api = {
     issued_on: string;
     expires_on?: string;
   }) => request<{ data: LearningCertificationRow }>("/api/v1/learning/certifications", { method: "POST", body }),
+
+  expenseCategories: () =>
+    request<{ data: ExpenseCategoryRow[] }>("/api/v1/expenses/categories"),
+
+  createExpenseCategory: (body: { name: string; max_amount_per_item?: string }) =>
+    request<{ data: ExpenseCategoryRow }>("/api/v1/expenses/categories", { method: "POST", body }),
+
+  expenseClaims: (params: { status?: string; employee_id?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: ExpenseClaimRow[] }>(`/api/v1/expenses/claims${query(params)}`),
+
+  createExpenseClaim: (body: {
+    title: string;
+    currency?: string;
+    items: Array<{ category_id: string; expense_date: string; amount: string; description?: string }>;
+  }) => request<{ data: ExpenseClaimRow }>("/api/v1/expenses/claims", { method: "POST", body }),
+
+  expenseClaim: (id: string) =>
+    request<{ data: { claim: ExpenseClaimRow; items: ExpenseItemRow[] } }>(`/api/v1/expenses/claims/${id}`),
+
+  setExpenseClaimStatus: (id: string, body: { status: string; note?: string }) =>
+    request<{ data: ExpenseClaimRow }>(`/api/v1/expenses/claims/${id}/status`, { method: "POST", body }),
 };
 
 export type { AuditEntry };

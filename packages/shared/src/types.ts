@@ -333,6 +333,38 @@ export interface LearningCertificationRow {
   state: "valid" | "expiring_soon" | "expired" | "no_expiry";
 }
 
+export interface ExpenseCategoryRow {
+  id: string;
+  name: string;
+  max_amount_per_item: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface ExpenseClaimRow {
+  id: string;
+  employee_id: string;
+  title: string;
+  currency: string;
+  total_amount: string;
+  status: "draft" | "submitted" | "approved" | "rejected" | "reimbursed" | "cancelled";
+  submitted_at: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  reimbursed_at: string | null;
+  created_at: string;
+}
+
+export interface ExpenseItemRow {
+  id: string;
+  category_id: string;
+  expense_date: string;
+  amount: string;
+  description: string;
+  receipt_url: string | null;
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };

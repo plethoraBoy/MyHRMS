@@ -11,6 +11,7 @@ import {
   RiLogoutBoxRLine,
   RiMenuFoldLine,
   RiMenuUnfoldLine,
+  RiMoneyDollarCircleLine,
   RiMoneyRupeeCircleLine,
   RiMoonLine,
   RiNotification3Line,
@@ -55,7 +56,10 @@ const NAV_SECTIONS: { label: string; items: { href: string; label: string; icon:
   },
   {
     label: "Finance",
-    items: [{ href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine }],
+    items: [
+      { href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine },
+      { href: "/expenses", label: "Expenses", icon: RiMoneyDollarCircleLine },
+    ],
   },
   {
     label: "Workspace",
@@ -76,6 +80,7 @@ function titleFor(pathname: string): string {
   if (pathname.startsWith("/learning")) return "Learning";
   if (pathname.startsWith("/leave")) return "Leave";
   if (pathname.startsWith("/payroll")) return "Payroll";
+  if (pathname.startsWith("/expenses")) return "Expenses";
   if (pathname.startsWith("/notifications")) return "Notifications";
   if (pathname.startsWith("/theme")) return "Theme";
   if (pathname.startsWith("/settings")) return "Security";
