@@ -38,6 +38,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
             ("employees", env_or("EMPLOYEE_URL", "http://employee:8083")),
             ("leave", env_or("LEAVE_URL", "http://leave:8084")),
+            (
+                "notifications",
+                env_or("NOTIFICATION_URL", "http://notification:8085"),
+            ),
         ]),
     };
 

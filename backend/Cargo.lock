@@ -921,6 +921,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "uuid",
@@ -1009,6 +1010,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "hrms-notification"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "hrms-common",
+ "hrms-database",
+ "hrms-security",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "hrms-organization"
 version = "0.1.0"
 dependencies = [
@@ -1022,6 +1043,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "uuid",

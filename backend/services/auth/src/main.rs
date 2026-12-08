@@ -1,7 +1,4 @@
-mod api;
-mod bootstrap;
-mod policy;
-
+use hrms_auth::{api, bootstrap};
 use hrms_database::bind_addr;
 use hrms_security::JwtConfig;
 

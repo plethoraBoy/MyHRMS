@@ -239,6 +239,9 @@ async fn apply(
     }
     let days = policy::working_days(body.start_date, body.end_date)?;
     let year = policy::balance_year(body.start_date);
+    // Resolve cross-service data before opening the transaction: never hold
+    // database locks while waiting on another service.
+    let approver_user_id = resolve_manager(&clients, tenant, employee.id).await;
 
     let accrual: Option<Decimal> = sqlx::query_scalar(
         r#"SELECT accrual_per_year FROM leave.leave_types
@@ -357,7 +360,13 @@ async fn apply(
         "leave_request",
         request.id,
         "leave.requested",
-        serde_json::json!({ "employee_id": employee.id, "days": days }),
+        serde_json::json!({
+            "request_id": request.id,
+            "employee_id": employee.id,
+            "days": days,
+            // Recipient is resolved by the owning service, not guessed by consumers.
+            "approver_user_id": approver_user_id,
+        }),
     )
     .await
     .map_err(map_db_error)?;
@@ -495,7 +504,12 @@ async fn decide(
         "leave_request",
         id,
         "leave.decided",
-        serde_json::json!({ "status": new_status, "actor_id": user.user_id() }),
+        serde_json::json!({
+            "request_id": id,
+            "status": new_status,
+            "actor_id": user.user_id(),
+            "recipient_id": request.requested_by,
+        }),
     )
     .await
     .map_err(map_db_error)?;

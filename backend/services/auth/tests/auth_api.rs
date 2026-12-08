@@ -1,0 +1,236 @@
+//! Database-backed API tests for the auth service.
+//! Requires DATABASE_URL (see backend/.env.example); #[sqlx::test] creates an
+//! isolated database per test and applies backend/migrations.
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
+use hrms_auth::api;
+use hrms_security::{JwtConfig, hash_password, issue};
+use serde_json::Value;
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct-password-123";
+const INTERNAL_TOKEN: &str = "integration-internal-token";
+
+fn jwt_config() -> JwtConfig {
+    JwtConfig {
+        secret: "integration-test-secret-at-least-32b".into(),
+        issuer: "hrms-test".into(),
+    }
+}
+
+fn app(db: PgPool) -> Router {
+    api::router(db, jwt_config(), INTERNAL_TOKEN.into())
+}
+
+async fn seed_tenant(db: &PgPool, slug: &str) -> Uuid {
+    sqlx::query_scalar("INSERT INTO org.tenants (name, slug) VALUES ($1, $1) RETURNING id")
+        .bind(slug)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+async fn seed_user(db: &PgPool, tenant: Uuid, email: &str, roles: &[&str]) -> Uuid {
+    let hash = hash_password(PASSWORD).unwrap();
+    let user: Uuid = sqlx::query_scalar(
+        "INSERT INTO auth.users (tenant_id, email, full_name, password_hash) VALUES ($1,$2,$3,$4) RETURNING id",
+    )
+    .bind(tenant)
+    .bind(email)
+    .bind("Test User")
+    .bind(hash)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    for role in roles {
+        sqlx::query(
+            "INSERT INTO auth.user_roles (user_id, role_id)
+             SELECT $1, id FROM auth.roles WHERE name = $2 AND tenant_id IS NULL",
+        )
+        .bind(user)
+        .bind(role)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+    user
+}
+
+async fn post_json(app: Router, uri: &str, body: Value) -> (StatusCode, Value) {
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+fn login_body(tenant: &str, email: &str, password: &str) -> Value {
+    serde_json::json!({ "tenant_slug": tenant, "email": email, "password": password })
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn login_returns_token_with_role_permissions(db: PgPool) {
+    let tenant = seed_tenant(&db, "acme").await;
+    seed_user(&db, tenant, "employee@acme.test", &["employee"]).await;
+
+    let (status, body) = post_json(
+        app(db),
+        "/api/v1/auth/login",
+        login_body("acme", "employee@acme.test", PASSWORD),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let data = &body["data"];
+    assert!(!data["access_token"].as_str().unwrap().is_empty());
+    assert_eq!(data["tenant_id"].as_str().unwrap(), tenant.to_string());
+    assert!(
+        data["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "leave.apply")
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn five_failures_lock_the_account_even_for_the_right_password(db: PgPool) {
+    let tenant = seed_tenant(&db, "acme").await;
+    seed_user(&db, tenant, "locked@acme.test", &["employee"]).await;
+
+    for _ in 0..5 {
+        let (status, _) = post_json(
+            app(db.clone()),
+            "/api/v1/auth/login",
+            login_body("acme", "locked@acme.test", "wrong"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, body) = post_json(
+        app(db),
+        "/api/v1/auth/login",
+        login_body("acme", "locked@acme.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["error"]["code"], "ACCOUNT_LOCKED");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn unknown_email_and_wrong_password_are_indistinguishable(db: PgPool) {
+    let tenant = seed_tenant(&db, "acme").await;
+    seed_user(&db, tenant, "real@acme.test", &["employee"]).await;
+
+    let (s1, b1) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("acme", "real@acme.test", "wrong"),
+    )
+    .await;
+    let (s2, b2) = post_json(
+        app(db),
+        "/api/v1/auth/login",
+        login_body("acme", "ghost@acme.test", "wrong"),
+    )
+    .await;
+    assert_eq!(s1, StatusCode::UNAUTHORIZED);
+    assert_eq!(s1, s2);
+    assert_eq!(b1, b2);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn audit_requires_permission_and_never_crosses_tenants(db: PgPool) {
+    let tenant_a = seed_tenant(&db, "alpha").await;
+    let tenant_b = seed_tenant(&db, "beta").await;
+    for tenant in [tenant_a, tenant_b] {
+        sqlx::query(
+            "INSERT INTO shared.audit_logs (tenant_id, action, entity_type, entity_id)
+             VALUES ($1, 'login.success', 'user', gen_random_uuid())",
+        )
+        .bind(tenant)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    let auditor = seed_user(&db, tenant_a, "auditor@alpha.test", &["auditor"]).await;
+    let employee = seed_user(&db, tenant_a, "employee@alpha.test", &["employee"]).await;
+    let cfg = jwt_config();
+
+    let auditor_token = issue(
+        &cfg,
+        auditor,
+        tenant_a,
+        vec!["auditor".into()],
+        vec!["audit.view".into()],
+        900,
+    )
+    .unwrap();
+    let employee_token = issue(
+        &cfg,
+        employee,
+        tenant_a,
+        vec!["employee".into()],
+        vec![],
+        900,
+    )
+    .unwrap();
+
+    let get = |token: String| {
+        let app = app(db.clone());
+        async move {
+            app.oneshot(
+                Request::builder()
+                    .uri("/api/v1/auth/audit?page=1&per_page=50")
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+        }
+    };
+
+    let forbidden = get(employee_token).await;
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+    let allowed = get(auditor_token).await;
+    assert_eq!(allowed.status(), StatusCode::OK);
+    let bytes = to_bytes(allowed.into_body(), usize::MAX).await.unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        body["data"].as_array().unwrap().len(),
+        1,
+        "only tenant alpha rows: {body}"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn tenant_and_token_are_required(db: PgPool) {
+    let response = app(db)
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/auth/me")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}

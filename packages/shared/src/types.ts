@@ -82,6 +82,17 @@ export interface AuditEntry {
   createdAt: string;
 }
 
+export interface NotificationItem {
+  id: string;
+  category: string;
+  title: string;
+  body: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };

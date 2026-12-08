@@ -13,8 +13,8 @@ Get-Content (Join-Path $root ".env") | ForEach-Object {
 $env:DATABASE_URL = "postgres://$($vars.POSTGRES_USER):$($vars.POSTGRES_PASSWORD)@localhost:$($vars.POSTGRES_PORT)/$($vars.POSTGRES_DB)"
 foreach ($key in @(
     "JWT_SECRET", "JWT_ISSUER", "ACCESS_TOKEN_TTL_SECONDS", "INTERNAL_SERVICE_TOKEN",
-    "REDIS_URL", "AUTH_URL", "ORG_URL", "EMPLOYEE_URL", "LEAVE_URL",
-    "GATEWAY_ADDR", "AUTH_ADDR", "ORG_ADDR", "EMPLOYEE_ADDR", "LEAVE_ADDR"
+    "REDIS_URL", "AUTH_URL", "ORG_URL", "EMPLOYEE_URL", "LEAVE_URL", "NOTIFICATION_URL",
+    "GATEWAY_ADDR", "AUTH_ADDR", "ORG_ADDR", "EMPLOYEE_ADDR", "LEAVE_ADDR", "NOTIFICATION_ADDR"
 )) {
     if ($vars.ContainsKey($key)) { Set-Item "env:$key" $vars[$key] }
 }
@@ -24,6 +24,7 @@ $services = @(
     @{ name = "organization"; crate = "hrms-organization" },
     @{ name = "employee"; crate = "hrms-employee" },
     @{ name = "leave"; crate = "hrms-leave" },
+    @{ name = "notification"; crate = "hrms-notification" },
     @{ name = "gateway"; crate = "hrms-gateway" }
 )
 

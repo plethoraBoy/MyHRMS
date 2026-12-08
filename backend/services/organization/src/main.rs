@@ -1,6 +1,5 @@
-mod api;
-
 use hrms_database::bind_addr;
+use hrms_organization::api;
 use hrms_security::JwtConfig;
 
 #[tokio::main]

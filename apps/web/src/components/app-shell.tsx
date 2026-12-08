@@ -7,17 +7,23 @@ import {
   RiCalendarCheckLine,
   RiDashboardLine,
   RiLogoutBoxRLine,
+  RiMenuFoldLine,
+  RiMenuUnfoldLine,
   RiMoonLine,
+  RiNotification3Line,
   RiSunLine,
   RiTeamLine,
 } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
+import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
 import { cx } from "@workspace/ui/utils/cx";
 import { initials } from "@workspace/shared/format";
+import { useUnreadNotificationCount } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/lib/auth-store";
+import { LinkButton } from "@/components/link-button";
 
 const NAV = [
   { href: "/", label: "Overview", icon: RiDashboardLine },
@@ -28,6 +34,7 @@ const NAV = [
 function titleFor(pathname: string): string {
   if (pathname.startsWith("/employees")) return "Employees";
   if (pathname.startsWith("/leave")) return "Leave";
+  if (pathname.startsWith("/notifications")) return "Notifications";
   return "Overview";
 }
 
@@ -60,76 +67,168 @@ function ThemeToggle() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const router = useRouter();
-  const user = useAuth((state) => state.user);
-  const clear = useAuth((state) => state.clear);
-
-  const signOut = () => {
-    clear();
-    router.replace("/login");
-  };
-
-  const nav = (
-    <nav aria-label="Main navigation" className="flex flex-col gap-1">
+function NavList({
+  pathname,
+  collapsed = false,
+  horizontal = false,
+}: {
+  pathname: string;
+  collapsed?: boolean;
+  horizontal?: boolean;
+}) {
+  return (
+    <nav
+      aria-label="Main navigation"
+      className={cx("flex gap-1", horizontal ? "flex-row items-center" : "flex-col")}
+    >
       {NAV.map(({ href, label, icon: Icon }) => {
         const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-        return (
+        const link = (
           <Link
             key={href}
             href={href}
+            aria-label={collapsed ? label : undefined}
             aria-current={active ? "page" : undefined}
             className={cx(
               "flex items-center gap-3 rounded-xl px-3 py-2 text-body-medium transition-colors outline-none",
               "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+              collapsed && "justify-center px-0",
               active
                 ? "bg-background-secondary-hover text-text-primary"
                 : "text-text-secondary hover:bg-background-secondary-default hover:text-text-primary",
             )}
           >
             <Icon className="size-5 shrink-0" aria-hidden />
-            {label}
+            {!collapsed && label}
           </Link>
+        );
+        if (!collapsed) return link;
+        return (
+          <TooltipTrigger key={href}>
+            {link}
+            <Tooltip placement="right">{label}</Tooltip>
+          </TooltipTrigger>
         );
       })}
     </nav>
   );
+}
+
+function NotificationBell() {
+  const unread = useUnreadNotificationCount();
+  const count = unread.data?.data ?? 0;
+  return (
+    <span className="relative inline-flex">
+      <LinkButton
+        href="/notifications"
+        variant="ghost"
+        size="small"
+        iconOnly
+        leadingIcon={RiNotification3Line}
+        aria-label={count > 0 ? `Notifications, ${count} unread` : "Notifications"}
+      />
+      {count > 0 && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -end-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-accent-600 px-1 text-[10px] leading-4 font-semibold text-text-white"
+        >
+          {count > 9 ? "9+" : count}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const user = useAuth((state) => state.user);
+  const clear = useAuth((state) => state.clear);
+  const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    setCollapsed(localStorage.getItem("dorcos-sidebar") === "collapsed");
+  }, []);
+
+  const toggleSidebar = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    localStorage.setItem("dorcos-sidebar", next ? "collapsed" : "expanded");
+  };
+
+  const signOut = () => {
+    clear();
+    router.replace("/login");
+  };
 
   return (
     <div className="flex min-h-screen bg-background-full">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-e border-separator-border bg-background-primary-default p-4 lg:flex">
-        <div className="flex items-center gap-3 px-2 py-3">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-accent-950 text-body-medium text-text-white">
+      <aside
+        className={cx(
+          "sticky top-0 hidden h-screen shrink-0 flex-col border-e border-separator-border bg-background-primary-default p-4 transition-[width] duration-200 ease-out lg:flex",
+          collapsed ? "w-20" : "w-64",
+        )}
+      >
+        <div className={cx("flex items-center gap-3 px-2 py-3", collapsed && "justify-center px-0")}>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-950 text-body-medium text-text-white">
             D
           </span>
-          <div className="min-w-0">
-            <p className="truncate text-title-3-semibold text-text-primary">Dorcos HR</p>
-            <p className="truncate text-caption-1-regular text-text-tertiary">
-              Workforce platform
-            </p>
-          </div>
-        </div>
-        <div className="mt-4 flex-1">{nav}</div>
-        <div className="border-t border-separator-border pt-3">
-          <div className="flex items-center gap-3 px-2 py-2">
-            <Avatar size="sm" initials={initials(user?.fullName ?? "User")} />
+          {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="truncate text-body-2-medium text-text-primary">{user?.fullName}</p>
+              <p className="truncate text-title-3-semibold text-text-primary">Dorcos HR</p>
               <p className="truncate text-caption-1-regular text-text-tertiary">
-                {user?.roles[0]?.replaceAll("_", " ") ?? "member"}
+                Workforce platform
               </p>
             </div>
+          )}
+        </div>
+
+        <div className="mt-4 flex-1">
+          <NavList pathname={pathname} collapsed={collapsed} />
+        </div>
+
+        <div className="flex flex-col gap-2 border-t border-separator-border pt-3">
+          <TooltipTrigger>
+            <Button
+              variant={collapsed ? "ghost" : "secondary"}
+              size="small"
+              iconOnly={collapsed}
+              className={cx(!collapsed && "w-full justify-start")}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
+              onClick={toggleSidebar}
+            >
+              {!collapsed && "Collapse"}
+            </Button>
+            {collapsed && <Tooltip placement="right">Expand sidebar</Tooltip>}
+          </TooltipTrigger>
+
+          <div className={cx("flex items-center gap-3 px-2 py-2", collapsed && "justify-center px-0")}>
+            <Avatar size="sm" initials={initials(user?.fullName ?? "User")} />
+            {!collapsed && (
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-body-2-medium text-text-primary">{user?.fullName}</p>
+                <p className="truncate text-caption-1-regular text-text-tertiary">
+                  {user?.roles[0]?.replaceAll("_", " ") ?? "member"}
+                </p>
+              </div>
+            )}
           </div>
-          <Button
-            variant="ghost"
-            size="small"
-            className="w-full justify-start"
-            leadingIcon={RiLogoutBoxRLine}
-            onClick={signOut}
-          >
-            Sign out
-          </Button>
+
+          <TooltipTrigger>
+            <Button
+              variant="ghost"
+              size="small"
+              iconOnly={collapsed}
+              className={cx(!collapsed && "w-full justify-start")}
+              aria-label="Sign out"
+              leadingIcon={RiLogoutBoxRLine}
+              onClick={signOut}
+            >
+              {!collapsed && "Sign out"}
+            </Button>
+            {collapsed && <Tooltip placement="right">Sign out</Tooltip>}
+          </TooltipTrigger>
         </div>
       </aside>
 
@@ -149,6 +248,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div className="flex items-center gap-2">
               <ThemeToggle />
+              <NotificationBell />
               <div className="hidden items-center gap-2 sm:flex">
                 <Avatar size="sm" initials={initials(user?.fullName ?? "User")} />
                 <span className="text-body-2-medium text-text-secondary">{user?.fullName}</span>
@@ -165,7 +265,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           <div className="border-t border-separator-border px-2 py-2 lg:hidden">
-            <div className="flex items-center gap-1 overflow-x-auto">{nav}</div>
+            <div className="flex items-center gap-1 overflow-x-auto">
+              <NavList pathname={pathname} horizontal />
+            </div>
           </div>
         </header>
         <main className="flex-1 p-4 sm:p-6 lg:p-8">

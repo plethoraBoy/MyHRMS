@@ -6,6 +6,7 @@ import type {
   LeaveApplication,
   LeaveBalance,
   LeaveType,
+  NotificationItem,
   Page,
   SessionUser,
 } from "@workspace/shared/types";
@@ -69,7 +70,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return payload as T;
 }
 
-function query(params: Record<string, string | number | undefined>): string {
+function query(params: Record<string, string | number | boolean | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== "") search.set(key, String(value));
@@ -170,6 +171,18 @@ export const api = {
       `/api/v1/leave/applications/${id}/decision`,
       { method: "POST", body, idempotencyKey },
     ),
+
+  notifications: (params: { unread?: boolean; page?: number; per_page?: number } = {}) =>
+    request<{ data: NotificationItem[] }>(`/api/v1/notifications${query({ ...params })}`),
+
+  unreadNotificationCount: () =>
+    request<{ data: number }>("/api/v1/notifications/unread-count"),
+
+  markNotificationRead: (id: string) =>
+    request<void>(`/api/v1/notifications/${id}/read`, { method: "POST" }),
+
+  markAllNotificationsRead: () =>
+    request<void>("/api/v1/notifications/read-all", { method: "POST" }),
 };
 
 export type { AuditEntry };

@@ -21,21 +21,34 @@ export function LinkButton({
   variant = "secondary",
   size = "small",
   leadingIcon: Icon,
+  iconOnly = false,
+  "aria-label": ariaLabel,
+  className,
   children,
 }: {
   href: string;
   variant?: Variant;
   size?: Size;
   leadingIcon?: IconComponent;
-  children: ReactNode;
+  iconOnly?: boolean;
+  "aria-label"?: string;
+  className?: string;
+  children?: ReactNode;
 }) {
   return (
     <Link
       href={href}
-      className={cx(buttonStyles.base, buttonStyles.variant[variant], buttonStyles.size[size])}
+      aria-label={ariaLabel}
+      className={cx(
+        buttonStyles.base,
+        buttonStyles.variant[variant],
+        buttonStyles.size[size],
+        iconOnly && buttonStyles.iconOnlySize[size],
+        className,
+      )}
     >
       {Icon && <Icon className={buttonStyles.icon[size]} aria-hidden />}
-      <span className={buttonStyles.label[size]}>{children}</span>
+      {!iconOnly && children && <span className={buttonStyles.label[size]}>{children}</span>}
     </Link>
   );
 }

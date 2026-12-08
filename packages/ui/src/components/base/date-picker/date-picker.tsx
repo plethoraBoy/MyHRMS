@@ -136,6 +136,7 @@ export function DatePicker({
           ref={ownTriggerRef}
           type="button"
           disabled={isDisabled}
+          aria-label={ariaLabel}
           onClick={() => openChange(!isOpen)}
           className={cx(triggerButtonClassName, className)}
         >

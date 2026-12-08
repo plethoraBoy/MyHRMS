@@ -81,12 +81,24 @@ services:
       ORG_URL: ${ORG_URL:-http://organization:8082}
       EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
       LEAVE_URL: ${LEAVE_URL:-http://leave:8084}
+      NOTIFICATION_URL: ${NOTIFICATION_URL:-http://notification:8085}
     depends_on:
       - auth
       - organization
       - employee
       - leave
+      - notification
     ports: ["8080:8080"]
+
+  notification:
+    build: { context: ./backend, dockerfile: services/notification/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${NOTIFICATION_ADDR:-0.0.0.0:8085}
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8085:8085"]
 
 volumes:
   postgres_data:

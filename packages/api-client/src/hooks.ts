@@ -53,3 +53,18 @@ export function useAuditLog(page = 1, perPage = 10, enabled = true) {
     enabled,
   });
 }
+
+export function useNotifications(params: { unread?: boolean; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["notifications", params],
+    queryFn: () => api.notifications(params),
+  });
+}
+
+export function useUnreadNotificationCount() {
+  return useQuery({
+    queryKey: ["notifications", "unread-count"],
+    queryFn: () => api.unreadNotificationCount(),
+    refetchInterval: 60_000,
+  });
+}

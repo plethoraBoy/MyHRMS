@@ -1,0 +1,118 @@
+use serde_json::Value;
+use uuid::Uuid;
+
+/// One notification to persist for one recipient.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outgoing {
+    pub recipient_id: Uuid,
+    pub category: &'static str,
+    pub title: String,
+    pub body: String,
+    pub entity_type: Option<&'static str>,
+    pub entity_id: Option<Uuid>,
+}
+
+fn recipient(payload: &Value, field: &str) -> Option<Uuid> {
+    payload
+        .get(field)
+        .and_then(Value::as_str)
+        .and_then(|value| Uuid::parse_str(value).ok())
+}
+
+fn entity_id(payload: &Value, field: &str) -> Option<Uuid> {
+    recipient(payload, field)
+}
+
+/// Event -> notifications. Pure: the worker owns persistence, this owns the
+/// business mapping, and events without a known recipient produce nothing.
+pub fn dispatch(event_type: &str, payload: &Value) -> Vec<Outgoing> {
+    match event_type {
+        "leave.requested" => recipient(payload, "approver_user_id")
+            .map(|recipient_id| Outgoing {
+                recipient_id,
+                category: "leave",
+                title: "Leave request needs approval".into(),
+                body: format!(
+                    "A leave request for {} day(s) is waiting for your decision.",
+                    payload
+                        .get("days")
+                        .map(display_days)
+                        .unwrap_or_else(|| "?".into())
+                ),
+                entity_type: Some("leave_request"),
+                entity_id: entity_id(payload, "request_id"),
+            })
+            .into_iter()
+            .collect(),
+        "leave.decided" => {
+            let status = payload
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("updated");
+            recipient(payload, "recipient_id")
+                .map(|recipient_id| Outgoing {
+                    recipient_id,
+                    category: "leave",
+                    title: format!("Leave request {status}"),
+                    body: format!("Your leave request was {status}."),
+                    entity_type: Some("leave_request"),
+                    entity_id: entity_id(payload, "request_id"),
+                })
+                .into_iter()
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn display_days(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.trim_end_matches(".00").to_owned(),
+        other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn leave_requested_targets_the_approver() {
+        let approver = Uuid::new_v4();
+        let request = Uuid::new_v4();
+        let result = dispatch(
+            "leave.requested",
+            &json!({ "approver_user_id": approver, "request_id": request, "days": "3.00" }),
+        );
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].recipient_id, approver);
+        assert_eq!(result[0].entity_id, Some(request));
+        assert!(result[0].body.contains("3 day(s)"));
+    }
+
+    #[test]
+    fn decided_targets_the_applicant() {
+        let applicant = Uuid::new_v4();
+        let result = dispatch(
+            "leave.decided",
+            &json!({ "recipient_id": applicant, "request_id": Uuid::new_v4(), "status": "approved" }),
+        );
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].recipient_id, applicant);
+        assert_eq!(result[0].title, "Leave request approved");
+    }
+
+    #[test]
+    fn missing_recipient_or_unknown_event_yields_nothing() {
+        assert!(dispatch("leave.requested", &json!({ "request_id": Uuid::new_v4() })).is_empty());
+        assert!(
+            dispatch(
+                "employee.created",
+                &json!({ "employee_id": Uuid::new_v4() })
+            )
+            .is_empty()
+        );
+        assert!(dispatch("leave.decided", &json!({ "recipient_id": "not-a-uuid" })).is_empty());
+    }
+}

@@ -26,9 +26,11 @@ export function OrganizationPanel() {
 
   const [companyName, setCompanyName] = useState("");
   const [companyCountry, setCompanyCountry] = useState("IN");
+  const [companyOpen, setCompanyOpen] = useState(false);
   const [departmentName, setDepartmentName] = useState("");
   const [departmentCode, setDepartmentCode] = useState("");
   const [departmentCompany, setDepartmentCompany] = useState("");
+  const [departmentOpen, setDepartmentOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const companyList = companies.data?.data ?? [];
@@ -44,6 +46,7 @@ export function OrganizationPanel() {
     onSuccess: () => {
       setCompanyName("");
       setFormError(null);
+      setCompanyOpen(false);
       refresh();
     },
     onError: (error) => setFormError(error instanceof ApiError ? error.message : "Request failed"),
@@ -60,6 +63,7 @@ export function OrganizationPanel() {
       setDepartmentName("");
       setDepartmentCode("");
       setFormError(null);
+      setDepartmentOpen(false);
       refresh();
     },
     onError: (error) => setFormError(error instanceof ApiError ? error.message : "Request failed"),
@@ -98,7 +102,7 @@ export function OrganizationPanel() {
 
       <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.organizationManage}>
         <div className="flex flex-wrap gap-2 border-t border-separator-border px-5 py-3">
-          <ModalTrigger>
+          <ModalTrigger isOpen={companyOpen} onOpenChange={setCompanyOpen}>
             <Button variant="secondary" size="small" leadingIcon={RiBuilding2Line}>
               Add company
             </Button>
@@ -133,7 +137,7 @@ export function OrganizationPanel() {
             </Modal>
           </ModalTrigger>
 
-          <ModalTrigger>
+          <ModalTrigger isOpen={departmentOpen} onOpenChange={setDepartmentOpen}>
             <Button
               variant="secondary"
               size="small"
