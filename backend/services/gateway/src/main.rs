@@ -42,6 +42,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "notifications",
                 env_or("NOTIFICATION_URL", "http://notification:8085"),
             ),
+            (
+                "attendance",
+                env_or("ATTENDANCE_URL", "http://attendance:8086"),
+            ),
         ]),
     };
 

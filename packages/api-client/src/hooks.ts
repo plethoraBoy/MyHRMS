@@ -72,3 +72,21 @@ export function useUnreadNotificationCount() {
 export function useMfaStatus() {
   return useQuery({ queryKey: ["mfa-status"], queryFn: () => api.mfaStatus() });
 }
+
+export function useAttendanceToday() {
+  return useQuery({ queryKey: ["attendance", "today"], queryFn: () => api.attendanceToday() });
+}
+
+export function useAttendanceSummary(params: { month?: string; employee_id?: string } = {}) {
+  return useQuery({
+    queryKey: ["attendance", "summary", params],
+    queryFn: () => api.attendanceSummary(params),
+  });
+}
+
+export function useCorrections(params: { status?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["attendance", "corrections", params],
+    queryFn: () => api.corrections(params),
+  });
+}

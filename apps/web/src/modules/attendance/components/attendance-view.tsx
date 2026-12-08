@@ -1,0 +1,396 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  RiArrowRightLine,
+  RiCheckLine,
+  RiCloseLine,
+  RiLoginBoxLine,
+  RiLogoutBoxLine,
+  RiTimeLine,
+} from "@remixicon/react";
+
+import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Input } from "@workspace/ui/components/base/input/input";
+import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
+import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
+import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
+import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
+import { PERMISSIONS } from "@workspace/shared/permissions";
+import { formatDateTime } from "@workspace/shared/format";
+import type { AttendanceCorrection, AttendanceRecord } from "@workspace/shared/types";
+import { api, ApiError } from "@workspace/api-client/client";
+import {
+  useAttendanceSummary,
+  useAttendanceToday,
+  useCorrections,
+} from "@workspace/api-client/hooks";
+
+import { useAuth } from "@/lib/auth-store";
+
+const RECORD_TONE: Record<AttendanceRecord["status"], StatusTone> = {
+  present: "success",
+  half_day: "warning",
+  absent: "danger",
+  on_leave: "info",
+  wfh: "info",
+  holiday: "neutral",
+};
+
+const CORRECTION_TONE: Record<AttendanceCorrection["status"], StatusTone> = {
+  pending: "warning",
+  approved: "success",
+  rejected: "danger",
+  cancelled: "neutral",
+};
+
+function duration(minutes: number | null): string {
+  if (minutes === null || minutes === undefined) return "—";
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours > 0 ? `${hours}h ${rest}m` : `${rest}m`;
+}
+
+function time(value: string | null): string {
+  if (!value) return "—";
+  return new Date(value).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+export function AttendanceView() {
+  const user = useAuth((state) => state.user);
+  const queryClient = useQueryClient();
+  const today = useAttendanceToday();
+  const month = new Date().toISOString().slice(0, 7);
+  const summary = useAttendanceSummary({ month });
+  const corrections = useCorrections({ page: 1, per_page: 50 });
+  const pendingCorrections = useCorrections({ status: "pending", page: 1, per_page: 50 });
+
+  const [correctionRecord, setCorrectionRecord] = useState<AttendanceRecord | null>(null);
+  const [requestedIn, setRequestedIn] = useState("");
+  const [requestedOut, setRequestedOut] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["attendance"] });
+  };
+
+  const checkIn = useMutation({
+    mutationFn: () => api.checkIn(),
+    onSuccess: refresh,
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to check in"),
+  });
+
+  const checkOut = useMutation({
+    mutationFn: () => api.checkOut(),
+    onSuccess: refresh,
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to check out"),
+  });
+
+  const submitCorrection = useMutation({
+    mutationFn: () => {
+      if (!correctionRecord) throw new Error("no record");
+      return api.createCorrection(correctionRecord.id, {
+        requested_in: requestedIn ? new Date(requestedIn).toISOString() : undefined,
+        requested_out: requestedOut ? new Date(requestedOut).toISOString() : undefined,
+        reason,
+      });
+    },
+    onSuccess: () => {
+      setCorrectionRecord(null);
+      setRequestedIn("");
+      setRequestedOut("");
+      setReason("");
+      setError(null);
+      refresh();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to submit correction"),
+  });
+
+  const record = today.data?.data ?? null;
+  const open = record !== null && record.check_in_at !== null && record.check_out_at === null;
+  const totals = summary.data?.data.totals;
+
+  const recordColumns: DataTableColumn<AttendanceRecord>[] = [
+    { id: "date", header: "Date", isRowHeader: true, cell: (row) => row.work_date },
+    { id: "in", header: "Check-in", cell: (row) => time(row.check_in_at) },
+    { id: "out", header: "Check-out", cell: (row) => time(row.check_out_at) },
+    { id: "worked", header: "Worked", cell: (row) => duration(row.worked_minutes) },
+    {
+      id: "status",
+      header: "Status",
+      cell: (row) => <StatusBadge tone={RECORD_TONE[row.status]}>{row.status.replaceAll("_", " ")}</StatusBadge>,
+    },
+    {
+      id: "actions",
+      header: "",
+      cell: (row) => (
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() => {
+            setCorrectionRecord(row);
+            setRequestedIn(row.check_in_at ? row.check_in_at.slice(0, 16) : "");
+            setRequestedOut(row.check_out_at ? row.check_out_at.slice(0, 16) : "");
+            setReason("");
+            setError(null);
+          }}
+        >
+          Correct
+        </Button>
+      ),
+    },
+  ];
+
+  const correctionColumns: DataTableColumn<AttendanceCorrection>[] = [
+    { id: "created", header: "Requested", isRowHeader: true, cell: (row) => formatDateTime(row.created_at) },
+    { id: "reason", header: "Reason", cell: (row) => row.reason },
+    { id: "in", header: "New in", cell: (row) => formatDateTime(row.requested_in) },
+    { id: "out", header: "New out", cell: (row) => formatDateTime(row.requested_out) },
+    {
+      id: "status",
+      header: "Status",
+      cell: (row) => <StatusBadge tone={CORRECTION_TONE[row.status]}>{row.status}</StatusBadge>,
+    },
+    {
+      id: "decision",
+      header: "",
+      cell: (row) =>
+        row.status === "pending" ? <ReviewCorrection correction={row} onDone={refresh} /> : null,
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Attendance"
+        description="Daily check-in, monthly summary and correction approvals."
+        actions={
+          <>
+            <Button
+              variant="primary"
+              size="small"
+              leadingIcon={RiLoginBoxLine}
+              disabled={record !== null || checkIn.isPending}
+              onClick={() => checkIn.mutate()}
+            >
+              {checkIn.isPending ? "Checking in…" : "Check in"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="small"
+              leadingIcon={RiLogoutBoxLine}
+              disabled={!open || checkOut.isPending}
+              onClick={() => checkOut.mutate()}
+            >
+              {checkOut.isPending ? "Checking out…" : "Check out"}
+            </Button>
+          </>
+        }
+      />
+
+      {error && (
+        <p role="alert" className="rounded-xl border border-border-error-default px-3 py-2 text-body-2-medium text-text-error-primary">
+          {error}
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <SectionCard title="Today" className="md:col-span-2">
+          <div className="flex items-center gap-4 p-5">
+            <span className="flex size-11 items-center justify-center rounded-2xl bg-background-secondary-default">
+              <RiTimeLine className="size-5 text-foreground-icon-secondary" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              {record ? (
+                <>
+                  <p className="text-body-medium text-text-primary">
+                    {time(record.check_in_at)} → {record.check_out_at ? time(record.check_out_at) : "open"}
+                  </p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    Worked {duration(record.worked_minutes)} ·{" "}
+                    {record.status.replaceAll("_", " ")}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-body-medium text-text-primary">Not checked in</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    Check in to start your day. One record per day, enforced by the database.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="This month" className="md:col-span-2">
+          <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
+            {[
+              { label: "Worked", value: duration(totals?.worked_minutes ?? 0) },
+              { label: "Present", value: String(totals?.present_days ?? 0) },
+              { label: "Half days", value: String(totals?.half_days ?? 0) },
+              { label: "Absent", value: String(totals?.absent_days ?? 0) },
+            ].map((item) => (
+              <div key={item.label}>
+                <p className="text-caption-1-semibold text-text-tertiary">{item.label}</p>
+                <p className="mt-1 text-title-3-semibold text-text-primary">{item.value}</p>
+              </div>
+            ))}
+          </div>
+        </SectionCard>
+      </div>
+
+      <Tabs aria-label="Attendance views">
+        <TabList>
+          <Tab id="records">My records</Tab>
+          <Tab id="corrections">Corrections</Tab>
+          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.attendanceApprove}>
+            <Tab id="approvals" count={pendingCorrections.data?.data.length ?? 0}>Approvals</Tab>
+          </PermissionGate>
+        </TabList>
+
+        <TabPanel id="records" className="mt-4">
+          <DataTable
+            aria-label="My attendance records"
+            columns={recordColumns}
+            rows={summary.data?.data.records ?? []}
+            rowId={(row) => row.id}
+            isLoading={summary.isLoading}
+            empty={
+              <EmptyState
+                icon={RiTimeLine}
+                title="Nothing recorded this month"
+                body="Check in above and your daily record will appear here."
+              />
+            }
+          />
+        </TabPanel>
+
+        <TabPanel id="corrections" className="mt-4">
+          <DataTable
+            aria-label="Correction requests"
+            columns={correctionColumns.filter((column) => column.id !== "decision")}
+            rows={corrections.data?.data ?? []}
+            rowId={(row) => row.id}
+            isLoading={corrections.isLoading}
+            empty={
+              <EmptyState
+                icon={RiArrowRightLine}
+                title="No corrections requested"
+                body="Use Correct on a record to request a fix to your check-in or check-out time."
+              />
+            }
+          />
+        </TabPanel>
+
+        <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.attendanceApprove}>
+          <TabPanel id="approvals" className="mt-4">
+            <DataTable
+              aria-label="Pending corrections"
+              columns={correctionColumns}
+              rows={pendingCorrections.data?.data ?? []}
+              rowId={(row) => row.id}
+              isLoading={pendingCorrections.isLoading}
+              empty={
+                <EmptyState
+                  icon={RiCheckLine}
+                  title="Nothing waiting"
+                  body="Pending corrections in your scope appear here."
+                />
+              }
+            />
+          </TabPanel>
+        </PermissionGate>
+      </Tabs>
+
+      <ModalTrigger
+        isOpen={correctionRecord !== null}
+        onOpenChange={(isOpen) => !isOpen && setCorrectionRecord(null)}
+      >
+        <span className="hidden" aria-hidden />
+        <Modal size="sm" aria-label="Request correction">
+          <ModalHeader
+            title="Request correction"
+            description={correctionRecord ? `Record for ${correctionRecord.work_date}` : undefined}
+          />
+          <ModalBody className="flex flex-col gap-4 py-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-body-2-medium text-text-secondary">Corrected check-in</span>
+              <input
+                type="datetime-local"
+                className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                value={requestedIn}
+                onChange={(event) => setRequestedIn(event.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-body-2-medium text-text-secondary">Corrected check-out</span>
+              <input
+                type="datetime-local"
+                className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                value={requestedOut}
+                onChange={(event) => setRequestedOut(event.target.value)}
+              />
+            </label>
+            <Textarea label="Reason" isRequired rows={3} value={reason} onChange={setReason} />
+            {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+          </ModalBody>
+          <ModalFooter>
+            <Button
+              variant="primary"
+              disabled={(!requestedIn && !requestedOut) || !reason.trim() || submitCorrection.isPending}
+              onClick={() => submitCorrection.mutate()}
+            >
+              {submitCorrection.isPending ? "Submitting…" : "Submit correction"}
+            </Button>
+          </ModalFooter>
+        </Modal>
+      </ModalTrigger>
+    </div>
+  );
+}
+
+function ReviewCorrection({ correction, onDone }: { correction: AttendanceCorrection; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const decide = useMutation({
+    mutationFn: (decision: "approve" | "reject") =>
+      api.decideCorrection(correction.id, { decision, note: note || undefined }),
+    onSuccess: () => {
+      setOpen(false);
+      setNote("");
+      onDone();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to record decision"),
+  });
+
+  return (
+    <ModalTrigger isOpen={open} onOpenChange={setOpen}>
+      <Button variant="secondary" size="xs">Review</Button>
+      <Modal size="sm" aria-label="Review correction">
+        <ModalHeader title="Review correction" description={correction.reason} />
+        <ModalBody className="py-2">
+          <Input label="Note" value={note} onChange={setNote} placeholder="Optional decision note" />
+          {error && <p role="alert" className="mt-2 text-body-2-medium text-text-error-primary">{error}</p>}
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="ghost" disabled={decide.isPending} leadingIcon={RiCloseLine} onClick={() => decide.mutate("reject")}>
+            Reject
+          </Button>
+          <Button variant="primary" disabled={decide.isPending} leadingIcon={RiCheckLine} onClick={() => decide.mutate("approve")}>
+            {decide.isPending ? "Recording…" : "Approve"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+    </ModalTrigger>
+  );
+}

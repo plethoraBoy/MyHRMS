@@ -1,4 +1,7 @@
 import type {
+  AttendanceCorrection,
+  AttendanceRecord,
+  AttendanceSummary,
   AuditEntry,
   Company,
   Department,
@@ -197,6 +200,48 @@ export const api = {
 
   markAllNotificationsRead: () =>
     request<void>("/api/v1/notifications/read-all", { method: "POST" }),
+
+  attendanceToday: () => request<{ data: AttendanceRecord | null }>("/api/v1/attendance/today"),
+
+  checkIn: () =>
+    request<{ data: AttendanceRecord }>("/api/v1/attendance/check-in", { method: "POST" }),
+
+  checkOut: () =>
+    request<{ data: AttendanceRecord }>("/api/v1/attendance/check-out", { method: "POST" }),
+
+  attendanceSummary: (params: { month?: string; employee_id?: string } = {}) =>
+    request<{ data: AttendanceSummary }>(`/api/v1/attendance/summary${query(params)}`),
+
+  attendanceRecords: (params: {
+    from?: string;
+    to?: string;
+    employee_id?: string;
+    page?: number;
+    per_page?: number;
+  } = {}) => request<{ data: AttendanceRecord[] }>(`/api/v1/attendance${query(params)}`),
+
+  attendancePolicy: () =>
+    request<{ data: { shift_start: string; shift_end: string; grace_minutes: number; half_day_minutes: number } }>(
+      "/api/v1/attendance/policy",
+    ),
+
+  corrections: (params: { status?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: AttendanceCorrection[] }>(`/api/v1/attendance/corrections${query(params)}`),
+
+  createCorrection: (
+    attendanceId: string,
+    body: { requested_in?: string; requested_out?: string; reason: string },
+  ) =>
+    request<{ data: AttendanceCorrection }>(
+      `/api/v1/attendance/${attendanceId}/corrections`,
+      { method: "POST", body },
+    ),
+
+  decideCorrection: (id: string, body: { decision: "approve" | "reject"; note?: string }) =>
+    request<{ data: { id: string; status: string } }>(
+      `/api/v1/attendance/corrections/${id}/decision`,
+      { method: "POST", body },
+    ),
 };
 
 export type { AuditEntry };

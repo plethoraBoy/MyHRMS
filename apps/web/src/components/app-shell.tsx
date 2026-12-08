@@ -11,9 +11,11 @@ import {
   RiMenuUnfoldLine,
   RiMoonLine,
   RiNotification3Line,
+  RiPaletteLine,
   RiSettings3Line,
   RiSunLine,
   RiTeamLine,
+  RiTimeLine,
 } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
@@ -29,14 +31,18 @@ import { LinkButton } from "@/components/link-button";
 const NAV = [
   { href: "/", label: "Overview", icon: RiDashboardLine },
   { href: "/employees", label: "Employees", icon: RiTeamLine },
+  { href: "/attendance", label: "Attendance", icon: RiTimeLine },
   { href: "/leave", label: "Leave", icon: RiCalendarCheckLine },
+  { href: "/theme", label: "Theme", icon: RiPaletteLine },
   { href: "/settings", label: "Security", icon: RiSettings3Line },
 ];
 
 function titleFor(pathname: string): string {
   if (pathname.startsWith("/employees")) return "Employees";
+  if (pathname.startsWith("/attendance")) return "Attendance";
   if (pathname.startsWith("/leave")) return "Leave";
   if (pathname.startsWith("/notifications")) return "Notifications";
+  if (pathname.startsWith("/theme")) return "Theme";
   if (pathname.startsWith("/settings")) return "Security";
   return "Overview";
 }

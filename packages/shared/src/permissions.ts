@@ -9,6 +9,10 @@ export const PERMISSIONS = {
   leaveApply: "leave.apply",
   leaveView: "leave.view",
   leaveApprove: "leave.approve",
+  attendanceView: "attendance.view",
+  attendanceCorrect: "attendance.correct",
+  attendanceApprove: "attendance.approve",
+  attendanceManage: "attendance.manage",
   auditView: "audit.view",
   reportsExport: "reports.export",
 } as const;

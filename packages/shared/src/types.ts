@@ -93,6 +93,46 @@ export interface NotificationItem {
   created_at: string;
 }
 
+export interface AttendanceRecord {
+  id: string;
+  employee_id: string;
+  work_date: string;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  status: "present" | "absent" | "on_leave" | "wfh" | "holiday" | "half_day";
+  source: "web" | "manual" | "device";
+  worked_minutes: number | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttendanceCorrection {
+  id: string;
+  attendance_id: string;
+  employee_id: string;
+  requested_in: string | null;
+  requested_out: string | null;
+  reason: string;
+  status: "pending" | "approved" | "rejected" | "cancelled";
+  requested_by: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  created_at: string;
+}
+
+export interface AttendanceSummary {
+  month: string;
+  records: AttendanceRecord[];
+  totals: {
+    worked_minutes: number;
+    present_days: number;
+    half_days: number;
+    absent_days: number;
+  };
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };
