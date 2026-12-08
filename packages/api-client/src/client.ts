@@ -9,6 +9,10 @@ import type {
   EmployeeSalaryRow,
   GoalRow,
   InterviewRow,
+  LearningCertificationRow,
+  LearningCourseRow,
+  LearningEnrollmentRow,
+  LearningSessionRow,
   LeaveApplication,
   LeaveBalance,
   LeaveType,
@@ -445,6 +449,56 @@ export const api = {
 
   rateCompetency: (reviewId: string, body: { competency_id: string; rating: string }) =>
     request<void>(`/api/v1/performance/reviews/${reviewId}/competencies`, { method: "POST", body }),
+
+  learningCourses: () =>
+    request<{ data: LearningCourseRow[] }>("/api/v1/learning/courses"),
+
+  createLearningCourse: (body: {
+    title: string;
+    description?: string;
+    category?: string;
+    duration_minutes?: number;
+    is_mandatory?: boolean;
+  }) => request<{ data: LearningCourseRow }>("/api/v1/learning/courses", { method: "POST", body }),
+
+  learningSessions: (courseId?: string) =>
+    request<{ data: LearningSessionRow[] }>(
+      `/api/v1/learning/sessions${query({ course_id: courseId, page: 1, per_page: 100 })}`,
+    ),
+
+  createLearningSession: (
+    courseId: string,
+    body: { starts_at: string; ends_at: string; location?: string; facilitator?: string; capacity?: number },
+  ) =>
+    request<{ data: LearningSessionRow }>(`/api/v1/learning/courses/${courseId}/sessions`, {
+      method: "POST",
+      body,
+    }),
+
+  enrollInSession: (sessionId: string) =>
+    request<{ data: LearningEnrollmentRow }>(`/api/v1/learning/sessions/${sessionId}/enroll`, {
+      method: "POST",
+    }),
+
+  learningEnrollments: (params: { employee_id?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: LearningEnrollmentRow[] }>(`/api/v1/learning/enrollments${query(params)}`),
+
+  updateEnrollmentStatus: (id: string, body: { status: string; score?: string }) =>
+    request<{ data: LearningEnrollmentRow }>(`/api/v1/learning/enrollments/${id}/status`, {
+      method: "POST",
+      body,
+    }),
+
+  learningCertifications: (params: { employee_id?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: LearningCertificationRow[] }>(`/api/v1/learning/certifications${query(params)}`),
+
+  createLearningCertification: (body: {
+    employee_id: string;
+    name: string;
+    issuer?: string;
+    issued_on: string;
+    expires_on?: string;
+  }) => request<{ data: LearningCertificationRow }>("/api/v1/learning/certifications", { method: "POST", body }),
 };
 
 export type { AuditEntry };

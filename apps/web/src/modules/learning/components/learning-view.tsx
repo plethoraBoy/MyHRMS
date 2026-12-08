@@ -1,0 +1,369 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { RiAddLine, RiBookOpenLine, RiCalendarEventLine } from "@remixicon/react";
+
+import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
+import { Input } from "@workspace/ui/components/base/input/input";
+import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
+import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
+import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
+import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
+import { PERMISSIONS } from "@workspace/shared/permissions";
+import { formatDate, formatDateTime } from "@workspace/shared/format";
+import type {
+  LearningCertificationRow,
+  LearningCourseRow,
+  LearningEnrollmentRow,
+  LearningSessionRow,
+} from "@workspace/shared/types";
+import { api, ApiError } from "@workspace/api-client/client";
+import {
+  useEmployees,
+  useLearningCertifications,
+  useLearningCourses,
+  useLearningEnrollments,
+  useLearningSessions,
+} from "@workspace/api-client/hooks";
+
+import { useAuth } from "@/lib/auth-store";
+
+const CERT_TONE: Record<LearningCertificationRow["state"], StatusTone> = {
+  valid: "success",
+  expiring_soon: "warning",
+  expired: "danger",
+  no_expiry: "neutral",
+};
+
+const ENROLLMENT_TONE: Record<LearningEnrollmentRow["status"], StatusTone> = {
+  enrolled: "info",
+  attended: "warning",
+  completed: "success",
+  cancelled: "neutral",
+  no_show: "danger",
+};
+
+export function LearningView() {
+  const user = useAuth((state) => state.user);
+  const canManage = (user?.permissions ?? []).includes(PERMISSIONS.learningManage) || (user?.permissions ?? []).includes("*");
+  const queryClient = useQueryClient();
+
+  const courses = useLearningCourses();
+  const [selectedCourse, setSelectedCourse] = useState<string | null>(null);
+  const sessions = useLearningSessions(selectedCourse ?? undefined);
+  const enrollments = useLearningEnrollments({ page: 1, per_page: 100 });
+  const certifications = useLearningCertifications({ page: 1, per_page: 100 });
+  const employees = useEmployees({ page: 1, per_page: 200 });
+
+  const [courseTitle, setCourseTitle] = useState("");
+  const [courseDescription, setCourseDescription] = useState("");
+  const [courseMandatory, setCourseMandatory] = useState(false);
+  const [sessionCourse, setSessionCourse] = useState("");
+  const [sessionStart, setSessionStart] = useState("");
+  const [sessionEnd, setSessionEnd] = useState("");
+  const [sessionCapacity, setSessionCapacity] = useState("20");
+  const [sessionLocation, setSessionLocation] = useState("Online");
+  const [certEmployee, setCertEmployee] = useState("");
+  const [certName, setCertName] = useState("");
+  const [certIssuer, setCertIssuer] = useState("");
+  const [certIssued, setCertIssued] = useState(new Date().toISOString().slice(0, 10));
+  const [certExpires, setCertExpires] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["learning"] });
+
+  const createCourse = useMutation({
+    mutationFn: () =>
+      api.createLearningCourse({
+        title: courseTitle,
+        description: courseDescription || undefined,
+        is_mandatory: courseMandatory,
+      }),
+    onSuccess: () => {
+      setCourseTitle("");
+      setCourseDescription("");
+      setCourseMandatory(false);
+      setError(null);
+      refresh();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create course"),
+  });
+
+  const createSession = useMutation({
+    mutationFn: () =>
+      api.createLearningSession(sessionCourse, {
+        starts_at: new Date(sessionStart).toISOString(),
+        ends_at: new Date(sessionEnd).toISOString(),
+        capacity: Number(sessionCapacity) || 20,
+        location: sessionLocation,
+      }),
+    onSuccess: () => {
+      setSessionStart("");
+      setSessionEnd("");
+      setError(null);
+      refresh();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create session"),
+  });
+
+  const enroll = useMutation({
+    mutationFn: (sessionId: string) => api.enrollInSession(sessionId),
+    onSuccess: () => {
+      setError(null);
+      refresh();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to enroll"),
+  });
+
+  const cancelEnrollment = useMutation({
+    mutationFn: (id: string) => api.updateEnrollmentStatus(id, { status: "cancelled" }),
+    onSuccess: () => {
+      setError(null);
+      refresh();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to cancel"),
+  });
+
+  const createCertification = useMutation({
+    mutationFn: () =>
+      api.createLearningCertification({
+        employee_id: certEmployee,
+        name: certName,
+        issuer: certIssuer || undefined,
+        issued_on: certIssued,
+        expires_on: certExpires || undefined,
+      }),
+    onSuccess: () => {
+      setCertName("");
+      setCertIssuer("");
+      setCertExpires("");
+      setError(null);
+      refresh();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to issue certification"),
+  });
+
+  const employeeName = (id: string) => {
+    const employee = (employees.data?.data ?? []).find((e) => e.id === id);
+    return employee ? `${employee.first_name} ${employee.last_name}` : id.slice(0, 8);
+  };
+  const courseTitle_ = (id: string) =>
+    (courses.data?.data ?? []).find((c) => c.id === id)?.title ?? id.slice(0, 8);
+
+  const courseColumns: DataTableColumn<LearningCourseRow>[] = [
+    { id: "title", header: "Course", isRowHeader: true, cell: (row) => row.title },
+    { id: "category", header: "Category", cell: (row) => row.category },
+    { id: "duration", header: "Duration", cell: (row) => `${row.duration_minutes} min` },
+    {
+      id: "mandatory",
+      header: "Type",
+      cell: (row) => (row.is_mandatory ? <Chip variant="subtle" color="yellow">Mandatory</Chip> : <Chip variant="subtle" color="neutral">Optional</Chip>),
+    },
+    {
+      id: "actions",
+      header: "",
+      cell: (row) => (
+        <Button variant="ghost" size="xs" onClick={() => setSelectedCourse(selectedCourse === row.id ? null : row.id)}>
+          {selectedCourse === row.id ? "Hide sessions" : "Sessions"}
+        </Button>
+      ),
+    },
+  ];
+
+  const sessionColumns: DataTableColumn<LearningSessionRow>[] = [
+    { id: "when", header: "When", isRowHeader: true, cell: (row) => formatDateTime(row.starts_at) },
+    { id: "course", header: "Course", cell: (row) => courseTitle_(row.course_id) },
+    { id: "location", header: "Location", cell: (row) => row.location },
+    { id: "capacity", header: "Seats", cell: (row) => `${row.enrolled_count} / ${row.capacity}` },
+    {
+      id: "actions",
+      header: "",
+      cell: (row) => (
+        <Button
+          variant="secondary"
+          size="xs"
+          disabled={enroll.isPending || row.enrolled_count >= row.capacity}
+          onClick={() => enroll.mutate(row.id)}
+        >
+          {row.enrolled_count >= row.capacity ? "Full" : "Enroll"}
+        </Button>
+      ),
+    },
+  ];
+
+  const enrollmentColumns: DataTableColumn<LearningEnrollmentRow>[] = [
+    { id: "session", header: "Session", isRowHeader: true, cell: (row) => row.session_id.slice(0, 8) },
+    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={ENROLLMENT_TONE[row.status]}>{row.status.replaceAll("_", " ")}</StatusBadge> },
+    { id: "score", header: "Score", cell: (row) => (row.score ? `${Number(row.score)}%` : "—") },
+    { id: "completed", header: "Completed", cell: (row) => (row.completed_at ? formatDateTime(row.completed_at) : "—") },
+    {
+      id: "actions",
+      header: "",
+      cell: (row) =>
+        row.status === "enrolled" ? (
+          <Button variant="ghost" size="xs" disabled={cancelEnrollment.isPending} onClick={() => cancelEnrollment.mutate(row.id)}>
+            Cancel
+          </Button>
+        ) : null,
+    },
+  ];
+
+  const certificationColumns: DataTableColumn<LearningCertificationRow>[] = [
+    { id: "name", header: "Certification", isRowHeader: true, cell: (row) => row.name },
+    { id: "employee", header: "Employee", cell: (row) => employeeName(row.employee_id) },
+    { id: "issuer", header: "Issuer", cell: (row) => row.issuer || "—" },
+    { id: "issued", header: "Issued", cell: (row) => formatDate(row.issued_on) },
+    { id: "expires", header: "Expires", cell: (row) => (row.expires_on ? formatDate(row.expires_on) : "Does not expire") },
+    { id: "state", header: "State", cell: (row) => <StatusBadge tone={CERT_TONE[row.state]}>{row.state.replaceAll("_", " ")}</StatusBadge> },
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Learning" description="Course catalogue, sessions, enrollments and certifications." />
+
+      {error && (
+        <p role="alert" className="rounded-xl border border-border-error-default px-3 py-2 text-body-2-medium text-text-error-primary">
+          {error}
+        </p>
+      )}
+
+      <Tabs aria-label="Learning views">
+        <TabList>
+          <Tab id="catalogue">Catalogue</Tab>
+          <Tab id="mine">My learning</Tab>
+        </TabList>
+
+        <TabPanel id="catalogue" className="mt-4">
+          <div className="flex flex-col gap-6">
+            <DataTable
+              aria-label="Courses"
+              columns={courseColumns}
+              rows={courses.data?.data ?? []}
+              rowId={(row) => row.id}
+              isLoading={courses.isLoading}
+              empty={<EmptyState icon={RiBookOpenLine} title="No courses yet" body="HR can add courses and schedule sessions." />}
+              toolbar={
+                canManage ? (
+                  <ModalTrigger>
+                    <Button variant="primary" size="small" leadingIcon={RiAddLine}>Add course</Button>
+                    <Modal size="sm" aria-label="Add course">
+                      <ModalHeader title="Add course" />
+                      <ModalBody className="flex flex-col gap-4 py-2">
+                        <Input label="Title" value={courseTitle} onChange={setCourseTitle} />
+                        <Textarea label="Description" rows={2} value={courseDescription} onChange={setCourseDescription} />
+                        <label className="flex items-center gap-2 text-body-2-medium text-text-secondary">
+                          <input type="checkbox" checked={courseMandatory} onChange={(event) => setCourseMandatory(event.target.checked)} />
+                          Mandatory training
+                        </label>
+                      </ModalBody>
+                      <ModalFooter>
+                        <Button variant="primary" disabled={!courseTitle.trim() || createCourse.isPending} onClick={() => createCourse.mutate()}>
+                          {createCourse.isPending ? "Creating…" : "Create course"}
+                        </Button>
+                      </ModalFooter>
+                    </Modal>
+                  </ModalTrigger>
+                ) : undefined
+              }
+            />
+
+            <DataTable
+              aria-label="Sessions"
+              columns={sessionColumns}
+              rows={sessions.data?.data ?? []}
+              rowId={(row) => row.id}
+              isLoading={sessions.isLoading}
+              empty={<EmptyState icon={RiCalendarEventLine} title="No sessions" body={selectedCourse ? "No sessions scheduled for this course." : "Schedule a session to let employees enroll."} />}
+              toolbar={
+                canManage ? (
+                  <ModalTrigger>
+                    <Button variant="secondary" size="small" leadingIcon={RiCalendarEventLine}>Schedule session</Button>
+                    <Modal size="sm" aria-label="Schedule session">
+                      <ModalHeader title="Schedule session" />
+                      <ModalBody className="flex flex-col gap-4 py-2">
+                        <Select label="Course" selectedKey={sessionCourse || null} onSelectionChange={(key) => setSessionCourse(String(key ?? ""))}>
+                          {(courses.data?.data ?? []).map((course) => (
+                            <SelectItem key={course.id} id={course.id}>{course.title}</SelectItem>
+                          ))}
+                        </Select>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-body-2-medium text-text-secondary">Starts</span>
+                          <input type="datetime-local" className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" value={sessionStart} onChange={(event) => setSessionStart(event.target.value)} />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-body-2-medium text-text-secondary">Ends</span>
+                          <input type="datetime-local" className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" value={sessionEnd} onChange={(event) => setSessionEnd(event.target.value)} />
+                        </label>
+                        <Input label="Capacity" value={sessionCapacity} onChange={setSessionCapacity} inputMode="numeric" />
+                        <Input label="Location" value={sessionLocation} onChange={setSessionLocation} />
+                      </ModalBody>
+                      <ModalFooter>
+                        <Button variant="primary" disabled={!sessionCourse || !sessionStart || !sessionEnd || createSession.isPending} onClick={() => createSession.mutate()}>
+                          {createSession.isPending ? "Scheduling…" : "Schedule session"}
+                        </Button>
+                      </ModalFooter>
+                    </Modal>
+                  </ModalTrigger>
+                ) : undefined
+              }
+            />
+          </div>
+        </TabPanel>
+
+        <TabPanel id="mine" className="mt-4">
+          <div className="flex flex-col gap-6">
+            <DataTable
+              aria-label="My enrollments"
+              columns={enrollmentColumns}
+              rows={enrollments.data?.data ?? []}
+              rowId={(row) => row.id}
+              isLoading={enrollments.isLoading}
+              empty={<EmptyState icon={RiBookOpenLine} title="No enrollments" body="Enroll in a session from the catalogue." />}
+            />
+
+            <DataTable
+              aria-label="Certifications"
+              columns={certificationColumns}
+              rows={certifications.data?.data ?? []}
+              rowId={(row) => row.id}
+              isLoading={certifications.isLoading}
+              empty={<EmptyState icon={RiBookOpenLine} title="No certifications" body="Certifications issued to you appear here." />}
+              toolbar={
+                canManage ? (
+                  <ModalTrigger>
+                    <Button variant="secondary" size="small" leadingIcon={RiAddLine}>Issue certification</Button>
+                    <Modal size="sm" aria-label="Issue certification">
+                      <ModalHeader title="Issue certification" />
+                      <ModalBody className="flex flex-col gap-4 py-2">
+                        <Select label="Employee" selectedKey={certEmployee || null} onSelectionChange={(key) => setCertEmployee(String(key ?? ""))}>
+                          {(employees.data?.data ?? []).map((employee) => (
+                            <SelectItem key={employee.id} id={employee.id}>{employee.first_name} {employee.last_name}</SelectItem>
+                          ))}
+                        </Select>
+                        <Input label="Name" value={certName} onChange={setCertName} />
+                        <Input label="Issuer" value={certIssuer} onChange={setCertIssuer} />
+                        <Input label="Issued on" type="date" value={certIssued} onChange={setCertIssued} />
+                        <Input label="Expires on (optional)" type="date" value={certExpires} onChange={setCertExpires} />
+                      </ModalBody>
+                      <ModalFooter>
+                        <Button variant="primary" disabled={!certEmployee || !certName.trim() || createCertification.isPending} onClick={() => createCertification.mutate()}>
+                          {createCertification.isPending ? "Issuing…" : "Issue certification"}
+                        </Button>
+                      </ModalFooter>
+                    </Modal>
+                  </ModalTrigger>
+                ) : undefined
+              }
+            />
+          </div>
+        </TabPanel>
+      </Tabs>
+    </div>
+  );
+}

@@ -289,6 +289,50 @@ export interface ReviewFeedbackRow {
   created_at: string;
 }
 
+export interface LearningCourseRow {
+  id: string;
+  program_id: string | null;
+  title: string;
+  description: string;
+  category: string;
+  duration_minutes: number;
+  is_mandatory: boolean;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface LearningSessionRow {
+  id: string;
+  course_id: string;
+  starts_at: string;
+  ends_at: string;
+  location: string;
+  facilitator: string | null;
+  capacity: number;
+  enrolled_count: number;
+}
+
+export interface LearningEnrollmentRow {
+  id: string;
+  session_id: string;
+  employee_id: string;
+  status: "enrolled" | "attended" | "completed" | "cancelled" | "no_show";
+  score: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface LearningCertificationRow {
+  id: string;
+  employee_id: string;
+  name: string;
+  issuer: string;
+  issued_on: string;
+  expires_on: string | null;
+  created_at: string;
+  state: "valid" | "expiring_soon" | "expired" | "no_expiry";
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };

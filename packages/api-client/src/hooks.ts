@@ -200,3 +200,28 @@ export function useReviewFeedback(reviewId: string | null) {
     enabled: reviewId !== null,
   });
 }
+
+export function useLearningCourses() {
+  return useQuery({ queryKey: ["learning", "courses"], queryFn: () => api.learningCourses() });
+}
+
+export function useLearningSessions(courseId?: string) {
+  return useQuery({
+    queryKey: ["learning", "sessions", courseId ?? "all"],
+    queryFn: () => api.learningSessions(courseId),
+  });
+}
+
+export function useLearningEnrollments(params: { employee_id?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["learning", "enrollments", params],
+    queryFn: () => api.learningEnrollments(params),
+  });
+}
+
+export function useLearningCertifications(params: { employee_id?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["learning", "certifications", params],
+    queryFn: () => api.learningCertifications(params),
+  });
+}

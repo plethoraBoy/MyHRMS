@@ -24,8 +24,9 @@ export const PERMISSIONS = {
   performanceView: "performance.view",
   performanceManage: "performance.manage",
   performanceReview: "performance.review",
-  auditView: "audit.view",
-  reportsExport: "reports.export",
+  learningView: "learning.view",
+  learningManage: "learning.manage",
+  auditView: "audit.view",  reportsExport: "reports.export",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
