@@ -23,6 +23,8 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { cx } from "@workspace/ui/utils/cx";
 
+import { ComponentGallery } from "./component-gallery";
+
 interface Token {
   key: string;
   label: string;
@@ -328,6 +330,8 @@ export function ThemeDesigner() {
               <Skeleton className="h-16 w-full rounded-2xl" />
             </div>
           </SectionCard>
+
+          <ComponentGallery />
 
           <SectionCard title="Generated CSS" description="Paste into your app stylesheet to keep this theme.">
             <pre className="overflow-x-auto p-5 font-mono text-body-2-regular text-text-secondary">

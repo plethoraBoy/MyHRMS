@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     "./components/base/dropdown/menu-styles": "./src/components/base/dropdown/menu-styles.ts",
+    "./components/base/social-button/social-color-logos": "./src/components/base/social-button/social-color-logos.ts",
+    "./components/base/social-button/social-providers": "./src/components/base/social-button/social-providers.ts",
     "./components/*": "./src/components/*.tsx",
     "./utils/*": "./src/utils/*.ts",
     "./hooks/*": "./src/hooks/*.ts",
