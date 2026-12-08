@@ -1,8 +1,8 @@
 use axum::extract::{Extension, FromRequestParts};
-use axum::http::request::Parts;
 use axum::http::header::AUTHORIZATION;
+use axum::http::request::Parts;
 use hrms_common::{ApiError, ApiResult};
-use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -15,8 +15,7 @@ pub struct JwtConfig {
 impl JwtConfig {
     pub fn from_env() -> Self {
         Self {
-            secret: std::env::var("JWT_SECRET")
-                .expect("JWT_SECRET must be set (see .env.example)"),
+            secret: std::env::var("JWT_SECRET").expect("JWT_SECRET must be set (see .env.example)"),
             issuer: std::env::var("JWT_ISSUER").unwrap_or_else(|_| "hrms-local".into()),
         }
     }
@@ -40,17 +39,21 @@ pub fn issue(
     perms: Vec<String>,
     ttl_seconds: i64,
 ) -> ApiResult<String> {
-    let exp = chrono::Utc::now()
-        .timestamp()
-        .saturating_add(ttl_seconds) as usize;
-    let key = EncodingKey::from_secret(cfg.secret.as_bytes())
-        .map_err(|e| {
-            tracing::error!(error = %e, "invalid signing key");
-            ApiError::Internal
-        })?;
+    let exp = chrono::Utc::now().timestamp().saturating_add(ttl_seconds) as usize;
+    let key = EncodingKey::from_secret(cfg.secret.as_bytes()).map_err(|e| {
+        tracing::error!(error = %e, "invalid signing key");
+        ApiError::Internal
+    })?;
     encode(
         &Header::default(),
-        &Claims { sub, tid, roles, perms, iss: cfg.issuer.clone(), exp },
+        &Claims {
+            sub,
+            tid,
+            roles,
+            perms,
+            iss: cfg.issuer.clone(),
+            exp,
+        },
         &key,
     )
     .map_err(|e| {
@@ -63,11 +66,11 @@ pub fn verify(cfg: &JwtConfig, token: &str) -> ApiResult<Claims> {
     let mut validation = Validation::new(Algorithm::HS256);
     validation.leeway = 0; // no clock-skew grace: expiry must be exact
     validation.set_issuer(&[&cfg.issuer]);
-    let key = DecodingKey::from_secret(cfg.secret.as_bytes())
-        .map_err(|_| ApiError::Unauthorized)?;
+    let key =
+        DecodingKey::from_secret(cfg.secret.as_bytes()).map_err(|_| ApiError::Unauthorized)?;
     decode::<Claims>(token, &key, &validation)
-    .map(|data| data.claims)
-    .map_err(|_| ApiError::Unauthorized)
+        .map(|data| data.claims)
+        .map_err(|_| ApiError::Unauthorized)
 }
 
 /// Authenticated principal. Tenant comes from the signed token, never from the request.
@@ -104,17 +107,23 @@ where
             .get(AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .ok_or(ApiError::Unauthorized)?;
-        let token = header.strip_prefix("Bearer ").ok_or(ApiError::Unauthorized)?;
+        let token = header
+            .strip_prefix("Bearer ")
+            .ok_or(ApiError::Unauthorized)?;
         let claims = verify(&cfg, token)?;
         Ok(AuthUser(claims))
     }
 }
 
+/// Roles that may act across the whole tenant (HR administration).
+pub fn is_elevated(roles: &[String]) -> bool {
+    let elevated = ["super_admin", "tenant_admin", "hr_manager", "hr_executive"];
+    roles.iter().any(|r| elevated.contains(&r.as_str()))
+}
+
 /// Line-manager roles are scoped to their reporting line; elevated HR/admin roles are not.
 pub fn is_manager_only(roles: &[String]) -> bool {
-    let elevated = ["super_admin", "tenant_admin", "hr_manager", "hr_executive"];
-    roles.iter().any(|r| r == "manager")
-        && !roles.iter().any(|r| elevated.contains(&r.as_str()))
+    roles.iter().any(|r| r == "manager") && !is_elevated(roles)
 }
 
 /// Backend permission check. Call in every protected handler; the UI is not trusted.
@@ -208,7 +217,10 @@ mod tests {
     #[test]
     fn forged_and_expired_tokens_are_rejected() {
         let cfg = test_config();
-        let other = JwtConfig { secret: "a-completely-different-secret-32b".into(), issuer: "hrms-test".into() };
+        let other = JwtConfig {
+            secret: "a-completely-different-secret-32b".into(),
+            issuer: "hrms-test".into(),
+        };
         let token = issue(&cfg, Uuid::new_v4(), Uuid::new_v4(), vec![], vec![], 900).unwrap();
         assert!(verify(&other, &token).is_err());
         let expired = issue(&cfg, Uuid::new_v4(), Uuid::new_v4(), vec![], vec![], -60).unwrap();
@@ -221,5 +233,18 @@ mod tests {
         assert!(hash.starts_with("$argon2id$"));
         assert!(verify_password("correct horse battery staple", &hash).unwrap());
         assert!(!verify_password("wrong", &hash).unwrap());
+    }
+
+    #[test]
+    fn scope_roles_separate_elevated_hr_from_line_managers() {
+        let manager = vec!["manager".to_string()];
+        let hr = vec!["manager".to_string(), "hr_manager".to_string()];
+        let employee = vec!["employee".to_string()];
+        assert!(is_manager_only(&manager));
+        assert!(!is_manager_only(&hr));
+        assert!(!is_manager_only(&employee));
+        assert!(is_elevated(&hr));
+        assert!(!is_elevated(&manager));
+        assert!(!is_elevated(&employee));
     }
 }

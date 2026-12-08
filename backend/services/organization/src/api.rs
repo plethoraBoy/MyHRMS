@@ -3,9 +3,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
-use hrms_common::{non_empty, ApiError, ApiResponse, ApiResult, PageRequest};
-use hrms_database::{health, map_db_error, Db};
-use hrms_security::{require, AuthUser, InternalAuth, InternalToken, JwtConfig};
+use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
+use hrms_database::{Db, health, map_db_error};
+use hrms_security::{AuthUser, InternalAuth, InternalToken, JwtConfig, require};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -65,22 +65,33 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .route("/api/v1/organization/companies", post(create_company).get(list_companies))
+        .route(
+            "/api/v1/organization/companies",
+            post(create_company).get(list_companies),
+        )
         .route(
             "/api/v1/organization/departments",
             post(create_department).get(list_departments),
         )
-        .route("/internal/companies/:id", get(internal_company))
+        .route("/internal/companies/{id}", get(internal_company))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
 }
 
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 
 async fn create_company(
@@ -92,7 +103,9 @@ async fn create_company(
     let name = non_empty(&body.name, "name")?;
     let country = body.country_code.trim().to_uppercase();
     if country.len() != 2 || !country.bytes().all(|b| b.is_ascii_alphabetic()) {
-        return Err(ApiError::Validation("country_code must be two letters".into()));
+        return Err(ApiError::Validation(
+            "country_code must be two letters".into(),
+        ));
     }
     let row = sqlx::query_as::<_, Company>(
         r#"INSERT INTO org.companies (tenant_id, name, country_code)
@@ -136,14 +149,13 @@ async fn create_department(
     let name = non_empty(&body.name, "name")?;
     let code = non_empty(&body.code, "code")?.to_uppercase();
     let tenant = user.tenant_id();
-    let company_exists: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM org.companies WHERE id = $1 AND tenant_id = $2",
-    )
-    .bind(body.company_id)
-    .bind(tenant)
-    .fetch_optional(&db)
-    .await
-    .map_err(map_db_error)?;
+    let company_exists: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM org.companies WHERE id = $1 AND tenant_id = $2")
+            .bind(body.company_id)
+            .bind(tenant)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
     if company_exists.is_none() {
         return Err(ApiError::NotFound);
     }
@@ -218,5 +230,7 @@ async fn internal_company(
     if !exists {
         return Err(ApiError::NotFound);
     }
-    Ok(Json(ApiResponse::new(serde_json::json!({ "id": id, "tenant_id": tenant.tenant_id }))))
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "id": id, "tenant_id": tenant.tenant_id }),
+    )))
 }

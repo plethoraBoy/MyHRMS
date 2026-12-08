@@ -3,9 +3,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
-use hrms_common::{non_empty, ApiError, ApiResponse, ApiResult, PageRequest};
-use hrms_database::{enqueue_event, health, map_db_error, Db};
-use hrms_security::{require, AuthUser, InternalAuth, InternalToken, JwtConfig};
+use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
+use hrms_database::{Db, enqueue_event, health, map_db_error};
+use hrms_security::{AuthUser, InternalAuth, InternalToken, JwtConfig, require};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -94,13 +94,20 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .route("/api/v1/employees", post(create_employee).get(list_employees))
-        .route("/api/v1/employees/:id", get(get_employee))
-        .route("/api/v1/employees/:id/status", patch(update_status))
-        .route("/api/v1/employees/:id/transfer", patch(transfer))
-        .route("/internal/employees/:id", get(internal_employee))
-        .route("/internal/employees/by-user/:user_id", get(internal_by_user))
-        .route("/internal/employees/:id/manager", get(internal_manager))
+        .route(
+            "/api/v1/employees",
+            post(create_employee).get(list_employees),
+        )
+        .route("/api/v1/employees/{id}", get(get_employee))
+        .route("/api/v1/employees/{id}/status", patch(update_status))
+        .route("/api/v1/employees/{id}/transfer", patch(transfer))
+        .route("/internal/employees/{id}", get(internal_employee))
+        .route(
+            "/internal/employees/by-user/{user_id}",
+            get(internal_by_user),
+        )
+        .route("/internal/employees/{id}/manager", get(internal_manager))
+        .route("/internal/employees/{id}/reports", get(internal_reports))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(clients.internal_token.clone())))
@@ -108,10 +115,18 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
 }
 
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 
 async fn create_employee(
@@ -126,12 +141,16 @@ async fn create_employee(
     let last = non_empty(&body.last_name, "last_name")?;
     let designation = non_empty(&body.designation, "designation")?;
     if body.joining_date > chrono::Utc::now().date_naive() {
-        return Err(ApiError::Validation("joining_date cannot be in the future".into()));
+        return Err(ApiError::Validation(
+            "joining_date cannot be in the future".into(),
+        ));
     }
-    if let Some(dob) = body.date_of_birth {
-        if dob >= body.joining_date {
-            return Err(ApiError::Validation("date_of_birth must precede joining_date".into()));
-        }
+    if let Some(dob) = body.date_of_birth
+        && dob >= body.joining_date
+    {
+        return Err(ApiError::Validation(
+            "date_of_birth must precede joining_date".into(),
+        ));
     }
 
     // Validate the company across the organization service boundary.
@@ -139,26 +158,31 @@ async fn create_employee(
     let company = client
         .get(format!(
             "{}/internal/companies/{}?tenant_id={}",
-            clients.org_url, body.company_id, user.tenant_id()
+            clients.org_url,
+            body.company_id,
+            user.tenant_id()
         ))
         .header("x-internal-token", &clients.internal_token)
         .send()
         .await
         .map_err(|_| ApiError::Internal)?;
     if !company.status().is_success() {
-        return Err(ApiError::Validation("company not found in your tenant".into()));
+        return Err(ApiError::Validation(
+            "company not found in your tenant".into(),
+        ));
     }
     if let Some(manager) = body.manager_id {
-        let found: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM emp.employees WHERE id = $1 AND tenant_id = $2",
-        )
-        .bind(manager)
-        .bind(user.tenant_id())
-        .fetch_optional(&db)
-        .await
-        .map_err(map_db_error)?;
+        let found: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM emp.employees WHERE id = $1 AND tenant_id = $2")
+                .bind(manager)
+                .bind(user.tenant_id())
+                .fetch_optional(&db)
+                .await
+                .map_err(map_db_error)?;
         if found.is_none() {
-            return Err(ApiError::Validation("manager not found in your tenant".into()));
+            return Err(ApiError::Validation(
+                "manager not found in your tenant".into(),
+            ));
         }
     }
     if let Some(dept) = body.department_id {
@@ -172,7 +196,9 @@ async fn create_employee(
         .await
         .map_err(map_db_error)?;
         if found.is_none() {
-            return Err(ApiError::Validation("department not found in this company".into()));
+            return Err(ApiError::Validation(
+                "department not found in this company".into(),
+            ));
         }
     }
 
@@ -183,7 +209,9 @@ async fn create_employee(
         let password = body.account_password.ok_or_else(|| {
             ApiError::Validation("account_password is required with account_email".into())
         })?;
-        let roles = body.account_roles.unwrap_or_else(|| vec!["employee".into()]);
+        let roles = body
+            .account_roles
+            .unwrap_or_else(|| vec!["employee".into()]);
         let created = client
             .post(format!("{}/internal/users", clients.auth_url))
             .header("x-internal-token", &clients.internal_token)
@@ -201,7 +229,9 @@ async fn create_employee(
             return Err(if created.status() == StatusCode::CONFLICT {
                 ApiError::Conflict("account email already exists".into())
             } else {
-                ApiError::Validation("account creation failed: check email and password length".into())
+                ApiError::Validation(
+                    "account creation failed: check email and password length".into(),
+                )
             });
         }
         let payload: ApiResponse<serde_json::Value> =
@@ -239,7 +269,7 @@ async fn create_employee(
     .await
     .map_err(map_db_error)?;
 
-    let mut tx = db.begin().await.map_err(|e| db_error(e))?;
+    let mut tx = db.begin().await.map_err(db_error)?;
     record_history(&mut *tx, &row, "create", body.joining_date).await?;
     enqueue_event(
         &mut *tx,
@@ -251,7 +281,7 @@ async fn create_employee(
     )
     .await
     .map_err(map_db_error)?;
-    tx.commit().await.map_err(|e| db_error(e))?;
+    tx.commit().await.map_err(db_error)?;
 
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }
@@ -321,13 +351,14 @@ async fn get_employee(
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
     if is_manager_only(&user.0.roles) {
-        let mine: Option<Uuid> =
-            sqlx::query_scalar("SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2")
-                .bind(user.user_id())
-                .bind(user.tenant_id())
-                .fetch_optional(&db)
-                .await
-                .map_err(map_db_error)?;
+        let mine: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2",
+        )
+        .bind(user.user_id())
+        .bind(user.tenant_id())
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?;
         if row.manager_id != mine {
             return Err(ApiError::Forbidden);
         }
@@ -346,7 +377,7 @@ async fn update_status(
     if !ALLOWED.contains(&body.status.as_str()) {
         return Err(ApiError::Validation("invalid employment status".into()));
     }
-    let mut tx = db.begin().await.map_err(|e| db_error(e))?;
+    let mut tx = db.begin().await.map_err(db_error)?;
     let before: Option<Employee> = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
                   last_name, date_of_birth, joining_date, employment_type, status,
@@ -397,7 +428,7 @@ async fn update_status(
     )
     .await
     .map_err(map_db_error)?;
-    tx.commit().await.map_err(|e| db_error(e))?;
+    tx.commit().await.map_err(db_error)?;
     Ok(Json(ApiResponse::new(after)))
 }
 
@@ -410,7 +441,7 @@ async fn transfer(
     Json(body): Json<TransferRequest>,
 ) -> ApiResult<Json<ApiResponse<Employee>>> {
     require(&user, "employee.update")?;
-    let mut tx = db.begin().await.map_err(|e| db_error(e))?;
+    let mut tx = db.begin().await.map_err(db_error)?;
     let before: Option<Employee> = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
                   last_name, date_of_birth, joining_date, employment_type, status,
@@ -458,7 +489,7 @@ async fn transfer(
     .execute(&mut *tx)
     .await
     .map_err(map_db_error)?;
-    tx.commit().await.map_err(|e| db_error(e))?;
+    tx.commit().await.map_err(db_error)?;
     Ok(Json(ApiResponse::new(after)))
 }
 
@@ -551,6 +582,24 @@ async fn internal_manager(
     Ok(Json(ApiResponse::new(serde_json::json!({
         "manager_id": manager_id, "manager_user_id": manager_user_id,
     }))))
+}
+
+/// Direct reports of an employee, used by the leave service to scope a
+/// manager's approval queue without sharing its database.
+async fn internal_reports(
+    _auth: InternalAuth,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Query(tenant): Query<InternalTenant>,
+) -> ApiResult<Json<ApiResponse<Vec<Uuid>>>> {
+    let ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM emp.employees WHERE manager_id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(tenant.tenant_id)
+            .fetch_all(&db)
+            .await
+            .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(ids)))
 }
 
 fn db_error(e: sqlx::Error) -> ApiError {

@@ -7,7 +7,9 @@ const MAX_RANGE_DAYS: i64 = 366;
 
 pub fn working_days(start: NaiveDate, end: NaiveDate) -> ApiResult<Decimal> {
     if end < start {
-        return Err(ApiError::Validation("end_date must not precede start_date".into()));
+        return Err(ApiError::Validation(
+            "end_date must not precede start_date".into(),
+        ));
     }
     if (end - start).num_days() > MAX_RANGE_DAYS {
         return Err(ApiError::Validation("leave range is too long".into()));
@@ -21,12 +23,21 @@ pub fn working_days(start: NaiveDate, end: NaiveDate) -> ApiResult<Decimal> {
         cursor += Duration::days(1);
     }
     if days == 0 {
-        return Err(ApiError::Validation("leave range contains no working days".into()));
+        return Err(ApiError::Validation(
+            "leave range contains no working days".into(),
+        ));
     }
     Ok(Decimal::from(days))
 }
 
-pub fn overlaps(a_start: NaiveDate, a_end: NaiveDate, b_start: NaiveDate, b_end: NaiveDate) -> bool {
+// Kept as the documented, tested rule; the handler enforces it in SQL under a lock.
+#[allow(dead_code)]
+pub fn overlaps(
+    a_start: NaiveDate,
+    a_end: NaiveDate,
+    b_start: NaiveDate,
+    b_end: NaiveDate,
+) -> bool {
     a_start <= b_end && b_start <= a_end
 }
 
@@ -55,10 +66,26 @@ mod tests {
     #[test]
     fn working_days_skips_weekends() {
         // 2026-12-07 is a Monday.
-        assert_eq!(working_days(d(2026, 12, 7), d(2026, 12, 11)).unwrap(), Decimal::from(5));
-        assert_eq!(working_days(d(2026, 12, 7), d(2026, 12, 6)).unwrap_err().code(), "VALIDATION_ERROR");
-        assert_eq!(working_days(d(2026, 12, 12), d(2026, 12, 13)).unwrap_err().code(), "VALIDATION_ERROR");
-        assert_eq!(working_days(d(2026, 12, 11), d(2026, 12, 14)).unwrap(), Decimal::from(2));
+        assert_eq!(
+            working_days(d(2026, 12, 7), d(2026, 12, 11)).unwrap(),
+            Decimal::from(5)
+        );
+        assert_eq!(
+            working_days(d(2026, 12, 7), d(2026, 12, 6))
+                .unwrap_err()
+                .code(),
+            "VALIDATION_ERROR"
+        );
+        assert_eq!(
+            working_days(d(2026, 12, 12), d(2026, 12, 13))
+                .unwrap_err()
+                .code(),
+            "VALIDATION_ERROR"
+        );
+        assert_eq!(
+            working_days(d(2026, 12, 11), d(2026, 12, 14)).unwrap(),
+            Decimal::from(2)
+        );
     }
 
     #[test]
@@ -83,5 +110,11 @@ mod tests {
         assert!(!can_approve(other, Some(manager), false));
         assert!(can_approve(other, Some(manager), true));
         assert!(!can_approve(other, None, false));
+    }
+
+    #[test]
+    fn balance_year_follows_start_date() {
+        assert_eq!(balance_year(d(2026, 12, 31)), 2026);
+        assert_eq!(balance_year(d(2027, 1, 1)), 2027);
     }
 }

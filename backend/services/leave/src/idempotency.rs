@@ -56,7 +56,9 @@ pub fn key_from_headers(headers: &axum::http::HeaderMap) -> ApiResult<String> {
         .unwrap_or("")
         .trim();
     if key.is_empty() || key.len() > 120 {
-        return Err(ApiError::Validation("Idempotency-Key header is required (max 120 chars)".into()));
+        return Err(ApiError::Validation(
+            "Idempotency-Key header is required (max 120 chars)".into(),
+        ));
     }
     Ok(key.to_owned())
 }

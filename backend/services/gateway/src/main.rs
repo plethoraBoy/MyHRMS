@@ -1,9 +1,9 @@
-use axum::body::{to_bytes, Body};
+use axum::Router;
+use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
-use axum::Router;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
@@ -21,15 +21,21 @@ struct AppState {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).init();
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .init();
 
     let state = AppState {
         http: reqwest::Client::new(),
-        redis: redis::Client::open(std::env::var("REDIS_URL")
-            .unwrap_or_else(|_| "redis://localhost:6379".into()))?,
+        redis: redis::Client::open(
+            std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379".into()),
+        )?,
         routes: Arc::new(vec![
             ("auth", env_or("AUTH_URL", "http://auth:8081")),
-            ("organization", env_or("ORG_URL", "http://organization:8082")),
+            (
+                "organization",
+                env_or("ORG_URL", "http://organization:8082"),
+            ),
             ("employees", env_or("EMPLOYEE_URL", "http://employee:8083")),
             ("leave", env_or("LEAVE_URL", "http://leave:8084")),
         ]),
@@ -65,7 +71,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; })
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
     .await?;
     Ok(())
 }
@@ -89,14 +97,20 @@ async fn proxy(
 
     if let Err(response) = rate_limit(&state, peer.ip().to_string()).await {
         let mut response = response;
-        response.headers_mut().insert("x-request-id", header(&request_id));
+        response
+            .headers_mut()
+            .insert("x-request-id", header(&request_id));
         return response;
     }
 
     let (parts, body) = request.into_parts();
     let segments: Vec<&str> = parts.uri.path().trim_matches('/').split('/').collect();
     let base = if segments.len() >= 3 && segments[0] == "api" && segments[1] == "v1" {
-        state.routes.iter().find(|(prefix, _)| *prefix == segments[2]).map(|(_, url)| url.clone())
+        state
+            .routes
+            .iter()
+            .find(|(prefix, _)| *prefix == segments[2])
+            .map(|(_, url)| url.clone())
     } else {
         None
     };
@@ -113,13 +127,24 @@ async fn proxy(
             return with_request_id(
                 (StatusCode::PAYLOAD_TOO_LARGE, Body::empty()).into_response(),
                 &request_id,
-            )
+            );
         }
     };
 
     let mut outgoing = state
         .http
-        .request(parts.method.clone(), format!("{}{}", base, parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/")))
+        .request(
+            parts.method.clone(),
+            format!(
+                "{}{}",
+                base,
+                parts
+                    .uri
+                    .path_and_query()
+                    .map(|p| p.as_str())
+                    .unwrap_or("/")
+            ),
+        )
         .header("x-request-id", &request_id);
 
     for (name, value) in parts.headers.iter() {
@@ -128,7 +153,7 @@ async fn proxy(
         }
         outgoing = outgoing.header(name.clone(), value.clone());
     }
-    if let Some(value) = peer.ip().to_string().parse::<HeaderValue>().ok() {
+    if let Ok(value) = peer.ip().to_string().parse::<HeaderValue>() {
         outgoing = outgoing.header("x-forwarded-for", value);
     }
 
@@ -143,8 +168,8 @@ async fn proxy(
         }
     };
 
-    let status = StatusCode::from_u16(response.status().as_u16())
-        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let status =
+        StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let mut builder = Response::builder().status(status);
     if let Some(headers) = builder.headers_mut() {
         for (name, value) in response.headers() {
@@ -156,9 +181,9 @@ async fn proxy(
         headers.insert("x-request-id", header(&request_id));
     }
     match response.bytes().await {
-        Ok(bytes) => builder.body(Body::from(bytes)).unwrap_or_else(|_| {
-            (StatusCode::BAD_GATEWAY, Body::empty()).into_response()
-        }),
+        Ok(bytes) => builder
+            .body(Body::from(bytes))
+            .unwrap_or_else(|_| (StatusCode::BAD_GATEWAY, Body::empty()).into_response()),
         Err(_) => (StatusCode::BAD_GATEWAY, Body::empty()).into_response(),
     }
 }
@@ -175,7 +200,12 @@ async fn rate_limit(state: &AppState, ip: String) -> Result<(), Response> {
         Err(_) => return Ok(()),
     };
     if count == 1 {
-        let _: () = redis::cmd("EXPIRE").arg(&key).arg(60).query_async(&mut conn).await.unwrap_or(());
+        let _: () = redis::cmd("EXPIRE")
+            .arg(&key)
+            .arg(60)
+            .query_async(&mut conn)
+            .await
+            .unwrap_or(());
     }
     if count > RATE_LIMIT_PER_MINUTE {
         return Err((
@@ -185,7 +215,8 @@ async fn rate_limit(state: &AppState, ip: String) -> Result<(), Response> {
                 HeaderValue::from_static("60"),
             )]),
             Body::from("rate limit exceeded"),
-        ).into_response());
+        )
+            .into_response());
     }
     Ok(())
 }
@@ -202,7 +233,8 @@ fn header(value: &str) -> HeaderValue {
 }
 
 fn with_request_id(mut response: Response, request_id: &str) -> Response {
-    response.headers_mut().insert("x-request-id", header(request_id));
+    response
+        .headers_mut()
+        .insert("x-request-id", header(request_id));
     response
 }
-

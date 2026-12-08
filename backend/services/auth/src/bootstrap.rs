@@ -7,10 +7,12 @@ use uuid::Uuid;
 pub async fn run(db: &Db) -> ApiResult<()> {
     let name = std::env::var("BOOTSTRAP_TENANT_NAME").unwrap_or_else(|_| "Default".into());
     let slug = std::env::var("BOOTSTRAP_TENANT_SLUG").unwrap_or_else(|_| "default".into());
-    let email = std::env::var("BOOTSTRAP_ADMIN_EMAIL")
-        .map_err(|_| hrms_common::ApiError::Validation("BOOTSTRAP_ADMIN_EMAIL is required".into()))?;
-    let password = std::env::var("BOOTSTRAP_ADMIN_PASSWORD")
-        .map_err(|_| hrms_common::ApiError::Validation("BOOTSTRAP_ADMIN_PASSWORD is required".into()))?;
+    let email = std::env::var("BOOTSTRAP_ADMIN_EMAIL").map_err(|_| {
+        hrms_common::ApiError::Validation("BOOTSTRAP_ADMIN_EMAIL is required".into())
+    })?;
+    let password = std::env::var("BOOTSTRAP_ADMIN_PASSWORD").map_err(|_| {
+        hrms_common::ApiError::Validation("BOOTSTRAP_ADMIN_PASSWORD is required".into())
+    })?;
     if password.len() < 12 {
         return Err(hrms_common::ApiError::Validation(
             "BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters".into(),
@@ -18,7 +20,7 @@ pub async fn run(db: &Db) -> ApiResult<()> {
     }
     let hash = hash_password(&password)?;
 
-    let mut tx = db.begin().await.map_err(|e| db_error(e))?;
+    let mut tx = db.begin().await.map_err(db_error)?;
     let tenant_id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO org.tenants (name, slug)
            VALUES ($1, $2)
@@ -29,7 +31,7 @@ pub async fn run(db: &Db) -> ApiResult<()> {
     .bind(hrms_common::non_empty(&slug, "tenant slug")?)
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| db_error(e))?;
+    .map_err(db_error)?;
 
     let user_id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
@@ -44,21 +46,23 @@ pub async fn run(db: &Db) -> ApiResult<()> {
     .bind(hash)
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| db_error(e))?;
+    .map_err(db_error)?;
 
     let role_id: Uuid = sqlx::query_scalar(
         "SELECT id FROM auth.roles WHERE tenant_id IS NULL AND name = 'super_admin'",
     )
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| db_error(e))?;
+    .map_err(db_error)?;
 
-    sqlx::query("INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-        .bind(user_id)
-        .bind(role_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| db_error(e))?;
+    sqlx::query(
+        "INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(role_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
 
     sqlx::query(
         r#"INSERT INTO shared.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, metadata)
@@ -68,11 +72,16 @@ pub async fn run(db: &Db) -> ApiResult<()> {
     .bind(user_id)
     .execute(&mut *tx)
     .await
-    .map_err(|e| db_error(e))?;
+    .map_err(db_error)?;
 
-    tx.commit().await.map_err(|e| db_error(e))?;
+    tx.commit().await.map_err(db_error)?;
     tracing::info!(%tenant_id, %user_id, "bootstrap complete");
-    println!("Tenant '{}' ({}) ready. Admin: {}", name, slug, email.to_lowercase());
+    println!(
+        "Tenant '{}' ({}) ready. Admin: {}",
+        name,
+        slug,
+        email.to_lowercase()
+    );
     Ok(())
 }
 

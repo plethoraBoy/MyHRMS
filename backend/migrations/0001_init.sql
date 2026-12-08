@@ -234,13 +234,13 @@ ON CONFLICT DO NOTHING;
 INSERT INTO auth.role_permissions (role_id, permission_code)
 SELECT r.id, p.code FROM auth.roles r JOIN auth.permissions p
   ON p.code IN ('employee.view','employee.create','employee.update','employee.status.manage',
-                'organization.manage','leave.view','leave.approve','audit.view','reports.export')
+                'organization.manage','leave.apply','leave.view','leave.approve','audit.view','reports.export')
 WHERE r.tenant_id IS NULL AND r.name IN ('tenant_admin','hr_manager')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO auth.role_permissions (role_id, permission_code)
 SELECT r.id, p.code FROM auth.roles r JOIN auth.permissions p
-  ON p.code IN ('employee.view','leave.view','leave.approve')
+  ON p.code IN ('employee.view','leave.apply','leave.view','leave.approve')
 WHERE r.tenant_id IS NULL AND r.name = 'manager'
 ON CONFLICT DO NOTHING;
 

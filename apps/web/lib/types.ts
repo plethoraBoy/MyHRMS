@@ -1,0 +1,81 @@
+export interface SessionUser {
+  userId: string;
+  tenantId: string;
+  email: string;
+  fullName: string;
+  roles: string[];
+  permissions: string[];
+}
+
+export interface Employee {
+  id: string;
+  tenant_id: string;
+  user_id: string | null;
+  employee_number: string;
+  first_name: string;
+  middle_name: string | null;
+  last_name: string;
+  date_of_birth: string | null;
+  joining_date: string;
+  employment_type: string;
+  status: "active" | "probation" | "suspended" | "terminated";
+  designation: string;
+  company_id: string;
+  department_id: string | null;
+  manager_id: string | null;
+  created_at: string;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  country_code: string;
+  created_at: string;
+}
+
+export interface Department {
+  id: string;
+  company_id: string;
+  parent_id: string | null;
+  name: string;
+  code: string;
+  effective_from: string;
+  created_at: string;
+}
+
+export interface LeaveType {
+  id: string;
+  code: string;
+  name: string;
+  accrual_per_year: string;
+  requires_approval: boolean;
+}
+
+export interface LeaveBalance {
+  id: string;
+  employee_id: string;
+  leave_type_id: string;
+  year: number;
+  balance_days: string;
+}
+
+export interface LeaveApplication {
+  id: string;
+  tenant_id: string;
+  employee_id: string;
+  leave_type_id: string;
+  start_date: string;
+  end_date: string;
+  days: string;
+  reason: string;
+  status: "pending" | "approved" | "rejected" | "cancelled";
+  requested_by: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export interface Page<T> {
+  data: T;
+  meta?: { total?: number; page?: number; per_page?: number };
+}

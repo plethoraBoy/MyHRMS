@@ -3,9 +3,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
-use hrms_common::{non_empty, ApiError, ApiResponse, ApiResult, PageRequest};
-use hrms_database::{enqueue_event, health, map_db_error, Db};
-use hrms_security::{is_manager_only, require, AuthUser, InternalToken, JwtConfig};
+use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
+use hrms_database::{Db, enqueue_event, health, map_db_error};
+use hrms_security::{AuthUser, InternalToken, JwtConfig, is_elevated, require};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -95,7 +95,8 @@ struct Clients {
 
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     let clients = Clients {
-        employee_url: std::env::var("EMPLOYEE_URL").unwrap_or_else(|_| "http://employee:8083".into()),
+        employee_url: std::env::var("EMPLOYEE_URL")
+            .unwrap_or_else(|_| "http://employee:8083".into()),
         internal_token: internal_token.clone(),
     };
     Router::new()
@@ -103,8 +104,11 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/readyz", get(readyz))
         .route("/api/v1/leave/types", get(list_types))
         .route("/api/v1/leave/balances", get(list_balances))
-        .route("/api/v1/leave/applications", post(apply).get(list_applications))
-        .route("/api/v1/leave/applications/:id/decision", post(decide))
+        .route(
+            "/api/v1/leave/applications",
+            post(apply).get(list_applications),
+        )
+        .route("/api/v1/leave/applications/{id}/decision", post(decide))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
@@ -112,10 +116,18 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
 }
 
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 
 async fn list_types(
@@ -150,13 +162,23 @@ async fn resolve_employee(
         .await
         .map_err(|_| ApiError::Internal)?;
     if response.status() == StatusCode::NOT_FOUND {
-        return Err(ApiError::Validation("no employee record is linked to your account".into()));
+        return Err(ApiError::Validation(
+            "no employee record is linked to your account".into(),
+        ));
     }
     if !response.status().is_success() {
         return Err(ApiError::Internal);
     }
-    let payload: ApiResponse<EmployeeInfo> = response.json().await.map_err(|_| ApiError::Internal)?;
+    let payload: ApiResponse<EmployeeInfo> =
+        response.json().await.map_err(|_| ApiError::Internal)?;
     Ok(payload.data)
+}
+
+async fn resolve_employee_id(clients: &Clients, tenant_id: Uuid, user_id: Uuid) -> Option<Uuid> {
+    resolve_employee(clients, tenant_id, user_id)
+        .await
+        .ok()
+        .map(|employee| employee.id)
 }
 
 async fn resolve_manager(clients: &Clients, tenant_id: Uuid, employee_id: Uuid) -> Option<Uuid> {
@@ -175,6 +197,29 @@ async fn resolve_manager(clients: &Clients, tenant_id: Uuid, employee_id: Uuid) 
     }
     let payload: ApiResponse<ManagerInfo> = response.json().await.ok()?;
     payload.data.manager_user_id
+}
+
+async fn resolve_reports(clients: &Clients, tenant_id: Uuid, employee_id: Uuid) -> Vec<Uuid> {
+    let url = format!(
+        "{}/internal/employees/{}/reports?tenant_id={}",
+        clients.employee_url, employee_id, tenant_id
+    );
+    let Ok(response) = reqwest::Client::new()
+        .get(url)
+        .header("x-internal-token", &clients.internal_token)
+        .send()
+        .await
+    else {
+        return Vec::new();
+    };
+    if !response.status().is_success() {
+        return Vec::new();
+    }
+    response
+        .json::<ApiResponse<Vec<Uuid>>>()
+        .await
+        .map(|payload| payload.data)
+        .unwrap_or_default()
 }
 
 async fn apply(
@@ -206,7 +251,7 @@ async fn apply(
     .map_err(map_db_error)?;
     let accrual = accrual.ok_or(ApiError::NotFound)?;
 
-    let mut tx = db.begin().await.map_err(|e| db_error(e))?;
+    let mut tx = db.begin().await.map_err(db_error)?;
     if let Some(cached) = idempotency::get(&mut *tx, tenant, "leave.apply", &key).await? {
         return Ok((StatusCode::CREATED, Json(ApiResponse::new(cached))));
     }
@@ -243,7 +288,9 @@ async fn apply(
     .await
     .map_err(map_db_error)?;
     if conflicts {
-        return Err(ApiError::Conflict("leave range overlaps an existing request".into()));
+        return Err(ApiError::Conflict(
+            "leave range overlaps an existing request".into(),
+        ));
     }
 
     let balance: Decimal = sqlx::query_scalar(
@@ -261,7 +308,7 @@ async fn apply(
     let pending: Decimal = sqlx::query_scalar(
         r#"SELECT COALESCE(sum(days), 0) FROM leave.leave_requests
            WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_id = $3
-             AND year(start_date) = $4 AND status = 'pending'"#,
+             AND EXTRACT(YEAR FROM start_date) = $4 AND status = 'pending'"#,
     )
     .bind(tenant)
     .bind(employee.id)
@@ -323,7 +370,7 @@ async fn apply(
         "end_date": request.end_date,
     });
     idempotency::put(&mut *tx, tenant, "leave.apply", &key, &response).await?;
-    tx.commit().await.map_err(|e| db_error(e))?;
+    tx.commit().await.map_err(db_error)?;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(response))))
 }
 
@@ -340,10 +387,12 @@ async fn decide(
     let tenant = user.tenant_id();
     let decision = body.decision.to_lowercase();
     if decision != "approve" && decision != "reject" {
-        return Err(ApiError::Validation("decision must be approve or reject".into()));
+        return Err(ApiError::Validation(
+            "decision must be approve or reject".into(),
+        ));
     }
-    let elevated = !is_manager_only(&user.0.roles);
-    let mut tx = db.begin().await.map_err(|e| db_error(e))?;
+    let elevated = is_elevated(&user.0.roles);
+    let mut tx = db.begin().await.map_err(db_error)?;
     if let Some(cached) = idempotency::get(&mut *tx, tenant, "leave.decision", &key).await? {
         return Ok(Json(ApiResponse::new(cached)));
     }
@@ -359,7 +408,12 @@ async fn decide(
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
     if request.status != "pending" {
-        return Err(ApiError::Conflict("leave request is no longer pending".into()));
+        return Err(ApiError::Conflict(
+            "leave request is no longer pending".into(),
+        ));
+    }
+    if request.requested_by == user.user_id() {
+        return Err(ApiError::Forbidden);
     }
 
     let manager_user_id = resolve_manager(&clients, tenant, request.employee_id).await;
@@ -367,7 +421,11 @@ async fn decide(
         return Err(ApiError::Forbidden);
     }
 
-    let new_status = if decision == "approve" { "approved" } else { "rejected" };
+    let new_status = if decision == "approve" {
+        "approved"
+    } else {
+        "rejected"
+    };
     if decision == "approve" {
         let year = policy::balance_year(request.start_date);
         let balance: Decimal = sqlx::query_scalar(
@@ -383,7 +441,9 @@ async fn decide(
         .await
         .map_err(map_db_error)?;
         if balance < request.days {
-            return Err(ApiError::Conflict("insufficient leave balance at approval time".into()));
+            return Err(ApiError::Conflict(
+                "insufficient leave balance at approval time".into(),
+            ));
         }
         sqlx::query(
             r#"UPDATE leave.leave_balances SET balance_days = balance_days - $4
@@ -445,7 +505,7 @@ async fn decide(
         "decided_at": decided.decided_at,
     });
     idempotency::put(&mut *tx, tenant, "leave.decision", &key, &response).await?;
-    tx.commit().await.map_err(|e| db_error(e))?;
+    tx.commit().await.map_err(db_error)?;
     Ok(Json(ApiResponse::new(response)))
 }
 
@@ -458,25 +518,28 @@ async fn list_applications(
     require(&user, "leave.view")?;
     let (_, per_page) = query.page.validated()?;
     let tenant = user.tenant_id();
-    let scoped = is_manager_only(&user.0.roles);
-    let my_id = if scoped {
-        Some(resolve_employee(&clients, tenant, user.user_id()).await?.id)
-    } else {
-        None
-    };
+    let elevated = is_elevated(&user.0.roles);
+    let mut scope_ids: Vec<Uuid> = Vec::new();
+    if !elevated {
+        let mine = resolve_employee_id(&clients, tenant, user.user_id())
+            .await
+            .ok_or(ApiError::Forbidden)?;
+        scope_ids = resolve_reports(&clients, tenant, mine).await;
+        scope_ids.push(mine);
+    }
     let rows = sqlx::query_as::<_, LeaveApplication>(
         r#"SELECT id, tenant_id, employee_id, leave_type_id, start_date, end_date, days,
                   reason, status, requested_by, decided_by, decided_at, created_at
            FROM leave.leave_requests
            WHERE tenant_id = $1
              AND ($2::text IS NULL OR status = $2)
-             AND ($3::boolean = false OR employee_id = $4)
+             AND ($3::boolean = false OR employee_id = ANY($4))
            ORDER BY created_at DESC LIMIT $5 OFFSET $6"#,
     )
     .bind(tenant)
     .bind(query.status)
-    .bind(scoped)
-    .bind(my_id)
+    .bind(!elevated)
+    .bind(&scope_ids)
     .bind(per_page)
     .bind(query.page.offset())
     .fetch_all(&db)
@@ -493,19 +556,19 @@ async fn list_balances(
 ) -> ApiResult<Json<ApiResponse<Vec<LeaveBalance>>>> {
     require(&user, "leave.apply")?;
     let tenant = user.tenant_id();
-    let scoped = is_manager_only(&user.0.roles);
-    let target = if let Some(requested) = query.employee_id {
-        if scoped {
-            let mine = resolve_employee(&clients, tenant, user.user_id()).await?;
-            if mine.id != requested {
+    let elevated = is_elevated(&user.0.roles);
+    let mine = resolve_employee_id(&clients, tenant, user.user_id()).await;
+    let target = match query.employee_id {
+        Some(requested) => {
+            if !elevated && mine != Some(requested) {
                 return Err(ApiError::Forbidden);
             }
+            Some(requested)
         }
-        Some(requested)
-    } else if scoped {
-        Some(resolve_employee(&clients, tenant, user.user_id()).await?.id)
-    } else {
-        None
+        None if elevated => None,
+        None => Some(mine.ok_or(ApiError::Validation(
+            "no employee record is linked to your account".into(),
+        ))?),
     };
     let rows = sqlx::query_as::<_, LeaveBalance>(
         r#"SELECT id, employee_id, leave_type_id, year, balance_days

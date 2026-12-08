@@ -1,0 +1,57 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+
+import { api } from "./api";
+
+export function useCompanies() {
+  return useQuery({ queryKey: ["companies"], queryFn: () => api.companies() });
+}
+
+export function useDepartments(companyId?: string) {
+  return useQuery({
+    queryKey: ["departments", companyId ?? "all"],
+    queryFn: () => api.departments(companyId),
+  });
+}
+
+export function useEmployees(params: {
+  page?: number;
+  per_page?: number;
+  status?: string;
+  department_id?: string;
+  search?: string;
+}) {
+  return useQuery({
+    queryKey: ["employees", params],
+    queryFn: () => api.employees(params),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useLeaveTypes() {
+  return useQuery({ queryKey: ["leave-types"], queryFn: () => api.leaveTypes() });
+}
+
+export function useLeaveApplications(params: { status?: string; page?: number; per_page?: number }) {
+  return useQuery({
+    queryKey: ["leave-applications", params],
+    queryFn: () => api.leaveApplications(params),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useLeaveBalances(params: { year?: number; employee_id?: string } = {}) {
+  return useQuery({
+    queryKey: ["leave-balances", params],
+    queryFn: () => api.leaveBalances(params),
+  });
+}
+
+export function useAuditLog(page = 1, perPage = 10, enabled = true) {
+  return useQuery({
+    queryKey: ["audit", page, perPage],
+    queryFn: () => api.audit(page, perPage),
+    enabled,
+  });
+}

@@ -3,9 +3,11 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
-use hrms_common::{non_empty, ApiError, ApiResponse, ApiResult, PageRequest};
-use hrms_database::{health, Db};
-use hrms_security::{hash_password, verify_password, AuthUser, InternalAuth, InternalToken, JwtConfig};
+use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
+use hrms_database::{Db, health};
+use hrms_security::{
+    AuthUser, InternalAuth, InternalToken, JwtConfig, hash_password, verify_password,
+};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -97,7 +99,9 @@ async fn login(
     let tenant_slug = non_empty(&body.tenant_slug, "tenant_slug")?;
     let email = non_empty(&body.email, "email")?;
     if !email.contains('@') || body.password.is_empty() {
-        return Err(ApiError::Validation("valid email and password required".into()));
+        return Err(ApiError::Validation(
+            "valid email and password required".into(),
+        ));
     }
 
     let row = sqlx::query_as::<_, UserRow>(
@@ -111,12 +115,14 @@ async fn login(
     .bind(&email)
     .fetch_optional(&db)
     .await
-    .map_err(|e| db_error(e))?;
+    .map_err(db_error)?;
 
     let row = row.ok_or(ApiError::Unauthorized)?;
     let now = Utc::now();
     if policy::is_locked(row.locked_until, now) {
-        return Err(ApiError::Locked("account locked after repeated failures".into()));
+        return Err(ApiError::Locked(
+            "account locked after repeated failures".into(),
+        ));
     }
     if row.status != "active" {
         return Err(ApiError::Forbidden);
@@ -125,16 +131,23 @@ async fn login(
     let password_ok = verify_password(&body.password, &row.password_hash)?;
     if !password_ok {
         let (attempts, locked_until) = policy::after_failure(row.failed_attempts, now);
-        sqlx::query(
-            "UPDATE auth.users SET failed_attempts = $1, locked_until = $2 WHERE id = $3",
+        sqlx::query("UPDATE auth.users SET failed_attempts = $1, locked_until = $2 WHERE id = $3")
+            .bind(attempts)
+            .bind(locked_until)
+            .bind(row.id)
+            .execute(&db)
+            .await
+            .map_err(db_error)?;
+        write_audit(
+            &db,
+            row.tenant_id,
+            Some(row.id),
+            "login.failed",
+            "user",
+            row.id,
+            None,
         )
-        .bind(attempts)
-        .bind(locked_until)
-        .bind(row.id)
-        .execute(&db)
-        .await
-        .map_err(|e| db_error(e))?;
-        write_audit(&db, row.tenant_id, Some(row.id), "login.failed", "user", row.id, None).await;
+        .await;
         // Deliberately generic: never reveal whether the email exists.
         return Err(ApiError::Unauthorized);
     }
@@ -143,7 +156,7 @@ async fn login(
         .bind(row.id)
         .execute(&db)
         .await
-        .map_err(|e| db_error(e))?;
+        .map_err(db_error)?;
 
     let roles: Vec<String> = sqlx::query_scalar(
         r#"SELECT r.name FROM auth.roles r
@@ -153,7 +166,7 @@ async fn login(
     .bind(row.id)
     .fetch_all(&db)
     .await
-    .map_err(|e| db_error(e))?;
+    .map_err(db_error)?;
 
     let permissions: Vec<String> = sqlx::query_scalar(
         r#"SELECT DISTINCT rp.permission_code FROM auth.role_permissions rp
@@ -163,7 +176,7 @@ async fn login(
     .bind(row.id)
     .fetch_all(&db)
     .await
-    .map_err(|e| db_error(e))?;
+    .map_err(db_error)?;
 
     // shortcut: stateless JWT logout cannot revoke a token before expiry;
     // upgrade to a refresh-token store with a revocation list when sessions are required.
@@ -225,11 +238,12 @@ async fn audit(
 ) -> ApiResult<Json<ApiResponse<Vec<(Uuid, String, String, DateTime<Utc>)>>>> {
     hrms_security::require(&user, "audit.view")?;
     let (page, per_page) = query.page.validated()?;
-    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM shared.audit_logs WHERE tenant_id = $1")
-        .bind(user.tenant_id())
-        .fetch_one(&db)
-        .await
-        .map_err(|e| db_error(e))?;
+    let total: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM shared.audit_logs WHERE tenant_id = $1")
+            .bind(user.tenant_id())
+            .fetch_one(&db)
+            .await
+            .map_err(db_error)?;
     let rows: Vec<(Uuid, String, String, DateTime<Utc>)> = sqlx::query_as(
         r#"SELECT entity_id, action, entity_type, created_at FROM shared.audit_logs
            WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"#,
@@ -239,7 +253,7 @@ async fn audit(
     .bind(query.page.offset())
     .fetch_all(&db)
     .await
-    .map_err(|e| db_error(e))?;
+    .map_err(db_error)?;
     let _ = page;
     Ok(Json(ApiResponse {
         data: rows,
@@ -257,10 +271,12 @@ async fn internal_create_user(
     let email = non_empty(&body.email, "email")?.to_lowercase();
     let full_name = non_empty(&body.full_name, "full_name")?;
     if !email.contains('@') || body.password.len() < 12 {
-        return Err(ApiError::Validation("valid email and 12+ character password required".into()));
+        return Err(ApiError::Validation(
+            "valid email and 12+ character password required".into(),
+        ));
     }
     let hash = hash_password(&body.password)?;
-    let mut tx = db.begin().await.map_err(|e| db_error(e))?;
+    let mut tx = db.begin().await.map_err(db_error)?;
     let user_id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
            VALUES ($1, $2, $3, $4) RETURNING id"#,
@@ -271,27 +287,29 @@ async fn internal_create_user(
     .bind(hash)
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| db_error(e))?;
+    .map_err(db_error)?;
 
     for role in body.roles {
-        let role_id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM auth.roles WHERE name = $1 AND tenant_id IS NULL",
-        )
-        .bind(role)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| db_error(e))?;
+        let role_id: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id IS NULL")
+                .bind(role)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?;
         if let Some(role_id) = role_id {
             sqlx::query("INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
                 .bind(user_id)
                 .bind(role_id)
                 .execute(&mut *tx)
                 .await
-                .map_err(|e| db_error(e))?;
+                .map_err(db_error)?;
         }
     }
-    tx.commit().await.map_err(|e| db_error(e))?;
-    Ok((StatusCode::CREATED, Json(ApiResponse::new(serde_json::json!({ "user_id": user_id })))))
+    tx.commit().await.map_err(db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(serde_json::json!({ "user_id": user_id }))),
+    ))
 }
 
 async fn write_audit(

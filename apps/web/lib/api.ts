@@ -1,0 +1,166 @@
+"use client";
+
+import { useAuth } from "./auth-store";
+import type {
+  Company,
+  Department,
+  Employee,
+  LeaveApplication,
+  LeaveBalance,
+  LeaveType,
+  Page,
+  SessionUser,
+} from "./types";
+
+const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH";
+  body?: unknown;
+  idempotencyKey?: string;
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const token = useAuth.getState().accessToken;
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (options.idempotencyKey) headers["idempotency-key"] = options.idempotencyKey;
+
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: options.method ?? "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+
+  if (response.status === 204) return undefined as T;
+
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = payload?.error?.code ?? "HTTP_ERROR";
+    const message = payload?.error?.message ?? `Request failed (${response.status})`;
+    if (response.status === 401 && token) {
+      useAuth.getState().clear();
+    }
+    throw new ApiError(response.status, code, message);
+  }
+  return payload as T;
+}
+
+function query(params: Record<string, string | number | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+export interface LoginResponse {
+  access_token: string;
+  expires_in: number;
+  user_id: string;
+  tenant_id: string;
+  email: string;
+  full_name: string;
+  roles: string[];
+  permissions: string[];
+}
+
+export const api = {
+  login: (body: { tenant_slug: string; email: string; password: string }) =>
+    request<{ data: LoginResponse }>("/api/v1/auth/login", { method: "POST", body }),
+
+  me: () => request<{ data: SessionUser }>("/api/v1/auth/me"),
+
+  audit: (page = 1, perPage = 25) =>
+    request<
+      Page<Array<[string, string, string, string]>>
+    >(`/api/v1/auth/audit${query({ page, per_page: perPage })}`),
+
+  companies: () =>
+    request<{ data: Company[] }>(`/api/v1/organization/companies${query({ page: 1, per_page: 100 })}`),
+
+  createCompany: (body: { name: string; country_code: string }) =>
+    request<{ data: Company }>("/api/v1/organization/companies", { method: "POST", body }),
+
+  departments: (companyId?: string) =>
+    request<{ data: Department[] }>(
+      `/api/v1/organization/departments${query({ company_id: companyId, page: 1, per_page: 100 })}`,
+    ),
+
+  createDepartment: (body: {
+    company_id: string;
+    name: string;
+    code: string;
+    parent_id?: string;
+  }) =>
+    request<{ data: Department }>("/api/v1/organization/departments", { method: "POST", body }),
+
+  employees: (params: {
+    page?: number;
+    per_page?: number;
+    status?: string;
+    department_id?: string;
+    search?: string;
+  }) =>
+    request<{ data: Employee[] }>(`/api/v1/employees${query({ ...params })}`),
+
+  employee: (id: string) => request<{ data: Employee }>(`/api/v1/employees/${id}`),
+
+  createEmployee: (body: {
+    employee_number: string;
+    first_name: string;
+    middle_name?: string;
+    last_name: string;
+    date_of_birth?: string;
+    joining_date: string;
+    designation: string;
+    company_id: string;
+    department_id?: string;
+    manager_id?: string;
+    account_email?: string;
+    account_password?: string;
+    account_roles?: string[];
+  }) => request<{ data: Employee }>("/api/v1/employees", { method: "POST", body }),
+
+  updateEmployeeStatus: (id: string, body: { status: string; reason?: string }) =>
+    request<{ data: Employee }>(`/api/v1/employees/${id}/status`, { method: "PATCH", body }),
+
+  leaveTypes: () => request<{ data: LeaveType[] }>("/api/v1/leave/types"),
+
+  leaveBalances: (params: { year?: number; employee_id?: string } = {}) =>
+    request<{ data: LeaveBalance[] }>(`/api/v1/leave/balances${query(params)}`),
+
+  leaveApplications: (params: { status?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: LeaveApplication[] }>(`/api/v1/leave/applications${query(params)}`),
+
+  applyLeave: (
+    body: { leave_type_id: string; start_date: string; end_date: string; reason: string },
+    idempotencyKey: string,
+  ) =>
+    request<{ data: { id: string; status: string; days: string } }>(
+      "/api/v1/leave/applications",
+      { method: "POST", body, idempotencyKey },
+    ),
+
+  decideLeave: (
+    id: string,
+    body: { decision: "approve" | "reject"; comment?: string },
+    idempotencyKey: string,
+  ) =>
+    request<{ data: { id: string; status: string } }>(
+      `/api/v1/leave/applications/${id}/decision`,
+      { method: "POST", body, idempotencyKey },
+    ),
+};

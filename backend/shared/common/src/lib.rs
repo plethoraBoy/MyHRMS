@@ -1,6 +1,6 @@
+use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde::{Deserialize, Serialize};
 
 /// Stable machine-readable error codes shared by every service.
@@ -91,11 +91,37 @@ fn default_per_page() -> i64 {
     50
 }
 
+/// Query strings deliver every value as text (especially through `#[serde(flatten)]`),
+/// so accept both `page=2` and a JSON-style integer.
+fn string_or_int<'de, D>(deserializer: D) -> Result<i64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct Visitor;
+    impl serde::de::Visitor<'_> for Visitor {
+        type Value = i64;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an integer or a numeric string")
+        }
+        fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<i64, E> {
+            Ok(value)
+        }
+        fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<i64, E> {
+            Ok(value as i64)
+        }
+        fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<i64, E> {
+            value.parse().map_err(E::custom)
+        }
+    }
+    deserializer.deserialize_any(Visitor)
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct PageRequest {
-    #[serde(default = "default_page")]
+    #[serde(default = "default_page", deserialize_with = "string_or_int")]
     pub page: i64,
-    #[serde(default = "default_per_page")]
+    #[serde(default = "default_per_page", deserialize_with = "string_or_int")]
     pub per_page: i64,
 }
 
@@ -127,4 +153,27 @@ pub fn valid_uuid(value: uuid::Uuid, field: &str) -> ApiResult<uuid::Uuid> {
         return Err(ApiError::Validation(format!("{field} is invalid")));
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_request_accepts_numeric_strings() {
+        let req: PageRequest = serde_json::from_value(serde_json::json!({
+            "page": "2", "per_page": "25"
+        }))
+        .unwrap();
+        assert_eq!(req.validated().unwrap(), (2, 25));
+    }
+
+    #[test]
+    fn page_request_defaults_and_rejects_out_of_range() {
+        let req: PageRequest = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!((req.page, req.per_page), (1, 50));
+        let bad: PageRequest =
+            serde_json::from_value(serde_json::json!({ "page": 0, "per_page": 500 })).unwrap();
+        assert!(bad.validated().is_err());
+    }
 }

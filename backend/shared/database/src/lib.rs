@@ -7,9 +7,8 @@ use uuid::Uuid;
 pub type Db = sqlx::PgPool;
 
 pub fn database_url() -> String {
-    std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://hrms:change-me-in-local-dev@localhost:5432/hrms".to_owned()
-    })
+    std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://hrms:change-me-in-local-dev@localhost:5432/hrms".to_owned())
 }
 
 pub fn bind_addr(default: &str) -> String {
