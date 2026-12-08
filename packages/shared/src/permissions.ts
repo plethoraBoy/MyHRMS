@@ -18,6 +18,9 @@ export const PERMISSIONS = {
   payrollProcess: "payroll.process",
   payrollApprove: "payroll.approve",
   payrollSettings: "payroll.settings",
+  recruitmentView: "recruitment.view",
+  recruitmentManage: "recruitment.manage",
+  recruitmentApprove: "recruitment.approve",
   auditView: "audit.view",
   reportsExport: "reports.export",
 } as const;

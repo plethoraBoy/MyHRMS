@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  RiBriefcaseLine,
   RiCalendarCheckLine,
   RiDashboardLine,
   RiLogoutBoxRLine,
@@ -32,6 +33,7 @@ import { LinkButton } from "@/components/link-button";
 const NAV = [
   { href: "/", label: "Overview", icon: RiDashboardLine },
   { href: "/employees", label: "Employees", icon: RiTeamLine },
+  { href: "/recruitment", label: "Recruitment", icon: RiBriefcaseLine },
   { href: "/attendance", label: "Attendance", icon: RiTimeLine },
   { href: "/leave", label: "Leave", icon: RiCalendarCheckLine },
   { href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine },
@@ -41,6 +43,7 @@ const NAV = [
 
 function titleFor(pathname: string): string {
   if (pathname.startsWith("/employees")) return "Employees";
+  if (pathname.startsWith("/recruitment")) return "Recruitment";
   if (pathname.startsWith("/attendance")) return "Attendance";
   if (pathname.startsWith("/leave")) return "Leave";
   if (pathname.startsWith("/payroll")) return "Payroll";

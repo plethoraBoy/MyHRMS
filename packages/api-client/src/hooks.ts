@@ -133,3 +133,42 @@ export function usePayslip(id: string | null) {
     enabled: id !== null,
   });
 }
+
+export function useRecruitmentStages() {
+  return useQuery({ queryKey: ["recruitment", "stages"], queryFn: () => api.recruitmentStages() });
+}
+
+export function useRequisitions(params: { status?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["recruitment", "requisitions", params],
+    queryFn: () => api.requisitions(params),
+  });
+}
+
+export function useApplications(params: { requisition_id?: string; stage?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["recruitment", "applications", params],
+    queryFn: () => api.applications(params),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useCandidates() {
+  return useQuery({ queryKey: ["recruitment", "candidates"], queryFn: () => api.candidates({ page: 1, per_page: 100 }) });
+}
+
+export function useInterviews(applicationId: string | null) {
+  return useQuery({
+    queryKey: ["recruitment", "interviews", applicationId],
+    queryFn: () => api.interviews(applicationId as string),
+    enabled: applicationId !== null,
+  });
+}
+
+export function useOffers(applicationId: string | null) {
+  return useQuery({
+    queryKey: ["recruitment", "offers", applicationId],
+    queryFn: () => api.offers(applicationId as string),
+    enabled: applicationId !== null,
+  });
+}

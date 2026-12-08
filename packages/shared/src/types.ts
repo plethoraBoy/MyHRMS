@@ -182,6 +182,64 @@ export interface EmployeeSalaryRow {
   effective_to: string | null;
 }
 
+export interface StageRow {
+  key: string;
+  label: string;
+  position: number;
+  kind: "pipeline" | "hired" | "rejected";
+}
+
+export interface RequisitionRow {
+  id: string;
+  company_id: string;
+  department_id: string | null;
+  title: string;
+  description: string;
+  employment_type: string;
+  openings: number;
+  status: "draft" | "open" | "on_hold" | "closed";
+  created_at: string;
+}
+
+export interface CandidateRow {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string | null;
+  source: string;
+  created_at: string;
+}
+
+export interface ApplicationRow {
+  id: string;
+  requisition_id: string;
+  candidate_id: string;
+  stage: string;
+  created_at: string;
+}
+
+export interface InterviewRow {
+  id: string;
+  application_id: string;
+  scheduled_at: string;
+  mode: "video" | "phone" | "onsite";
+  interviewer_id: string | null;
+  feedback: string | null;
+  rating: number | null;
+  outcome: "pending" | "pass" | "fail";
+}
+
+export interface OfferRow {
+  id: string;
+  application_id: string;
+  position_title: string;
+  salary_amount: string;
+  currency: string;
+  status: "draft" | "pending_approval" | "approved" | "rejected" | "sent" | "accepted" | "declined";
+  created_at: string;
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };

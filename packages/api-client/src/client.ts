@@ -7,15 +7,21 @@ import type {
   Department,
   Employee,
   EmployeeSalaryRow,
+  InterviewRow,
   LeaveApplication,
   LeaveBalance,
   LeaveType,
   NotificationItem,
+  OfferRow,
   Page,
   PayrollRunRow,
   PayslipRow,
+  RequisitionRow,
   SalaryComponentRow,
   SessionUser,
+  StageRow,
+  ApplicationRow,
+  CandidateRow,
 } from "@workspace/shared/types";
 
 export interface ApiClientConfig {
@@ -299,6 +305,78 @@ export const api = {
     request<{ data: { payslip: PayslipRow; items: Array<[string, string, string, string]> } }>(
       `/api/v1/payroll/payslips/${id}`,
     ),
+
+  recruitmentStages: () =>
+    request<{ data: StageRow[] }>("/api/v1/recruitment/stages"),
+
+  requisitions: (params: { status?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: RequisitionRow[] }>(`/api/v1/recruitment/requisitions${query(params)}`),
+
+  createRequisition: (body: {
+    company_id: string;
+    department_id?: string;
+    title: string;
+    description?: string;
+    employment_type?: string;
+    openings?: number;
+  }) => request<{ data: RequisitionRow }>("/api/v1/recruitment/requisitions", { method: "POST", body }),
+
+  setRequisitionStatus: (id: string, status: string) =>
+    request<{ data: RequisitionRow }>(`/api/v1/recruitment/requisitions/${id}/status`, {
+      method: "POST",
+      body: { status },
+    }),
+
+  candidates: (params: { page?: number; per_page?: number } = {}) =>
+    request<{ data: CandidateRow[] }>(`/api/v1/recruitment/candidates${query(params)}`),
+
+  createCandidate: (body: { first_name: string; last_name: string; email: string; phone?: string; source?: string }) =>
+    request<{ data: CandidateRow }>("/api/v1/recruitment/candidates", { method: "POST", body }),
+
+  applications: (params: { requisition_id?: string; stage?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: ApplicationRow[] }>(`/api/v1/recruitment/applications${query(params)}`),
+
+  createApplication: (body: { requisition_id: string; candidate_id: string }) =>
+    request<{ data: ApplicationRow }>("/api/v1/recruitment/applications", { method: "POST", body }),
+
+  moveApplicationStage: (id: string, stage: string) =>
+    request<{ data: ApplicationRow }>(`/api/v1/recruitment/applications/${id}/stage`, {
+      method: "POST",
+      body: { stage },
+    }),
+
+  interviews: (applicationId: string) =>
+    request<{ data: InterviewRow[] }>(`/api/v1/recruitment/applications/${applicationId}/interviews`),
+
+  scheduleInterview: (
+    applicationId: string,
+    body: { scheduled_at: string; mode?: string },
+  ) =>
+    request<{ data: InterviewRow }>(`/api/v1/recruitment/applications/${applicationId}/interviews`, {
+      method: "POST",
+      body,
+    }),
+
+  interviewFeedback: (id: string, body: { feedback: string; rating: number; outcome: string }) =>
+    request<{ data: InterviewRow }>(`/api/v1/recruitment/interviews/${id}/feedback`, {
+      method: "POST",
+      body,
+    }),
+
+  offers: (applicationId: string) =>
+    request<{ data: OfferRow[] }>(`/api/v1/recruitment/applications/${applicationId}/offers`),
+
+  createOffer: (applicationId: string, body: { position_title: string; salary_amount: string; currency?: string }) =>
+    request<{ data: OfferRow }>(`/api/v1/recruitment/applications/${applicationId}/offers`, {
+      method: "POST",
+      body,
+    }),
+
+  offerStatus: (id: string, status: string) =>
+    request<{ data: OfferRow }>(`/api/v1/recruitment/offers/${id}/status`, {
+      method: "POST",
+      body: { status },
+    }),
 };
 
 export type { AuditEntry };
