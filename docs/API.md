@@ -88,6 +88,20 @@ self-approval.
 | GET | `/internal/employees/:id/manager?tenant_id` | employee |
 | GET | `/internal/employees/:id/reports?tenant_id` | employee |
 
+## Attendance (`/api/v1/attendance`)
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| POST | `/check-in` | `attendance.view` | one record per employee per day (409 on duplicate) |
+| POST | `/check-out` | `attendance.view` | closes today's open record, computes minutes and status |
+| GET | `/today` | `attendance.view` | caller's record for today (nullable) |
+| GET | `/?from&to&employee_id&page&per_page` | `attendance.view` | scoped list |
+| GET | `/summary?month=YYYY-MM&employee_id` | `attendance.view` | month records + totals |
+| GET/PUT | `/policy` | view / `attendance.manage` | shift, grace and half-day thresholds |
+| POST | `/{id}/corrections` | `attendance.correct` | request a fix to one's own record |
+| GET | `/corrections?status` | `attendance.view` | scoped correction list |
+| POST | `/corrections/{id}/decision` | `attendance.approve` | approve (applies times) or reject; no self-approval |
+
 ## Health
 
 `GET /healthz` (liveness) and `GET /readyz` (database reachability) on every service

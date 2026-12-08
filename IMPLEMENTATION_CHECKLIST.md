@@ -18,17 +18,18 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 | Organization | [x] companies, departments |
 | Employee | [x] lifecycle, history, manager scope, login provisioning |
 | Leave | [x] apply/approve, idempotency, balances, scoping |
+| Attendance | [x] check-in/out, policy, corrections approval, summaries |
 | Notification | [x] outbox consumer, in-app center, dead letters |
 | Tenant management | [ ] currently covered by bootstrap + org schema |
 | Approval workflow (standalone) | [ ] embedded in leave service |
 | Audit (standalone service) | [ ] query lives in auth service |
-| Attendance / payroll / recruitment / onboarding / offboarding / performance / learning / expenses / documents / HR desk / reporting / integration | [N/A] this pass |
+| Attendance / payroll / recruitment / onboarding / offboarding / performance / learning / expenses / documents / HR desk / reporting / integration | [~] attendance done; payroll, recruitment, onboarding/offboarding, performance, learning, expenses, documents, HR desk, reporting, integration pending |
 
 ## Quality gates (current)
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 34 tests pass (unit + PostgreSQL-backed integration) |
+| `cargo test --workspace` | 41 tests pass (unit + PostgreSQL-backed integration) |
 | `cargo clippy --workspace --all-targets -D warnings` | clean |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |
