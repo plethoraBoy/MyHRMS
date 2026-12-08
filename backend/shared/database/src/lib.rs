@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use hrms_common::ApiError;
 use sqlx::types::Json;
 use uuid::Uuid;
 
@@ -51,6 +52,22 @@ where
     .execute(executor)
     .await?;
     Ok(())
+}
+
+/// Preserve PostgreSQL constraint failures as stable API errors; never leak SQL text.
+pub fn map_db_error(e: sqlx::Error) -> ApiError {
+    match &e {
+        sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
+            ApiError::Conflict("a record with these unique values already exists".into())
+        }
+        sqlx::Error::Database(db) if db.code().as_deref() == Some("23503") => {
+            ApiError::Validation("referenced record does not exist".into())
+        }
+        _ => {
+            tracing::error!(error = %e, "database error");
+            ApiError::Internal
+        }
+    }
 }
 
 pub async fn health(db: &Db) -> bool {

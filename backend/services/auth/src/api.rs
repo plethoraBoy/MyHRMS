@@ -5,7 +5,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{non_empty, ApiError, ApiResponse, ApiResult, PageRequest};
 use hrms_database::{health, Db};
-use hrms_security::{verify_password, AuthUser, InternalToken, JwtConfig};
+use hrms_security::{hash_password, verify_password, AuthUser, InternalAuth, InternalToken, JwtConfig};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -45,6 +45,15 @@ pub struct LoginResponse {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct CreateUserRequest {
+    pub tenant_id: Uuid,
+    pub email: String,
+    pub full_name: String,
+    pub password: String,
+    pub roles: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct AuditQuery {
     #[serde(flatten)]
     pub page: PageRequest,
@@ -58,6 +67,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/audit", get(audit))
+        .route("/internal/users", post(internal_create_user))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
@@ -235,6 +245,53 @@ async fn audit(
         data: rows,
         meta: Some(serde_json::json!({ "total": total, "page": page, "per_page": per_page })),
     }))
+}
+
+/// Called by the employee service during onboarding with an internal token.
+/// The tenant id is supplied by the caller service, not by an end user.
+async fn internal_create_user(
+    _auth: InternalAuth,
+    Extension(db): Extension<Db>,
+    Json(body): Json<CreateUserRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    let email = non_empty(&body.email, "email")?.to_lowercase();
+    let full_name = non_empty(&body.full_name, "full_name")?;
+    if !email.contains('@') || body.password.len() < 12 {
+        return Err(ApiError::Validation("valid email and 12+ character password required".into()));
+    }
+    let hash = hash_password(&body.password)?;
+    let mut tx = db.begin().await.map_err(|e| db_error(e))?;
+    let user_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
+           VALUES ($1, $2, $3, $4) RETURNING id"#,
+    )
+    .bind(body.tenant_id)
+    .bind(&email)
+    .bind(full_name)
+    .bind(hash)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| db_error(e))?;
+
+    for role in body.roles {
+        let role_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM auth.roles WHERE name = $1 AND tenant_id IS NULL",
+        )
+        .bind(role)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| db_error(e))?;
+        if let Some(role_id) = role_id {
+            sqlx::query("INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+                .bind(user_id)
+                .bind(role_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| db_error(e))?;
+        }
+    }
+    tx.commit().await.map_err(|e| db_error(e))?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(serde_json::json!({ "user_id": user_id })))))
 }
 
 async fn write_audit(

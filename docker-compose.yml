@@ -52,8 +52,12 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${EMPLOYEE_ADDR:-0.0.0.0:8083}
+      AUTH_URL: ${AUTH_URL:-http://auth:8081}
+      ORG_URL: ${ORG_URL:-http://organization:8082}
     depends_on:
       postgres: { condition: service_healthy }
+      auth: { condition: service_started }
+      organization: { condition: service_started }
     ports: ["8083:8083"]
 
   leave:

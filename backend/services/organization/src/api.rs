@@ -1,0 +1,222 @@
+use axum::extract::{Extension, Path, Query};
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::{DateTime, Utc};
+use hrms_common::{non_empty, ApiError, ApiResponse, ApiResult, PageRequest};
+use hrms_database::{health, map_db_error, Db};
+use hrms_security::{require, AuthUser, InternalAuth, InternalToken, JwtConfig};
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+#[derive(Debug, Deserialize)]
+struct CompanyRequest {
+    name: String,
+    country_code: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct DepartmentRequest {
+    company_id: Uuid,
+    name: String,
+    code: String,
+    parent_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CompanyQuery {
+    #[serde(flatten)]
+    page: PageRequest,
+}
+
+#[derive(Debug, Deserialize)]
+struct DepartmentQuery {
+    company_id: Option<Uuid>,
+    #[serde(flatten)]
+    page: PageRequest,
+}
+
+#[derive(Debug, Deserialize)]
+struct InternalTenant {
+    tenant_id: Uuid,
+}
+
+#[derive(Serialize, FromRow)]
+struct Company {
+    id: Uuid,
+    name: String,
+    country_code: String,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, FromRow)]
+struct Department {
+    id: Uuid,
+    company_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: String,
+    code: String,
+    effective_from: chrono::NaiveDate,
+    created_at: DateTime<Utc>,
+}
+
+pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
+        .route("/api/v1/organization/companies", post(create_company).get(list_companies))
+        .route(
+            "/api/v1/organization/departments",
+            post(create_department).get(list_departments),
+        )
+        .route("/internal/companies/:id", get(internal_company))
+        .layer(Extension(db))
+        .layer(Extension(jwt))
+        .layer(Extension(InternalToken(internal_token)))
+}
+
+async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
+    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+}
+async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
+    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+}
+
+async fn create_company(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<CompanyRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<Company>>)> {
+    require(&user, "organization.manage")?;
+    let name = non_empty(&body.name, "name")?;
+    let country = body.country_code.trim().to_uppercase();
+    if country.len() != 2 || !country.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return Err(ApiError::Validation("country_code must be two letters".into()));
+    }
+    let row = sqlx::query_as::<_, Company>(
+        r#"INSERT INTO org.companies (tenant_id, name, country_code)
+           VALUES ($1, $2, $3) RETURNING id, name, country_code, created_at"#,
+    )
+    .bind(user.tenant_id())
+    .bind(name)
+    .bind(country)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+async fn list_companies(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Query(query): Query<CompanyQuery>,
+) -> ApiResult<Json<ApiResponse<Vec<Company>>>> {
+    require(&user, "employee.view")?;
+    let (_, per_page) = query.page.validated()?;
+    let rows = sqlx::query_as::<_, Company>(
+        r#"SELECT id, name, country_code, created_at FROM org.companies
+           WHERE tenant_id = $1 ORDER BY name LIMIT $2 OFFSET $3"#,
+    )
+    .bind(user.tenant_id())
+    .bind(per_page)
+    .bind(query.page.offset())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_department(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<DepartmentRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<Department>>)> {
+    require(&user, "organization.manage")?;
+    let name = non_empty(&body.name, "name")?;
+    let code = non_empty(&body.code, "code")?.to_uppercase();
+    let tenant = user.tenant_id();
+    let company_exists: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM org.companies WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(body.company_id)
+    .bind(tenant)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    if company_exists.is_none() {
+        return Err(ApiError::NotFound);
+    }
+    if let Some(parent) = body.parent_id {
+        let valid: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM org.departments WHERE id = $1 AND tenant_id = $2 AND company_id = $3",
+        )
+        .bind(parent)
+        .bind(tenant)
+        .bind(body.company_id)
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?;
+        if valid.is_none() {
+            return Err(ApiError::NotFound);
+        }
+    }
+    let row = sqlx::query_as::<_, Department>(
+        r#"INSERT INTO org.departments
+           (tenant_id, company_id, parent_id, name, code)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, company_id, parent_id, name, code, effective_from, created_at"#,
+    )
+    .bind(tenant)
+    .bind(body.company_id)
+    .bind(body.parent_id)
+    .bind(name)
+    .bind(code)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+async fn list_departments(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Query(query): Query<DepartmentQuery>,
+) -> ApiResult<Json<ApiResponse<Vec<Department>>>> {
+    require(&user, "employee.view")?;
+    let (_, per_page) = query.page.validated()?;
+    let rows = sqlx::query_as::<_, Department>(
+        r#"SELECT id, company_id, parent_id, name, code, effective_from, created_at
+           FROM org.departments
+           WHERE tenant_id = $1 AND ($2::uuid IS NULL OR company_id = $2)
+           ORDER BY name LIMIT $3 OFFSET $4"#,
+    )
+    .bind(user.tenant_id())
+    .bind(query.company_id)
+    .bind(per_page)
+    .bind(query.page.offset())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn internal_company(
+    _auth: InternalAuth,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Query(tenant): Query<InternalTenant>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    let exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM org.companies WHERE id = $1 AND tenant_id = $2)",
+    )
+    .bind(id)
+    .bind(tenant.tenant_id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    if !exists {
+        return Err(ApiError::NotFound);
+    }
+    Ok(Json(ApiResponse::new(serde_json::json!({ "id": id, "tenant_id": tenant.tenant_id }))))
+}

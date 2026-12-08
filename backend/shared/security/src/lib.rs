@@ -110,6 +110,13 @@ where
     }
 }
 
+/// Line-manager roles are scoped to their reporting line; elevated HR/admin roles are not.
+pub fn is_manager_only(roles: &[String]) -> bool {
+    let elevated = ["super_admin", "tenant_admin", "hr_manager", "hr_executive"];
+    roles.iter().any(|r| r == "manager")
+        && !roles.iter().any(|r| elevated.contains(&r.as_str()))
+}
+
 /// Backend permission check. Call in every protected handler; the UI is not trusted.
 pub fn require(user: &AuthUser, permission: &'static str) -> ApiResult<()> {
     if user.has(permission) {
