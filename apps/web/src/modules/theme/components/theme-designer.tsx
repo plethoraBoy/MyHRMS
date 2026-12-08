@@ -24,6 +24,7 @@ import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { cx } from "@workspace/ui/utils/cx";
 
 import { ComponentGallery } from "./component-gallery";
+import { BlocksGallery } from "./blocks-gallery";
 
 interface Token {
   key: string;
@@ -332,6 +333,8 @@ export function ThemeDesigner() {
           </SectionCard>
 
           <ComponentGallery />
+
+          <BlocksGallery />
 
           <SectionCard title="Generated CSS" description="Paste into your app stylesheet to keep this theme.">
             <pre className="overflow-x-auto p-5 font-mono text-body-2-regular text-text-secondary">
