@@ -24,7 +24,7 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 | Tenant management | [ ] currently covered by bootstrap + org schema |
 | Approval workflow (standalone) | [ ] embedded in leave service |
 | Audit (standalone service) | [ ] query lives in auth service |
-| Attendance / payroll / recruitment / onboarding / offboarding / performance / learning / expenses / documents / HR desk / reporting / integration | [~] attendance and payroll backends done; recruitment, onboarding/offboarding, performance, learning, expenses, documents, HR desk, reporting, integration pending |
+| Attendance / payroll / recruitment / onboarding / offboarding / performance / learning / expenses / documents / HR desk / reporting / integration | [~] attendance and payroll done (API + UI); recruitment, onboarding/offboarding, performance, learning, expenses, documents, HR desk, reporting, integration pending |
 
 ## Quality gates (current)
 
