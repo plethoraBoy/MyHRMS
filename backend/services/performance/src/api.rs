@@ -3,15 +3,17 @@ use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
-use hrms_common::{non_empty, ApiError, ApiResponse, ApiResult, PageRequest};
-use hrms_database::{enqueue_event, health, map_db_error, Db};
-use hrms_security::{is_elevated, require, AuthUser, JwtConfig};
+use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
+use hrms_database::{Db, enqueue_event, health, map_db_error};
+use hrms_security::{AuthUser, JwtConfig, is_elevated, require};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::domain::{can_complete, can_submit_self, valid_progress, valid_rating, weights_within_limit, ReviewStatus};
+use crate::domain::{
+    ReviewStatus, can_complete, can_submit_self, valid_progress, valid_rating, weights_within_limit,
+};
 
 #[derive(Clone)]
 struct Clients {
@@ -151,7 +153,8 @@ struct EmployeeInfo {
 }
 
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
-    let employee_url = std::env::var("EMPLOYEE_URL").unwrap_or_else(|_| "http://employee:8083".into());
+    let employee_url =
+        std::env::var("EMPLOYEE_URL").unwrap_or_else(|_| "http://employee:8083".into());
     router_with_employee_url(db, jwt, internal_token, employee_url)
 }
 
@@ -170,31 +173,67 @@ pub fn router_with_employee_url(
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .route("/api/v1/performance/cycles", get(list_cycles).post(create_cycle))
-        .route("/api/v1/performance/cycles/{id}/status", post(set_cycle_status))
-        .route("/api/v1/performance/competencies", get(list_competencies).post(create_competency))
-        .route("/api/v1/performance/goals", get(list_goals).post(create_goal))
+        .route(
+            "/api/v1/performance/cycles",
+            get(list_cycles).post(create_cycle),
+        )
+        .route("/api/v1/performance/me", get(me))
+        .route(
+            "/api/v1/performance/cycles/{id}/status",
+            post(set_cycle_status),
+        )
+        .route(
+            "/api/v1/performance/competencies",
+            get(list_competencies).post(create_competency),
+        )
+        .route(
+            "/api/v1/performance/goals",
+            get(list_goals).post(create_goal),
+        )
         .route("/api/v1/performance/goals/{id}", patch(update_goal))
-        .route("/api/v1/performance/reviews", get(list_reviews).post(create_review))
+        .route(
+            "/api/v1/performance/reviews",
+            get(list_reviews).post(create_review),
+        )
         .route("/api/v1/performance/reviews/{id}", get(get_review))
         .route("/api/v1/performance/reviews/{id}/self", post(submit_self))
-        .route("/api/v1/performance/reviews/{id}/manager", post(submit_manager))
-        .route("/api/v1/performance/reviews/{id}/feedback", get(list_feedback).post(add_feedback))
-        .route("/api/v1/performance/reviews/{id}/competencies", post(rate_competency))
+        .route(
+            "/api/v1/performance/reviews/{id}/manager",
+            post(submit_manager),
+        )
+        .route(
+            "/api/v1/performance/reviews/{id}/feedback",
+            get(list_feedback).post(add_feedback),
+        )
+        .route(
+            "/api/v1/performance/reviews/{id}/competencies",
+            post(rate_competency),
+        )
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))
 }
 
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 
 async fn resolve_employee_id(clients: &Clients, tenant: Uuid, user_id: Uuid) -> Option<Uuid> {
-    let url = format!("{}/internal/employees/by-user/{}?tenant_id={}", clients.employee_url, user_id, tenant);
+    let url = format!(
+        "{}/internal/employees/by-user/{}?tenant_id={}",
+        clients.employee_url, user_id, tenant
+    );
     let response = reqwest::Client::new()
         .get(url)
         .header("x-internal-token", &clients.internal_token)
@@ -204,11 +243,18 @@ async fn resolve_employee_id(clients: &Clients, tenant: Uuid, user_id: Uuid) -> 
     if !response.status().is_success() {
         return None;
     }
-    response.json::<ApiResponse<EmployeeInfo>>().await.ok().map(|p| p.data.id)
+    response
+        .json::<ApiResponse<EmployeeInfo>>()
+        .await
+        .ok()
+        .map(|p| p.data.id)
 }
 
 async fn resolve_reports(clients: &Clients, tenant: Uuid, employee_id: Uuid) -> Vec<Uuid> {
-    let url = format!("{}/internal/employees/{}/reports?tenant_id={}", clients.employee_url, employee_id, tenant);
+    let url = format!(
+        "{}/internal/employees/{}/reports?tenant_id={}",
+        clients.employee_url, employee_id, tenant
+    );
     let Ok(response) = reqwest::Client::new()
         .get(url)
         .header("x-internal-token", &clients.internal_token)
@@ -220,7 +266,11 @@ async fn resolve_reports(clients: &Clients, tenant: Uuid, employee_id: Uuid) -> 
     if !response.status().is_success() {
         return Vec::new();
     }
-    response.json::<ApiResponse<Vec<Uuid>>>().await.map(|p| p.data).unwrap_or_default()
+    response
+        .json::<ApiResponse<Vec<Uuid>>>()
+        .await
+        .map(|p| p.data)
+        .unwrap_or_default()
 }
 
 async fn resolve_manager(clients: &Clients, tenant: Uuid, employee_id: Uuid) -> Option<Uuid> {
@@ -228,7 +278,10 @@ async fn resolve_manager(clients: &Clients, tenant: Uuid, employee_id: Uuid) -> 
     struct ManagerInfo {
         manager_user_id: Option<Uuid>,
     }
-    let url = format!("{}/internal/employees/{}/manager?tenant_id={}", clients.employee_url, employee_id, tenant);
+    let url = format!(
+        "{}/internal/employees/{}/manager?tenant_id={}",
+        clients.employee_url, employee_id, tenant
+    );
     let response = reqwest::Client::new()
         .get(url)
         .header("x-internal-token", &clients.internal_token)
@@ -238,7 +291,12 @@ async fn resolve_manager(clients: &Clients, tenant: Uuid, employee_id: Uuid) -> 
     if !response.status().is_success() {
         return None;
     }
-    response.json::<ApiResponse<ManagerInfo>>().await.ok()?.data.manager_user_id
+    response
+        .json::<ApiResponse<ManagerInfo>>()
+        .await
+        .ok()?
+        .data
+        .manager_user_id
 }
 
 /// None = whole tenant (elevated), Some = self + direct reports.
@@ -263,6 +321,21 @@ fn in_scope(scope: &Option<Vec<Uuid>>, employee_id: Uuid) -> bool {
 
 // --------------------------------------------------------------------- cycles
 
+async fn me(
+    user: AuthUser,
+    Extension(clients): Extension<Clients>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require(&user, "performance.view")?;
+    let employee_id = resolve_employee_id(&clients, user.tenant_id(), user.user_id())
+        .await
+        .ok_or_else(|| {
+            ApiError::Validation("no employee record is linked to your account".into())
+        })?;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "employee_id": employee_id }),
+    )))
+}
+
 async fn create_cycle(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -270,7 +343,9 @@ async fn create_cycle(
 ) -> ApiResult<(StatusCode, Json<ApiResponse<CycleRow>>)> {
     require(&user, "performance.manage")?;
     if body.period_end < body.period_start {
-        return Err(ApiError::Validation("period_end must not precede period_start".into()));
+        return Err(ApiError::Validation(
+            "period_end must not precede period_start".into(),
+        ));
     }
     let row = sqlx::query_as::<_, CycleRow>(
         r#"INSERT INTO perf.cycles (tenant_id, name, period_start, period_end, created_by)
@@ -366,7 +441,6 @@ async fn create_competency(
 }
 
 // ---------------------------------------------------------------------- goals
-
 async fn list_goals(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -411,7 +485,9 @@ async fn create_goal(
     let employee_id = match body.employee_id {
         Some(requested) if !elevated && Some(requested) != mine => return Err(ApiError::Forbidden),
         Some(requested) => requested,
-        None => mine.ok_or(ApiError::Validation("no employee record is linked to your account".into()))?,
+        None => mine.ok_or(ApiError::Validation(
+            "no employee record is linked to your account".into(),
+        ))?,
     };
     let weight = body.weight.unwrap_or(Decimal::ZERO);
     if !(Decimal::ZERO..=Decimal::from(100)).contains(&weight) {
@@ -429,7 +505,9 @@ async fn create_goal(
     .await
     .map_err(map_db_error)?;
     if !weights_within_limit(existing, weight) {
-        return Err(ApiError::Validation("total goal weight for this cycle would exceed 100%".into()));
+        return Err(ApiError::Validation(
+            "total goal weight for this cycle would exceed 100%".into(),
+        ));
     }
     let row = sqlx::query_as::<_, GoalRow>(
         r#"INSERT INTO perf.goals (tenant_id, cycle_id, employee_id, title, description, category, weight)
@@ -467,12 +545,13 @@ async fn update_goal(
     {
         return Err(ApiError::Validation("invalid goal status".into()));
     }
-    let owner: Option<Uuid> = sqlx::query_scalar("SELECT employee_id FROM perf.goals WHERE id = $1 AND tenant_id = $2")
-        .bind(id)
-        .bind(user.tenant_id())
-        .fetch_optional(&db)
-        .await
-        .map_err(map_db_error)?;
+    let owner: Option<Uuid> =
+        sqlx::query_scalar("SELECT employee_id FROM perf.goals WHERE id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(user.tenant_id())
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
     let owner = owner.ok_or(ApiError::NotFound)?;
     if !is_elevated(&user.0.roles) {
         let mine = resolve_employee_id(&clients, user.tenant_id(), user.user_id()).await;
@@ -539,14 +618,17 @@ async fn create_review(
     Json(body): Json<ReviewCreate>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<ReviewRow>>)> {
     require(&user, "performance.manage")?;
-    let cycle: Option<Uuid> = sqlx::query_scalar("SELECT id FROM perf.cycles WHERE id = $1 AND tenant_id = $2")
-        .bind(body.cycle_id)
-        .bind(user.tenant_id())
-        .fetch_optional(&db)
-        .await
-        .map_err(map_db_error)?;
+    let cycle: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM perf.cycles WHERE id = $1 AND tenant_id = $2")
+            .bind(body.cycle_id)
+            .bind(user.tenant_id())
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
     if cycle.is_none() {
-        return Err(ApiError::Validation("cycle not found in your tenant".into()));
+        return Err(ApiError::Validation(
+            "cycle not found in your tenant".into(),
+        ));
     }
     // Reviewer is the manager's user id, resolved through the employee service.
     let reviewer_id = resolve_manager(&clients, user.tenant_id(), body.employee_id).await;
@@ -606,7 +688,9 @@ async fn submit_self(
     }
     let status = ReviewStatus::parse(&review.status).ok_or(ApiError::Internal)?;
     if !can_submit_self(status) {
-        return Err(ApiError::Conflict("self-assessment was already submitted".into()));
+        return Err(ApiError::Conflict(
+            "self-assessment was already submitted".into(),
+        ));
     }
     let row = sqlx::query_as::<_, ReviewRow>(
         r#"UPDATE perf.reviews SET self_assessment = $3, status = $4, updated_at = now()
@@ -631,7 +715,9 @@ async fn submit_manager(
 ) -> ApiResult<Json<ApiResponse<ReviewRow>>> {
     require(&user, "performance.review")?;
     if !valid_rating(body.rating) {
-        return Err(ApiError::Validation("rating must be 1.0..=5.0 in 0.1 steps".into()));
+        return Err(ApiError::Validation(
+            "rating must be 1.0..=5.0 in 0.1 steps".into(),
+        ));
     }
     let review = load_review(&db, user.tenant_id(), id).await?;
     if !is_elevated(&user.0.roles) && review.reviewer_id != Some(user.user_id()) {
@@ -711,10 +797,18 @@ async fn add_feedback(
         return Err(ApiError::Forbidden);
     }
     let kind = body.kind.unwrap_or_else(|| {
-        if is_owner { "self".into() } else if is_reviewer || elevated { "manager".into() } else { "peer".into() }
+        if is_owner {
+            "self".into()
+        } else if is_reviewer || elevated {
+            "manager".into()
+        } else {
+            "peer".into()
+        }
     });
     if !["self", "manager", "peer"].contains(&kind.as_str()) {
-        return Err(ApiError::Validation("kind must be self, manager or peer".into()));
+        return Err(ApiError::Validation(
+            "kind must be self, manager or peer".into(),
+        ));
     }
     if kind == "manager" && !(is_reviewer || elevated) {
         return Err(ApiError::Forbidden);
@@ -743,7 +837,9 @@ async fn rate_competency(
 ) -> ApiResult<StatusCode> {
     require(&user, "performance.review")?;
     if !valid_rating(body.rating) {
-        return Err(ApiError::Validation("rating must be 1.0..=5.0 in 0.1 steps".into()));
+        return Err(ApiError::Validation(
+            "rating must be 1.0..=5.0 in 0.1 steps".into(),
+        ));
     }
     let review = load_review(&db, user.tenant_id(), id).await?;
     if !is_elevated(&user.0.roles) && review.reviewer_id != Some(user.user_id()) {

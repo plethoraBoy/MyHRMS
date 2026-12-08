@@ -3,15 +3,15 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
-use hrms_common::{non_empty, ApiError, ApiResponse, ApiResult, PageRequest};
-use hrms_database::{enqueue_event, health, map_db_error, Db};
-use hrms_security::{require, AuthUser, JwtConfig};
+use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
+use hrms_database::{Db, enqueue_event, health, map_db_error};
+use hrms_security::{AuthUser, JwtConfig, require};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::domain::{can_move, OfferStatus, StageInfo, StageKind};
+use crate::domain::{OfferStatus, StageInfo, StageKind, can_move};
 
 // ------------------------------------------------------------------- records
 
@@ -151,25 +151,63 @@ pub fn router(db: Db, jwt: JwtConfig) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/api/v1/recruitment/stages", get(list_stages))
-        .route("/api/v1/recruitment/requisitions", get(list_requisitions).post(create_requisition))
-        .route("/api/v1/recruitment/requisitions/{id}", get(get_requisition))
-        .route("/api/v1/recruitment/requisitions/{id}/status", post(set_requisition_status))
-        .route("/api/v1/recruitment/candidates", get(list_candidates).post(create_candidate))
-        .route("/api/v1/recruitment/applications", get(list_applications).post(create_application))
-        .route("/api/v1/recruitment/applications/{id}/stage", post(move_stage))
-        .route("/api/v1/recruitment/applications/{id}/interviews", get(list_interviews).post(schedule_interview))
-        .route("/api/v1/recruitment/interviews/{id}/feedback", post(record_feedback))
-        .route("/api/v1/recruitment/applications/{id}/offers", get(list_offers).post(create_offer))
-        .route("/api/v1/recruitment/offers/{id}/status", post(set_offer_status))
+        .route(
+            "/api/v1/recruitment/requisitions",
+            get(list_requisitions).post(create_requisition),
+        )
+        .route(
+            "/api/v1/recruitment/requisitions/{id}",
+            get(get_requisition),
+        )
+        .route(
+            "/api/v1/recruitment/requisitions/{id}/status",
+            post(set_requisition_status),
+        )
+        .route(
+            "/api/v1/recruitment/candidates",
+            get(list_candidates).post(create_candidate),
+        )
+        .route(
+            "/api/v1/recruitment/applications",
+            get(list_applications).post(create_application),
+        )
+        .route(
+            "/api/v1/recruitment/applications/{id}/stage",
+            post(move_stage),
+        )
+        .route(
+            "/api/v1/recruitment/applications/{id}/interviews",
+            get(list_interviews).post(schedule_interview),
+        )
+        .route(
+            "/api/v1/recruitment/interviews/{id}/feedback",
+            post(record_feedback),
+        )
+        .route(
+            "/api/v1/recruitment/applications/{id}/offers",
+            get(list_offers).post(create_offer),
+        )
+        .route(
+            "/api/v1/recruitment/offers/{id}/status",
+            post(set_offer_status),
+        )
         .layer(Extension(db))
         .layer(Extension(jwt))
 }
 
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 
 /// Resolves the tenant's effective stages: platform defaults overridden by
@@ -187,7 +225,14 @@ async fn effective_stages(db: &Db, tenant: Uuid) -> ApiResult<Vec<StageInfo>> {
     let mut map: std::collections::BTreeMap<String, StageInfo> = std::collections::BTreeMap::new();
     for (key, position, kind) in rows {
         if let Some(kind) = StageKind::parse(&kind) {
-            map.insert(key.clone(), StageInfo { key, position, kind });
+            map.insert(
+                key.clone(),
+                StageInfo {
+                    key,
+                    position,
+                    kind,
+                },
+            );
         }
     }
     Ok(map.into_values().collect())
@@ -241,16 +286,17 @@ async fn create_requisition(
     if openings < 1 {
         return Err(ApiError::Validation("openings must be at least 1".into()));
     }
-    let company: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM org.companies WHERE id = $1 AND tenant_id = $2",
-    )
-    .bind(body.company_id)
-    .bind(user.tenant_id())
-    .fetch_optional(&db)
-    .await
-    .map_err(map_db_error)?;
+    let company: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM org.companies WHERE id = $1 AND tenant_id = $2")
+            .bind(body.company_id)
+            .bind(user.tenant_id())
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
     if company.is_none() {
-        return Err(ApiError::Validation("company not found in your tenant".into()));
+        return Err(ApiError::Validation(
+            "company not found in your tenant".into(),
+        ));
     }
     let row = sqlx::query_as::<_, RequisitionRow>(
         r#"INSERT INTO recruit.requisitions
@@ -417,18 +463,21 @@ async fn create_application(
     .await
     .map_err(map_db_error)?;
     if requisition.is_none() {
-        return Err(ApiError::Validation("requisition not found or not open".into()));
+        return Err(ApiError::Validation(
+            "requisition not found or not open".into(),
+        ));
     }
-    let candidate: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM recruit.candidates WHERE id = $1 AND tenant_id = $2",
-    )
-    .bind(body.candidate_id)
-    .bind(user.tenant_id())
-    .fetch_optional(&db)
-    .await
-    .map_err(map_db_error)?;
+    let candidate: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM recruit.candidates WHERE id = $1 AND tenant_id = $2")
+            .bind(body.candidate_id)
+            .bind(user.tenant_id())
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
     if candidate.is_none() {
-        return Err(ApiError::Validation("candidate not found in your tenant".into()));
+        return Err(ApiError::Validation(
+            "candidate not found in your tenant".into(),
+        ));
     }
     let first_stage = effective_stages(&db, user.tenant_id())
         .await?
@@ -487,13 +536,14 @@ async fn move_stage(
 ) -> ApiResult<Json<ApiResponse<ApplicationRow>>> {
     require(&user, "recruitment.manage")?;
     let tenant = user.tenant_id();
-    let current: Option<String> =
-        sqlx::query_scalar("SELECT stage FROM recruit.applications WHERE id = $1 AND tenant_id = $2")
-            .bind(id)
-            .bind(tenant)
-            .fetch_optional(&db)
-            .await
-            .map_err(map_db_error)?;
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT stage FROM recruit.applications WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(tenant)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
     let current = current.ok_or(ApiError::NotFound)?;
     let from = stage_by_key(&db, tenant, &current).await?;
     let to = stage_by_key(&db, tenant, &body.stage).await?;
@@ -614,7 +664,9 @@ async fn create_offer(
 ) -> ApiResult<(StatusCode, Json<ApiResponse<OfferRow>>)> {
     require(&user, "recruitment.manage")?;
     if body.salary_amount <= Decimal::ZERO {
-        return Err(ApiError::Validation("salary_amount must be positive".into()));
+        return Err(ApiError::Validation(
+            "salary_amount must be positive".into(),
+        ));
     }
     let application: Option<String> = sqlx::query_scalar(
         "SELECT stage FROM recruit.applications WHERE id = $1 AND tenant_id = $2",
@@ -627,11 +679,15 @@ async fn create_offer(
     let application = application.ok_or(ApiError::NotFound)?;
     let stage = stage_by_key(&db, user.tenant_id(), &application).await?;
     if stage.kind != StageKind::Pipeline {
-        return Err(ApiError::Conflict("application is already in a terminal stage".into()));
+        return Err(ApiError::Conflict(
+            "application is already in a terminal stage".into(),
+        ));
     }
     let currency = body.currency.unwrap_or_else(|| "INR".into()).to_uppercase();
     if currency.len() != 3 {
-        return Err(ApiError::Validation("currency must be a 3-letter code".into()));
+        return Err(ApiError::Validation(
+            "currency must be a 3-letter code".into(),
+        ));
     }
     let row = sqlx::query_as::<_, OfferRow>(
         r#"INSERT INTO recruit.offers

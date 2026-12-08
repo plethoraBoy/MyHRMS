@@ -98,7 +98,11 @@ mod tests {
     use super::*;
 
     fn stage(key: &str, position: i32, kind: StageKind) -> StageInfo {
-        StageInfo { key: key.into(), position, kind }
+        StageInfo {
+            key: key.into(),
+            position,
+            kind,
+        }
     }
 
     #[test]

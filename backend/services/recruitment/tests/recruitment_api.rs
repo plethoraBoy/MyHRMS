@@ -1,17 +1,20 @@
 //! Database-backed tests for the recruitment API.
 
-use axum::body::{to_bytes, Body};
-use axum::http::{Request, StatusCode};
 use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
 use hrms_recruitment::api;
-use hrms_security::{issue, JwtConfig};
-use serde_json::{json, Value};
+use hrms_security::{JwtConfig, issue};
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
 fn jwt_config() -> JwtConfig {
-    JwtConfig { secret: "integration-test-secret-at-least-32b".into(), issuer: "hrms-test".into() }
+    JwtConfig {
+        secret: "integration-test-secret-at-least-32b".into(),
+        issuer: "hrms-test".into(),
+    }
 }
 
 fn app(db: PgPool) -> Router {
@@ -30,7 +33,13 @@ fn token(tenant: Uuid, perms: &[&str]) -> String {
     .unwrap()
 }
 
-async fn send(app: Router, method: &str, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
+async fn send(
+    app: Router,
+    method: &str,
+    uri: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let response = app
         .oneshot(
             Request::builder()
@@ -38,14 +47,20 @@ async fn send(app: Router, method: &str, uri: &str, token: &str, body: Option<Va
                 .uri(uri)
                 .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {token}"))
-                .body(body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty))
+                .body(
+                    body.map(|b| Body::from(b.to_string()))
+                        .unwrap_or_else(Body::empty),
+                )
                 .unwrap(),
         )
         .await
         .unwrap();
     let status = response.status();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
 }
 
 async fn seed_company(db: &PgPool, tenant: Uuid) -> Uuid {
@@ -64,7 +79,11 @@ async fn seed_company(db: &PgPool, tenant: Uuid) -> Uuid {
     .unwrap()
 }
 
-const ALL: &[&str] = &["recruitment.view", "recruitment.manage", "recruitment.approve"];
+const ALL: &[&str] = &[
+    "recruitment.view",
+    "recruitment.manage",
+    "recruitment.approve",
+];
 
 async fn seed_application(db: &PgPool, tenant: Uuid, admin: &str) -> (Uuid, Uuid) {
     let company = seed_company(db, tenant).await;
@@ -131,7 +150,11 @@ async fn stages_only_move_forward(db: PgPool) {
         Some(json!({ "stage": "screening" })),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "backwards move must be rejected");
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "backwards move must be rejected"
+    );
 
     let (status, _) = send(
         app(db),
@@ -166,7 +189,16 @@ async fn offer_requires_approval_then_acceptance_hires(db: PgPool) {
     let submit = |token: String| {
         let app = app(db.clone());
         let offer_id = offer_id.clone();
-        async move { send(app, "POST", &format!("/api/v1/recruitment/offers/{offer_id}/status"), &token, Some(json!({ "status": "pending_approval" }))).await }
+        async move {
+            send(
+                app,
+                "POST",
+                &format!("/api/v1/recruitment/offers/{offer_id}/status"),
+                &token,
+                Some(json!({ "status": "pending_approval" })),
+            )
+            .await
+        }
     };
     assert_eq!(submit(admin.clone()).await.0, StatusCode::OK);
 
@@ -229,10 +261,24 @@ async fn another_tenant_cannot_see_or_use_my_requisition(db: PgPool) {
     let admin_b = token(tenant_b, ALL);
     let (requisition, _) = seed_application(&db, tenant_a, &admin_a).await;
 
-    let (status, _) = send(app(db.clone()), "GET", &format!("/api/v1/recruitment/requisitions/{requisition}"), &admin_b, None).await;
+    let (status, _) = send(
+        app(db.clone()),
+        "GET",
+        &format!("/api/v1/recruitment/requisitions/{requisition}"),
+        &admin_b,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    let (status, _) = send(app(db.clone()), "GET", &format!("/api/v1/recruitment/requisitions/{requisition}"), &admin_a, None).await;
+    let (status, _) = send(
+        app(db.clone()),
+        "GET",
+        &format!("/api/v1/recruitment/requisitions/{requisition}"),
+        &admin_a,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
 
     let company_b = seed_company(&db, tenant_b).await;
@@ -253,5 +299,9 @@ async fn another_tenant_cannot_see_or_use_my_requisition(db: PgPool) {
         Some(json!({ "requisition_id": requisition, "candidate_id": candidate_b })),
     )
     .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "cross-tenant requisition reference rejected: {company_b}");
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "cross-tenant requisition reference rejected: {company_b}"
+    );
 }

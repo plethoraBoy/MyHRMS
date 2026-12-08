@@ -79,7 +79,10 @@ mod tests {
         assert!(valid_rating(Decimal::new(33, 1)));
         assert!(!valid_rating(Decimal::new(55, 1)));
         assert!(!valid_rating(Decimal::new(5, 1)));
-        assert!(!valid_rating(Decimal::new(335, 2)), "two decimals are rejected");
+        assert!(
+            !valid_rating(Decimal::new(335, 2)),
+            "two decimals are rejected"
+        );
     }
 
     #[test]

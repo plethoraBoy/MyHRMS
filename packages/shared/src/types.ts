@@ -240,6 +240,55 @@ export interface OfferRow {
   created_at: string;
 }
 
+export interface PerformanceCycleRow {
+  id: string;
+  name: string;
+  period_start: string;
+  period_end: string;
+  status: "draft" | "active" | "review" | "calibration" | "closed";
+  created_at: string;
+}
+
+export interface GoalRow {
+  id: string;
+  cycle_id: string | null;
+  employee_id: string;
+  title: string;
+  description: string;
+  category: string;
+  weight: string;
+  progress: string;
+  status: "draft" | "active" | "achieved" | "missed";
+  created_at: string;
+}
+
+export interface ReviewRow {
+  id: string;
+  cycle_id: string;
+  employee_id: string;
+  reviewer_id: string | null;
+  self_assessment: string | null;
+  manager_assessment: string | null;
+  rating: string | null;
+  status: "pending" | "self_submitted" | "completed";
+  created_at: string;
+}
+
+export interface CompetencyRow {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface ReviewFeedbackRow {
+  id: string;
+  review_id: string;
+  author_id: string;
+  kind: "self" | "manager" | "peer";
+  comment: string;
+  created_at: string;
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };

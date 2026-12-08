@@ -7,6 +7,7 @@ import type {
   Department,
   Employee,
   EmployeeSalaryRow,
+  GoalRow,
   InterviewRow,
   LeaveApplication,
   LeaveBalance,
@@ -16,7 +17,11 @@ import type {
   Page,
   PayrollRunRow,
   PayslipRow,
+  PerformanceCycleRow,
   RequisitionRow,
+  ReviewFeedbackRow,
+  ReviewRow,
+  CompetencyRow,
   SalaryComponentRow,
   SessionUser,
   StageRow,
@@ -377,6 +382,69 @@ export const api = {
       method: "POST",
       body: { status },
     }),
+
+  performanceCycles: () =>
+    request<{ data: PerformanceCycleRow[] }>("/api/v1/performance/cycles"),
+
+  performanceMe: () =>
+    request<{ data: { employee_id: string } }>("/api/v1/performance/me"),
+
+  createPerformanceCycle: (body: { name: string; period_start: string; period_end: string }) =>
+    request<{ data: PerformanceCycleRow }>("/api/v1/performance/cycles", { method: "POST", body }),
+
+  setPerformanceCycleStatus: (id: string, status: string) =>
+    request<{ data: PerformanceCycleRow }>(`/api/v1/performance/cycles/${id}/status`, {
+      method: "POST",
+      body: { status },
+    }),
+
+  competencies: () =>
+    request<{ data: CompetencyRow[] }>("/api/v1/performance/competencies"),
+
+  createCompetency: (body: { name: string; description?: string }) =>
+    request<{ data: CompetencyRow }>("/api/v1/performance/competencies", { method: "POST", body }),
+
+  goals: (params: { cycle_id?: string; employee_id?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: GoalRow[] }>(`/api/v1/performance/goals${query(params)}`),
+
+  createGoal: (body: {
+    cycle_id?: string;
+    employee_id?: string;
+    title: string;
+    description?: string;
+    category?: string;
+    weight?: string;
+  }) => request<{ data: GoalRow }>("/api/v1/performance/goals", { method: "POST", body }),
+
+  updateGoal: (id: string, body: { progress?: string; status?: string }) =>
+    request<{ data: GoalRow }>(`/api/v1/performance/goals/${id}`, { method: "PATCH", body }),
+
+  reviews: (params: { cycle_id?: string; status?: string; employee_id?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: ReviewRow[] }>(`/api/v1/performance/reviews${query(params)}`),
+
+  createReview: (body: { cycle_id: string; employee_id: string }) =>
+    request<{ data: ReviewRow }>("/api/v1/performance/reviews", { method: "POST", body }),
+
+  submitSelfAssessment: (id: string, selfAssessment: string) =>
+    request<{ data: ReviewRow }>(`/api/v1/performance/reviews/${id}/self`, {
+      method: "POST",
+      body: { self_assessment: selfAssessment },
+    }),
+
+  submitManagerAssessment: (id: string, body: { manager_assessment: string; rating: string }) =>
+    request<{ data: ReviewRow }>(`/api/v1/performance/reviews/${id}/manager`, { method: "POST", body }),
+
+  reviewFeedback: (id: string) =>
+    request<{ data: ReviewFeedbackRow[] }>(`/api/v1/performance/reviews/${id}/feedback`),
+
+  addReviewFeedback: (id: string, body: { kind?: string; comment: string }) =>
+    request<{ data: ReviewFeedbackRow }>(`/api/v1/performance/reviews/${id}/feedback`, {
+      method: "POST",
+      body,
+    }),
+
+  rateCompetency: (reviewId: string, body: { competency_id: string; rating: string }) =>
+    request<void>(`/api/v1/performance/reviews/${reviewId}/competencies`, { method: "POST", body }),
 };
 
 export type { AuditEntry };

@@ -172,3 +172,31 @@ export function useOffers(applicationId: string | null) {
     enabled: applicationId !== null,
   });
 }
+
+export function usePerformanceCycles() {
+  return useQuery({ queryKey: ["performance", "cycles"], queryFn: () => api.performanceCycles() });
+}
+
+export function usePerformanceMe() {
+  return useQuery({ queryKey: ["performance", "me"], queryFn: () => api.performanceMe() });
+}
+
+export function useGoals(params: { cycle_id?: string; employee_id?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["performance", "goals", params], queryFn: () => api.goals(params) });
+}
+
+export function useReviews(params: { cycle_id?: string; status?: string; employee_id?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["performance", "reviews", params], queryFn: () => api.reviews(params) });
+}
+
+export function useCompetencies() {
+  return useQuery({ queryKey: ["performance", "competencies"], queryFn: () => api.competencies() });
+}
+
+export function useReviewFeedback(reviewId: string | null) {
+  return useQuery({
+    queryKey: ["performance", "feedback", reviewId],
+    queryFn: () => api.reviewFeedback(reviewId as string),
+    enabled: reviewId !== null,
+  });
+}

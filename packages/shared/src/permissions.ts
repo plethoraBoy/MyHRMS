@@ -21,6 +21,9 @@ export const PERMISSIONS = {
   recruitmentView: "recruitment.view",
   recruitmentManage: "recruitment.manage",
   recruitmentApprove: "recruitment.approve",
+  performanceView: "performance.view",
+  performanceManage: "performance.manage",
+  performanceReview: "performance.review",
   auditView: "audit.view",
   reportsExport: "reports.export",
 } as const;
