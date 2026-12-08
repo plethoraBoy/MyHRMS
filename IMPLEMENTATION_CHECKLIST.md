@@ -24,13 +24,13 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 | Tenant management | [ ] currently covered by bootstrap + org schema |
 | Approval workflow (standalone) | [ ] embedded in leave service |
 | Audit (standalone service) | [ ] query lives in auth service |
-| Attendance / payroll / recruitment / onboarding / offboarding / performance / learning / expenses / documents / HR desk / reporting / integration | [~] attendance and payroll done (API + UI); recruitment, onboarding/offboarding, performance, learning, expenses, documents, HR desk, reporting, integration pending |
+| Attendance / payroll / recruitment / onboarding / offboarding / performance / learning / expenses / documents / HR desk / reporting / integration | [~] attendance, payroll and recruitment backends done (attendance + payroll UI); recruitment UI and the rest pending |
 
 ## Quality gates (current)
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 53 tests pass (unit + PostgreSQL-backed integration) |
+| `cargo test --workspace` | 59 tests pass (unit + PostgreSQL-backed integration) |
 | `cargo clippy --workspace --all-targets -D warnings` | clean |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |

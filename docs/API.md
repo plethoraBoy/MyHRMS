@@ -121,6 +121,22 @@ self-approval.
 Money is PostgreSQL `NUMERIC` end to end (never floats). Statutory rates are configuration,
 never hardcoded in code. The run lifecycle is one-way and enforced by the domain layer.
 
+## Recruitment (`/api/v1/recruitment`)
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/stages` | `recruitment.view` | effective stages (tenant rows override defaults) |
+| GET/POST | `/requisitions` | view / `recruitment.manage` | list, create |
+| GET | `/requisitions/{id}` | `recruitment.view` | requisition + applications |
+| POST | `/requisitions/{id}/status` | `recruitment.manage` | draft/open/on_hold/closed |
+| GET/POST | `/candidates` | view / `recruitment.manage` | list, create (email unique per tenant) |
+| GET/POST | `/applications` | view / `recruitment.manage` | list (by requisition/stage), create |
+| POST | `/applications/{id}/stage` | `recruitment.manage` | forward-only stage move |
+| GET/POST | `/applications/{id}/interviews` | view / `recruitment.manage` | list, schedule |
+| POST | `/interviews/{id}/feedback` | `recruitment.manage` | feedback, rating 1–5, pass/fail |
+| GET/POST | `/applications/{id}/offers` | view / `recruitment.manage` | list, create |
+| POST | `/offers/{id}/status` | `recruitment.manage` (approve/reject: `recruitment.approve`) | one-way offer lifecycle; acceptance moves the application to the hired stage |
+
 ## Health
 
 `GET /healthz` (liveness) and `GET /readyz` (database reachability) on every service

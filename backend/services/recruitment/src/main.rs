@@ -1,0 +1,18 @@
+use hrms_database::bind_addr;
+use hrms_recruitment::api;
+use hrms_security::JwtConfig;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).init();
+    let db = hrms_database::connect_with_migrations().await?;
+    let jwt = JwtConfig::from_env();
+    let app = api::router(db, jwt);
+    let addr = bind_addr("0.0.0.0:8088");
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    tracing::info!(%addr, "recruitment service listening");
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; })
+        .await?;
+    Ok(())
+}
