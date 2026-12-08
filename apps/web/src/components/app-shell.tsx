@@ -9,6 +9,7 @@ import {
   RiLogoutBoxRLine,
   RiMenuFoldLine,
   RiMenuUnfoldLine,
+  RiMoneyRupeeCircleLine,
   RiMoonLine,
   RiNotification3Line,
   RiPaletteLine,
@@ -33,6 +34,7 @@ const NAV = [
   { href: "/employees", label: "Employees", icon: RiTeamLine },
   { href: "/attendance", label: "Attendance", icon: RiTimeLine },
   { href: "/leave", label: "Leave", icon: RiCalendarCheckLine },
+  { href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine },
   { href: "/theme", label: "Theme", icon: RiPaletteLine },
   { href: "/settings", label: "Security", icon: RiSettings3Line },
 ];
@@ -41,6 +43,7 @@ function titleFor(pathname: string): string {
   if (pathname.startsWith("/employees")) return "Employees";
   if (pathname.startsWith("/attendance")) return "Attendance";
   if (pathname.startsWith("/leave")) return "Leave";
+  if (pathname.startsWith("/payroll")) return "Payroll";
   if (pathname.startsWith("/notifications")) return "Notifications";
   if (pathname.startsWith("/theme")) return "Theme";
   if (pathname.startsWith("/settings")) return "Security";

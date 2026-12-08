@@ -6,11 +6,15 @@ import type {
   Company,
   Department,
   Employee,
+  EmployeeSalaryRow,
   LeaveApplication,
   LeaveBalance,
   LeaveType,
   NotificationItem,
   Page,
+  PayrollRunRow,
+  PayslipRow,
+  SalaryComponentRow,
   SessionUser,
 } from "@workspace/shared/types";
 
@@ -241,6 +245,59 @@ export const api = {
     request<{ data: { id: string; status: string } }>(
       `/api/v1/attendance/corrections/${id}/decision`,
       { method: "POST", body },
+    ),
+
+  payrollComponents: () =>
+    request<{ data: SalaryComponentRow[] }>("/api/v1/payroll/components"),
+
+  createPayrollComponent: (body: {
+    code: string;
+    name: string;
+    kind: "earning" | "deduction";
+    calc_type: "fixed" | "percent_of_basic";
+    amount?: string;
+    percent?: string;
+  }) => request<{ data: SalaryComponentRow }>("/api/v1/payroll/components", { method: "POST", body }),
+
+  payrollSalaries: (employeeId?: string) =>
+    request<{ data: EmployeeSalaryRow[] }>(
+      `/api/v1/payroll/salaries${query({ employee_id: employeeId, page: 1, per_page: 100 })}`,
+    ),
+
+  createPayrollSalary: (body: {
+    employee_id: string;
+    basic_amount: string;
+    currency?: string;
+    effective_from: string;
+  }) => request<{ data: EmployeeSalaryRow }>("/api/v1/payroll/salaries", { method: "POST", body }),
+
+  payrollRuns: () =>
+    request<{ data: PayrollRunRow[] }>(`/api/v1/payroll/runs${query({ page: 1, per_page: 24 })}`),
+
+  createPayrollRun: (body: { year: number; month: number }) =>
+    request<{ data: PayrollRunRow }>("/api/v1/payroll/runs", { method: "POST", body }),
+
+  payrollRun: (id: string) =>
+    request<{ data: { run: PayrollRunRow; payslips: PayslipRow[] } }>(`/api/v1/payroll/runs/${id}`),
+
+  processPayrollRun: (id: string) =>
+    request<{ data: { run_id: string; employees: number; totals: { earnings: string; deductions: string; net: string } } }>(
+      `/api/v1/payroll/runs/${id}/process`,
+      { method: "POST" },
+    ),
+
+  approvePayrollRun: (id: string) =>
+    request<void>(`/api/v1/payroll/runs/${id}/approve`, { method: "POST" }),
+
+  finalizePayrollRun: (id: string) =>
+    request<void>(`/api/v1/payroll/runs/${id}/finalize`, { method: "POST" }),
+
+  payslips: (params: { employee_id?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: PayslipRow[] }>(`/api/v1/payroll/payslips${query(params)}`),
+
+  payslip: (id: string) =>
+    request<{ data: { payslip: PayslipRow; items: Array<[string, string, string, string]> } }>(
+      `/api/v1/payroll/payslips/${id}`,
     ),
 };
 

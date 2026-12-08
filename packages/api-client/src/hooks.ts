@@ -90,3 +90,46 @@ export function useCorrections(params: { status?: string; page?: number; per_pag
     queryFn: () => api.corrections(params),
   });
 }
+
+export function usePayrollRuns() {
+  return useQuery({ queryKey: ["payroll", "runs"], queryFn: () => api.payrollRuns() });
+}
+
+export function usePayrollComponents(enabled = true) {
+  return useQuery({
+    queryKey: ["payroll", "components"],
+    queryFn: () => api.payrollComponents(),
+    enabled,
+  });
+}
+
+export function usePayrollSalaries(enabled = true) {
+  return useQuery({
+    queryKey: ["payroll", "salaries"],
+    queryFn: () => api.payrollSalaries(),
+    enabled,
+  });
+}
+
+export function usePayslips(params: { employee_id?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["payroll", "payslips", params],
+    queryFn: () => api.payslips(params),
+  });
+}
+
+export function usePayrollRun(id: string | null) {
+  return useQuery({
+    queryKey: ["payroll", "run", id],
+    queryFn: () => api.payrollRun(id as string),
+    enabled: id !== null,
+  });
+}
+
+export function usePayslip(id: string | null) {
+  return useQuery({
+    queryKey: ["payroll", "payslip", id],
+    queryFn: () => api.payslip(id as string),
+    enabled: id !== null,
+  });
+}

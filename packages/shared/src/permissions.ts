@@ -13,6 +13,11 @@ export const PERMISSIONS = {
   attendanceCorrect: "attendance.correct",
   attendanceApprove: "attendance.approve",
   attendanceManage: "attendance.manage",
+  payrollView: "payroll.view",
+  payrollManage: "payroll.manage",
+  payrollProcess: "payroll.process",
+  payrollApprove: "payroll.approve",
+  payrollSettings: "payroll.settings",
   auditView: "audit.view",
   reportsExport: "reports.export",
 } as const;

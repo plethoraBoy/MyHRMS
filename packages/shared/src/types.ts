@@ -133,6 +133,55 @@ export interface AttendanceSummary {
   };
 }
 
+export interface PayrollRunRow {
+  id: string;
+  year: number;
+  month: number;
+  status: "draft" | "processed" | "approved" | "finalized" | "reversed";
+  totals_earnings: string;
+  totals_deductions: string;
+  totals_net: string;
+  processed_at: string | null;
+  approved_at: string | null;
+  finalized_at: string | null;
+}
+
+export interface PayslipRow {
+  id: string;
+  run_id: string;
+  employee_id: string;
+  period_year: number;
+  period_month: number;
+  gross: string;
+  deductions: string;
+  net: string;
+  currency: string;
+  generated_at: string;
+}
+
+export interface SalaryComponentRow {
+  id: string;
+  code: string;
+  name: string;
+  kind: "earning" | "deduction";
+  calc_type: "fixed" | "percent_of_basic";
+  amount: string | null;
+  percent: string | null;
+  taxable: boolean;
+  effective_from: string;
+  effective_to: string | null;
+  is_active: boolean;
+}
+
+export interface EmployeeSalaryRow {
+  id: string;
+  employee_id: string;
+  basic_amount: string;
+  currency: string;
+  effective_from: string;
+  effective_to: string | null;
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };
