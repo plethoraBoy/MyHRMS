@@ -36,6 +36,7 @@ import {
   usePayslips,
 } from "@workspace/api-client/hooks";
 
+import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useAuth } from "@/lib/auth-store";
 
 const RUN_TONE: Record<PayrollRunRow["status"], StatusTone> = {
@@ -97,6 +98,7 @@ export function PayrollView() {
     mutationFn: () => api.createPayrollRun({ year: Number(runYear), month: Number(runMonth) }),
     onSuccess: (result) => {
       setError(null);
+      toast("Payroll run created");
       refresh();
       setViewRunId(result.data.id);
     },
@@ -105,19 +107,28 @@ export function PayrollView() {
 
   const processRun = useMutation({
     mutationFn: (id: string) => api.processPayrollRun(id),
-    onSuccess: refresh,
+    onSuccess: () => {
+      toast("Payroll processed");
+      refresh();
+    },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to process run"),
   });
 
   const approveRun = useMutation({
     mutationFn: (id: string) => api.approvePayrollRun(id),
-    onSuccess: refresh,
+    onSuccess: () => {
+      toast("Payroll run approved");
+      refresh();
+    },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to approve run"),
   });
 
   const finalizeRun = useMutation({
     mutationFn: (id: string) => api.finalizePayrollRun(id),
-    onSuccess: refresh,
+    onSuccess: () => {
+      toast("Payroll run finalized");
+      refresh();
+    },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to finalize run"),
   });
 

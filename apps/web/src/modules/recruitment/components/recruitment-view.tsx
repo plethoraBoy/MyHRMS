@@ -29,6 +29,7 @@ import {
   useRequisitions,
 } from "@workspace/api-client/hooks";
 
+import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useAuth } from "@/lib/auth-store";
 
 const REQUISITION_TONE: Record<RequisitionRow["status"], StatusTone> = {
@@ -94,6 +95,7 @@ export function RecruitmentView() {
     onSuccess: () => {
       setTitle("");
       setDescription("");
+      toast("Requisition created");
       setError(null);
       refresh();
     },
@@ -116,6 +118,7 @@ export function RecruitmentView() {
     mutationFn: () => api.createApplication({ requisition_id: applyRequisition, candidate_id: applyCandidate }),
     onSuccess: () => {
       setApplyCandidate("");
+      toast("Application created");
       setError(null);
       refresh();
     },

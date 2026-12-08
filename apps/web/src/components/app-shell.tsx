@@ -25,6 +25,7 @@ import {
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
 import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
+import { Toaster } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
 import { initials } from "@workspace/shared/format";
 import { useUnreadNotificationCount } from "@workspace/api-client/hooks";
@@ -32,18 +33,40 @@ import { useUnreadNotificationCount } from "@workspace/api-client/hooks";
 import { useAuth } from "@/lib/auth-store";
 import { LinkButton } from "@/components/link-button";
 
-const NAV = [
-  { href: "/", label: "Overview", icon: RiDashboardLine },
-  { href: "/employees", label: "Employees", icon: RiTeamLine },
-  { href: "/recruitment", label: "Recruitment", icon: RiBriefcaseLine },
-  { href: "/attendance", label: "Attendance", icon: RiTimeLine },
-  { href: "/performance", label: "Performance", icon: RiUserStarLine },
-  { href: "/learning", label: "Learning", icon: RiBookOpenLine },
-  { href: "/leave", label: "Leave", icon: RiCalendarCheckLine },
-  { href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine },
-  { href: "/theme", label: "Theme", icon: RiPaletteLine },
-  { href: "/settings", label: "Security", icon: RiSettings3Line },
+// Hick's Law / Miller's Law: navigable in chunks of <=4, most-used first
+// (Serial Position Effect puts Overview first and system settings last).
+const NAV_SECTIONS: { label: string; items: { href: string; label: string; icon: typeof RiDashboardLine }[] }[] = [
+  {
+    label: "People",
+    items: [
+      { href: "/", label: "Overview", icon: RiDashboardLine },
+      { href: "/employees", label: "Employees", icon: RiTeamLine },
+      { href: "/recruitment", label: "Recruitment", icon: RiBriefcaseLine },
+    ],
+  },
+  {
+    label: "Work",
+    items: [
+      { href: "/attendance", label: "Attendance", icon: RiTimeLine },
+      { href: "/leave", label: "Leave", icon: RiCalendarCheckLine },
+      { href: "/performance", label: "Performance", icon: RiUserStarLine },
+      { href: "/learning", label: "Learning", icon: RiBookOpenLine },
+    ],
+  },
+  {
+    label: "Finance",
+    items: [{ href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine }],
+  },
+  {
+    label: "Workspace",
+    items: [
+      { href: "/theme", label: "Theme", icon: RiPaletteLine },
+      { href: "/settings", label: "Security", icon: RiSettings3Line },
+    ],
+  },
 ];
+
+const NAV = NAV_SECTIONS.flatMap((section) => section.items);
 
 function titleFor(pathname: string): string {
   if (pathname.startsWith("/employees")) return "Employees";
@@ -97,40 +120,56 @@ function NavList({
   collapsed?: boolean;
   horizontal?: boolean;
 }) {
+  const renderLink = ({ href, label, icon: Icon }: (typeof NAV)[number]) => {
+    const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+    const link = (
+      <Link
+        key={href}
+        href={href}
+        aria-label={collapsed ? label : undefined}
+        aria-current={active ? "page" : undefined}
+        className={cx(
+          "flex items-center gap-3 rounded-xl px-3 py-2 text-body-medium transition-colors outline-none",
+          "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+          collapsed && "justify-center px-0",
+          active
+            ? "bg-background-secondary-hover text-text-primary"
+            : "text-text-secondary hover:bg-background-secondary-default hover:text-text-primary",
+        )}
+      >
+        <Icon className="size-5 shrink-0" aria-hidden />
+        {!collapsed && label}
+      </Link>
+    );
+    if (!collapsed) return link;
+    return (
+      <TooltipTrigger key={href}>
+        {link}
+        <Tooltip placement="right">{label}</Tooltip>
+      </TooltipTrigger>
+    );
+  };
+
+  if (horizontal) {
+    return (
+      <nav aria-label="Main navigation" className="flex flex-row items-center gap-1">
+        {NAV.map(renderLink)}
+      </nav>
+    );
+  }
+
   return (
-    <nav
-      aria-label="Main navigation"
-      className={cx("flex gap-1", horizontal ? "flex-row items-center" : "flex-col")}
-    >
-      {NAV.map(({ href, label, icon: Icon }) => {
-        const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-        const link = (
-          <Link
-            key={href}
-            href={href}
-            aria-label={collapsed ? label : undefined}
-            aria-current={active ? "page" : undefined}
-            className={cx(
-              "flex items-center gap-3 rounded-xl px-3 py-2 text-body-medium transition-colors outline-none",
-              "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-              collapsed && "justify-center px-0",
-              active
-                ? "bg-background-secondary-hover text-text-primary"
-                : "text-text-secondary hover:bg-background-secondary-default hover:text-text-primary",
-            )}
-          >
-            <Icon className="size-5 shrink-0" aria-hidden />
-            {!collapsed && label}
-          </Link>
-        );
-        if (!collapsed) return link;
-        return (
-          <TooltipTrigger key={href}>
-            {link}
-            <Tooltip placement="right">{label}</Tooltip>
-          </TooltipTrigger>
-        );
-      })}
+    <nav aria-label="Main navigation" className="flex flex-col gap-4">
+      {NAV_SECTIONS.map((section, index) => (
+        <div key={section.label} className="flex flex-col gap-1">
+          {collapsed ? (
+            index > 0 && <div className="mx-3 mb-1 border-t border-separator-border" aria-hidden />
+          ) : (
+            <p className="px-3 text-caption-1-semibold text-text-tertiary">{section.label}</p>
+          )}
+          {section.items.map(renderLink)}
+        </div>
+      ))}
     </nav>
   );
 }
@@ -295,6 +334,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mx-auto w-full max-w-7xl">{children}</div>
         </main>
       </div>
+      <Toaster />
     </div>
   );
 }

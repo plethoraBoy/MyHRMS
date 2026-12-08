@@ -32,6 +32,7 @@ import {
   useLearningSessions,
 } from "@workspace/api-client/hooks";
 
+import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useAuth } from "@/lib/auth-store";
 
 const CERT_TONE: Record<LearningCertificationRow["state"], StatusTone> = {
@@ -115,6 +116,7 @@ export function LearningView() {
   const enroll = useMutation({
     mutationFn: (sessionId: string) => api.enrollInSession(sessionId),
     onSuccess: () => {
+      toast("Enrolled in session");
       setError(null);
       refresh();
     },
@@ -124,6 +126,7 @@ export function LearningView() {
   const cancelEnrollment = useMutation({
     mutationFn: (id: string) => api.updateEnrollmentStatus(id, { status: "cancelled" }),
     onSuccess: () => {
+      toast("Enrollment cancelled");
       setError(null);
       refresh();
     },

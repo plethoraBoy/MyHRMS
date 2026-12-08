@@ -15,6 +15,7 @@ import { PERMISSIONS } from "@workspace/shared/permissions";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useCompanies, useDepartments } from "@workspace/api-client/hooks";
 
+import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useAuth } from "@/lib/auth-store";
 
 /** Company and department management, owned by the organization module. */
@@ -47,6 +48,7 @@ export function OrganizationPanel() {
       setCompanyName("");
       setFormError(null);
       setCompanyOpen(false);
+      toast("Company created");
       refresh();
     },
     onError: (error) => setFormError(error instanceof ApiError ? error.message : "Request failed"),
@@ -64,6 +66,7 @@ export function OrganizationPanel() {
       setDepartmentCode("");
       setFormError(null);
       setDepartmentOpen(false);
+      toast("Department created");
       refresh();
     },
     onError: (error) => setFormError(error instanceof ApiError ? error.message : "Request failed"),

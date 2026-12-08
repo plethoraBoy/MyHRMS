@@ -23,6 +23,7 @@ import type { LeaveApplication } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useLeaveApplications, useLeaveBalances, useLeaveTypes } from "@workspace/api-client/hooks";
 
+import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useAuth } from "@/lib/auth-store";
 
 const LEAVE_TONE: Record<LeaveApplication["status"], StatusTone> = {
@@ -77,6 +78,7 @@ export function LeaveView() {
       setReason("");
       setError(null);
       setApplyOpen(false);
+      toast("Leave request submitted");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to submit leave request"),
@@ -260,6 +262,7 @@ function ReviewAction({ row, onDone }: { row: LeaveApplication; onDone: () => vo
       key.current = null;
       setOpen(false);
       setComment("");
+      toast("Leave decision recorded");
       onDone();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to record decision"),

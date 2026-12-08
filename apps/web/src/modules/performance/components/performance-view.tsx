@@ -28,6 +28,7 @@ import {
   useReviews,
 } from "@workspace/api-client/hooks";
 
+import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useAuth } from "@/lib/auth-store";
 
 const CYCLE_TONE: Record<PerformanceCycleRow["status"], StatusTone> = {
@@ -86,6 +87,7 @@ export function PerformanceView() {
     onSuccess: () => {
       setGoalTitle("");
       setGoalWeight("");
+      toast("Goal created");
       setError(null);
       refresh();
     },
@@ -97,6 +99,7 @@ export function PerformanceView() {
     onSuccess: () => {
       setProgressGoal(null);
       setProgress("");
+      toast("Goal updated");
       setError(null);
       refresh();
     },
@@ -367,6 +370,7 @@ function ReviewDetail({
     mutationFn: () => api.submitSelfAssessment(review.id, selfText),
     onSuccess: () => {
       setSelfText("");
+      toast("Self-assessment submitted");
       setError(null);
       refresh();
     },
@@ -378,6 +382,7 @@ function ReviewDetail({
     onSuccess: () => {
       setManagerText("");
       setRating("");
+      toast("Review completed");
       setError(null);
       refresh();
     },
