@@ -1,4 +1,4 @@
 @import "@workspace/ui/styles/globals.css";
 
 /* Tailwind v4 does not scan node_modules; point it at the shared BoardUI source. */
-@source "../../../packages/ui/src";
+@source "../../../../packages/ui/src";

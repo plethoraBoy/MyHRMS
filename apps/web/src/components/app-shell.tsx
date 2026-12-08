@@ -15,6 +15,7 @@ import {
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
 import { cx } from "@workspace/ui/utils/cx";
+import { initials } from "@workspace/shared/format";
 
 import { useAuth } from "@/lib/auth-store";
 
@@ -28,15 +29,6 @@ function titleFor(pathname: string): string {
   if (pathname.startsWith("/employees")) return "Employees";
   if (pathname.startsWith("/leave")) return "Leave";
   return "Overview";
-}
-
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
 }
 
 function ThemeToggle() {

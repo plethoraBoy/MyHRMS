@@ -1,7 +1,5 @@
-"use client";
-
-import { useAuth } from "./auth-store";
 import type {
+  AuditEntry,
   Company,
   Department,
   Employee,
@@ -10,9 +8,25 @@ import type {
   LeaveType,
   Page,
   SessionUser,
-} from "./types";
+} from "@workspace/shared/types";
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
+export interface ApiClientConfig {
+  baseUrl: string;
+  /** Returns the current bearer token, or null when signed out. */
+  getToken: () => string | null;
+  /** Called on 401 so the host app can clear its session. */
+  onUnauthorized?: () => void;
+}
+
+let config: ApiClientConfig = { baseUrl: "", getToken: () => null };
+
+/**
+ * The client never imports the host app's store. The app injects token access
+ * at startup, keeping this package reusable across apps and testable in isolation.
+ */
+export function configureApiClient(next: ApiClientConfig): void {
+  config = next;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -32,12 +46,12 @@ interface RequestOptions {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const token = useAuth.getState().accessToken;
+  const token = config.getToken();
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
   if (options.idempotencyKey) headers["idempotency-key"] = options.idempotencyKey;
 
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await fetch(`${config.baseUrl}${path}`, {
     method: options.method ?? "GET",
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -49,9 +63,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (!response.ok) {
     const code = payload?.error?.code ?? "HTTP_ERROR";
     const message = payload?.error?.message ?? `Request failed (${response.status})`;
-    if (response.status === 401 && token) {
-      useAuth.getState().clear();
-    }
+    if (response.status === 401 && token) config.onUnauthorized?.();
     throw new ApiError(response.status, code, message);
   }
   return payload as T;
@@ -84,9 +96,9 @@ export const api = {
   me: () => request<{ data: SessionUser }>("/api/v1/auth/me"),
 
   audit: (page = 1, perPage = 25) =>
-    request<
-      Page<Array<[string, string, string, string]>>
-    >(`/api/v1/auth/audit${query({ page, per_page: perPage })}`),
+    request<Page<Array<[string, string, string, string]>>>(
+      `/api/v1/auth/audit${query({ page, per_page: perPage })}`,
+    ),
 
   companies: () =>
     request<{ data: Company[] }>(`/api/v1/organization/companies${query({ page: 1, per_page: 100 })}`),
@@ -99,12 +111,7 @@ export const api = {
       `/api/v1/organization/departments${query({ company_id: companyId, page: 1, per_page: 100 })}`,
     ),
 
-  createDepartment: (body: {
-    company_id: string;
-    name: string;
-    code: string;
-    parent_id?: string;
-  }) =>
+  createDepartment: (body: { company_id: string; name: string; code: string; parent_id?: string }) =>
     request<{ data: Department }>("/api/v1/organization/departments", { method: "POST", body }),
 
   employees: (params: {
@@ -113,8 +120,7 @@ export const api = {
     status?: string;
     department_id?: string;
     search?: string;
-  }) =>
-    request<{ data: Employee[] }>(`/api/v1/employees${query({ ...params })}`),
+  }) => request<{ data: Employee[] }>(`/api/v1/employees${query({ ...params })}`),
 
   employee: (id: string) => request<{ data: Employee }>(`/api/v1/employees/${id}`),
 
@@ -149,10 +155,11 @@ export const api = {
     body: { leave_type_id: string; start_date: string; end_date: string; reason: string },
     idempotencyKey: string,
   ) =>
-    request<{ data: { id: string; status: string; days: string } }>(
-      "/api/v1/leave/applications",
-      { method: "POST", body, idempotencyKey },
-    ),
+    request<{ data: { id: string; status: string; days: string } }>("/api/v1/leave/applications", {
+      method: "POST",
+      body,
+      idempotencyKey,
+    }),
 
   decideLeave: (
     id: string,
@@ -164,3 +171,5 @@ export const api = {
       { method: "POST", body, idempotencyKey },
     ),
 };
+
+export type { AuditEntry };

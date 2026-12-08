@@ -1,0 +1,22 @@
+import type { ReactNode } from "react";
+
+import { Chip, type ChipColor } from "@workspace/ui/components/base/badges/chip";
+
+export type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
+
+const TONE: Record<StatusTone, ChipColor> = {
+  success: "lime",
+  warning: "yellow",
+  danger: "rose",
+  info: "blue",
+  neutral: "neutral",
+};
+
+/** One status pill everywhere: modules map their own statuses to a tone. */
+export function StatusBadge({ tone, children }: { tone: StatusTone; children: ReactNode }) {
+  return (
+    <Chip variant="subtle" color={TONE[tone]}>
+      {children}
+    </Chip>
+  );
+}

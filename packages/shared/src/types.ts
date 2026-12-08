@@ -75,6 +75,13 @@ export interface LeaveApplication {
   created_at: string;
 }
 
+export interface AuditEntry {
+  entityId: string;
+  action: string;
+  entityType: string;
+  createdAt: string;
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };

@@ -1,0 +1,32 @@
+/** Permission codes mirror backend/migrations seed data. */
+export const PERMISSIONS = {
+  all: "*",
+  employeeView: "employee.view",
+  employeeCreate: "employee.create",
+  employeeUpdate: "employee.update",
+  employeeStatusManage: "employee.status.manage",
+  organizationManage: "organization.manage",
+  leaveApply: "leave.apply",
+  leaveView: "leave.view",
+  leaveApprove: "leave.approve",
+  auditView: "audit.view",
+  reportsExport: "reports.export",
+} as const;
+
+export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+/**
+ * UI visibility only. The Rust services enforce every permission again;
+ * hiding a button is never the security boundary.
+ */
+export function hasPermission(permissions: readonly string[], permission: string): boolean {
+  return permissions.includes(permission) || permissions.includes(PERMISSIONS.all);
+}
+
+export function hasAnyPermission(permissions: readonly string[], required: readonly string[]): boolean {
+  return required.some((permission) => hasPermission(permissions, permission));
+}
+
+export function hasRole(roles: readonly string[], role: string): boolean {
+  return roles.includes(role);
+}

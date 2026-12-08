@@ -19,9 +19,11 @@
     "@internationalized/date": "^3.12.1",
     "@remixicon/react": "^4.9.0",
     "@tailwindcss/postcss": "^4.0.0",
+    "@workspace/shared": "workspace:*",
     "clsx": "^2.1.1",
     "motion": "^12.42.2",
     "react-aria-components": "^1.23.0",
+    "react-hook-form": "^7.54.0",
     "tailwind-merge": "^3.0.0",
     "tailwindcss": "^4.0.0"
   }

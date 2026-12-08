@@ -1,8 +1,6 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 
-import { api } from "./api";
+import { api } from "./client";
 
 export function useCompanies() {
   return useQuery({ queryKey: ["companies"], queryFn: () => api.companies() });

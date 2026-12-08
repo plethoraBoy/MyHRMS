@@ -2,15 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { Controller, useForm, type Control } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { RiArrowRightLine, RiShieldCheckLine } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
-import { Input } from "@workspace/ui/components/base/input/input";
+import { FormField } from "@workspace/ui/components/patterns/form-field";
+import { api, ApiError } from "@workspace/api-client/client";
 
-import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
 
 const schema = z.object({
@@ -21,7 +21,7 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-export default function LoginPage() {
+export function LoginView() {
   const router = useRouter();
   const setSession = useAuth((state) => state.setSession);
   const token = useAuth((state) => state.accessToken);
@@ -119,36 +119,30 @@ export default function LoginPage() {
             {errors.root?.message && (
               <p
                 role="alert"
-                className="rounded-xl border border-border-error-default bg-background-error-default px-3 py-2 text-body-2-medium text-text-error-primary"
+                className="rounded-xl border border-border-error-default bg-background-primary-default px-3 py-2 text-body-2-medium text-text-error-primary"
               >
                 {errors.root.message}
               </p>
             )}
 
-            <ControllerInput
-              name="tenant_slug"
-              label="Workspace"
-              placeholder="default"
+            <FormField control={control} name="tenant_slug" label="Workspace" placeholder="default" isRequired />
+            <FormField
               control={control}
-              error={errors.tenant_slug?.message}
-            />
-            <ControllerInput
               name="email"
               label="Work email"
               type="email"
               placeholder="you@company.com"
               autoComplete="email"
-              control={control}
-              error={errors.email?.message}
+              isRequired
             />
-            <ControllerInput
+            <FormField
+              control={control}
               name="password"
               label="Password"
               type="password"
               placeholder="Your password"
               autoComplete="current-password"
-              control={control}
-              error={errors.password?.message}
+              isRequired
             />
 
             <Button
@@ -170,46 +164,5 @@ export default function LoginPage() {
         </div>
       </section>
     </div>
-  );
-}
-
-type FieldName = "tenant_slug" | "email" | "password";
-
-function ControllerInput({
-  name,
-  label,
-  type,
-  placeholder,
-  autoComplete,
-  control,
-  error,
-}: {
-  name: FieldName;
-  label: string;
-  type?: string;
-  placeholder?: string;
-  autoComplete?: string;
-  control: Control<FormValues>;
-  error?: string;
-}) {
-  return (
-    <Controller
-      name={name}
-      control={control}
-      render={({ field }) => (
-        <Input
-          label={label}
-          type={type ?? "text"}
-          placeholder={placeholder}
-          autoComplete={autoComplete}
-          isRequired
-          isInvalid={Boolean(error)}
-          errorMessage={error}
-          value={field.value}
-          onChange={field.onChange}
-          onBlur={field.onBlur}
-        />
-      )}
-    />
   );
 }
