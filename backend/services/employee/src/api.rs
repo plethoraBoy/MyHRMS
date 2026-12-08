@@ -102,6 +102,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/api/v1/employees/{id}/status", patch(update_status))
         .route("/api/v1/employees/{id}/transfer", patch(transfer))
         .route("/internal/employees/{id}", get(internal_employee))
+        .route("/internal/employees", get(internal_list))
         .route(
             "/internal/employees/by-user/{user_id}",
             get(internal_by_user),
@@ -582,6 +583,25 @@ async fn internal_manager(
     Ok(Json(ApiResponse::new(serde_json::json!({
         "manager_id": manager_id, "manager_user_id": manager_user_id,
     }))))
+}
+
+/// Roster for consumers such as payroll: id + status only, no personal data.
+async fn internal_list(
+    _auth: InternalAuth,
+    Extension(db): Extension<Db>,
+    Query(tenant): Query<InternalTenant>,
+) -> ApiResult<Json<ApiResponse<Vec<serde_json::Value>>>> {
+    let rows: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, status FROM emp.employees WHERE tenant_id = $1")
+            .bind(tenant.tenant_id)
+            .fetch_all(&db)
+            .await
+            .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(
+        rows.into_iter()
+            .map(|(id, status)| serde_json::json!({ "id": id, "status": status }))
+            .collect(),
+    )))
 }
 
 /// Direct reports of an employee, used by the leave service to scope a

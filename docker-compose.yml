@@ -83,6 +83,7 @@ services:
       LEAVE_URL: ${LEAVE_URL:-http://leave:8084}
       NOTIFICATION_URL: ${NOTIFICATION_URL:-http://notification:8085}
       ATTENDANCE_URL: ${ATTENDANCE_URL:-http://attendance:8086}
+      PAYROLL_URL: ${PAYROLL_URL:-http://payroll:8087}
     depends_on:
       - auth
       - organization
@@ -90,6 +91,7 @@ services:
       - leave
       - notification
       - attendance
+      - payroll
     ports: ["8080:8080"]
 
   notification:
@@ -113,6 +115,18 @@ services:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
     ports: ["8086:8086"]
+
+  payroll:
+    build: { context: ./backend, dockerfile: services/payroll/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${PAYROLL_ADDR:-0.0.0.0:8087}
+      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+    depends_on:
+      postgres: { condition: service_healthy }
+      employee: { condition: service_started }
+    ports: ["8087:8087"]
 
 volumes:
   postgres_data:

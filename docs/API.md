@@ -102,6 +102,25 @@ self-approval.
 | GET | `/corrections?status` | `attendance.view` | scoped correction list |
 | POST | `/corrections/{id}/decision` | `attendance.approve` | approve (applies times) or reject; no self-approval |
 
+## Payroll (`/api/v1/payroll`)
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET/POST | `/components` | `payroll.manage` | earning/deduction components (fixed or % of basic) |
+| GET/POST | `/salaries` | `payroll.manage` | effective-dated basic salary per employee |
+| GET/POST | `/runs` | view / `payroll.process` | list runs; create a draft run for a period (one live run per period) |
+| GET | `/runs/{id}` | `payroll.view` | run + its payslips |
+| POST | `/runs/{id}/process` | `payroll.process` | computes payslips/items/totals; only from draft, once |
+| POST | `/runs/{id}/approve` | `payroll.approve` | processed → approved |
+| POST | `/runs/{id}/finalize` | `payroll.approve` | approved → finalized |
+| POST | `/runs/{id}/reverse` | `payroll.approve` | finalized → reversed (history preserved) |
+| GET | `/payslips?employee_id` | `payroll.view` | own payslips; HR sees the tenant |
+| GET | `/payslips/{id}` | `payroll.view` | payslip + component lines; own or HR only |
+| GET/POST | `/statutory-settings` | `payroll.settings` | effective-dated country configuration values |
+
+Money is PostgreSQL `NUMERIC` end to end (never floats). Statutory rates are configuration,
+never hardcoded in code. The run lifecycle is one-way and enforced by the domain layer.
+
 ## Health
 
 `GET /healthz` (liveness) and `GET /readyz` (database reachability) on every service
