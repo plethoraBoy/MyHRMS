@@ -1,0 +1,126 @@
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::{Deserialize, Serialize};
+
+/// Stable machine-readable error codes shared by every service.
+#[derive(Debug, thiserror::Error)]
+pub enum ApiError {
+    #[error("authentication required")]
+    Unauthorized,
+    #[error("permission denied")]
+    Forbidden,
+    #[error("resource not found")]
+    NotFound,
+    #[error("{0}")]
+    Conflict(String),
+    #[error("{0}")]
+    Validation(String),
+    #[error("internal server error")]
+    Internal,
+}
+
+impl ApiError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Unauthorized => "AUTH_REQUIRED",
+            Self::Forbidden => "FORBIDDEN",
+            Self::NotFound => "NOT_FOUND",
+            Self::Conflict(_) => "CONFLICT",
+            Self::Validation(_) => "VALIDATION_ERROR",
+            Self::Internal => "INTERNAL_ERROR",
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = match self {
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        if status.is_server_error() {
+            tracing::error!(code = self.code(), "request failed");
+        } else {
+            tracing::debug!(code = self.code(), "request rejected");
+        }
+        let body = serde_json::json!({
+            "error": {
+                "code": self.code(),
+                "message": self.to_string()
+            }
+        });
+        (status, Json(body)).into_response()
+    }
+}
+
+pub type ApiResult<T> = Result<T, ApiError>;
+
+#[derive(Serialize)]
+pub struct ApiResponse<T> {
+    pub data: T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta: Option<serde_json::Value>,
+}
+
+impl<T> ApiResponse<T> {
+    pub fn new(data: T) -> Self {
+        Self { data, meta: None }
+    }
+
+    pub fn with_meta(data: T, meta: serde_json::Value) -> Self {
+        Self {
+            data,
+            meta: Some(meta),
+        }
+    }
+}
+
+fn default_page() -> i64 {
+    1
+}
+fn default_per_page() -> i64 {
+    50
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PageRequest {
+    #[serde(default = "default_page")]
+    pub page: i64,
+    #[serde(default = "default_per_page")]
+    pub per_page: i64,
+}
+
+impl PageRequest {
+    pub fn validated(&self) -> ApiResult<(i64, i64)> {
+        if !(1..=100).contains(&self.page) || !(1..=200).contains(&self.per_page) {
+            return Err(ApiError::Validation(
+                "page must be 1..=100 and per_page 1..=200".into(),
+            ));
+        }
+        Ok((self.page, self.per_page))
+    }
+
+    pub fn offset(&self) -> i64 {
+        (self.page - 1) * self.per_page
+    }
+}
+
+pub fn non_empty(value: &str, field: &str) -> ApiResult<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::Validation(format!("{field} is required")));
+    }
+    Ok(trimmed.to_owned())
+}
+
+pub fn valid_uuid(value: uuid::Uuid, field: &str) -> ApiResult<uuid::Uuid> {
+    if value.is_nil() {
+        return Err(ApiError::Validation(format!("{field} is invalid")));
+    }
+    Ok(value)
+}
