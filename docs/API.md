@@ -137,6 +137,24 @@ never hardcoded in code. The run lifecycle is one-way and enforced by the domain
 | GET/POST | `/applications/{id}/offers` | view / `recruitment.manage` | list, create |
 | POST | `/offers/{id}/status` | `recruitment.manage` (approve/reject: `recruitment.approve`) | one-way offer lifecycle; acceptance moves the application to the hired stage |
 
+## Performance (`/api/v1/performance`)
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET/POST | `/cycles` | view / `performance.manage` | review cycles |
+| POST | `/cycles/{id}/status` | `performance.manage` | draft/active/review/calibration/closed |
+| GET/POST | `/competencies` | view / `performance.manage` | competency catalogue (seeded defaults) |
+| GET/POST | `/goals` | `performance.view` | scoped goals; own by default, HR for anyone |
+| PATCH | `/goals/{id}` | owner or HR | progress 0–100, status |
+| GET/POST | `/reviews` | view / `performance.manage` | scoped reviews; reviewer resolved from the manager |
+| GET | `/reviews/{id}` | self, reports or HR | one review |
+| POST | `/reviews/{id}/self` | the review's employee | one-shot self-assessment |
+| POST | `/reviews/{id}/manager` | reviewer or HR (`performance.review`) | manager assessment + rating 1.0–5.0 → completed |
+| GET/POST | `/reviews/{id}/feedback` | scoped / participant | feedback entries (self, manager, peer) |
+| POST | `/reviews/{id}/competencies` | reviewer or HR | rate a competency |
+
+Goal weights per employee/cycle cannot exceed 100%. Reviews are final once completed.
+
 ## Health
 
 `GET /healthz` (liveness) and `GET /readyz` (database reachability) on every service
