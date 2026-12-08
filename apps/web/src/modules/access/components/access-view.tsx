@@ -13,7 +13,7 @@ import { DataTable, type DataTableColumn } from "@workspace/ui/components/patter
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
-import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
+import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { humanize } from "@workspace/shared/format";
 import type { AccessUserRow } from "@workspace/shared/types";
@@ -21,6 +21,19 @@ import { api, ApiError } from "@workspace/api-client/client";
 import { useAccessPermissions, useAccessRoles, useAccessUsers } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/lib/auth-store";
+
+const ROLE_TONE: Record<string, StatusTone> = {
+  super_admin: "danger",
+  tenant_admin: "warning",
+  hr_manager: "info",
+  manager: "success",
+  employee: "neutral",
+  auditor: "neutral",
+};
+
+function roleTone(role: string): StatusTone {
+  return ROLE_TONE[role] ?? "neutral";
+}
 
 export function AccessView() {
   const currentUser = useAuth((state) => state.user);
@@ -101,7 +114,7 @@ export function AccessView() {
             <span className="text-text-tertiary">-</span>
           ) : (
             row.roles.map((role) => (
-              <StatusBadge key={role} tone="neutral">
+              <StatusBadge key={role} tone={roleTone(role)}>
                 {humanize(role)}
               </StatusBadge>
             ))
