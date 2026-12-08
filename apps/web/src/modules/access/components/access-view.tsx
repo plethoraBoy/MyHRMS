@@ -8,9 +8,14 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Modal, ModalBody, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
+import { toast } from "@workspace/ui/components/base/toast/toast";
+import { humanize } from "@workspace/shared/format";
 import type { AccessUserRow } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useAccessPermissions, useAccessRoles, useAccessUsers } from "@workspace/api-client/hooks";
@@ -29,13 +34,18 @@ export function AccessView() {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["access", "users"] });
-  const fail = (err: unknown) => setError(err instanceof ApiError ? err.message : "Unable to update access");
+  const fail = (err: unknown) => {
+    const message = err instanceof ApiError ? err.message : "Unable to update access";
+    setError(message);
+    toast(message);
+  };
 
   const roleMutation = useMutation({
     mutationFn: ({ id, role, grant }: { id: string; role: string; grant: boolean }) =>
       grant ? api.grantAccessRole(id, role) : api.revokeAccessRole(id, role),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       setError(null);
+      toast(vars.grant ? "Role granted" : "Role revoked");
       refresh();
     },
     onError: fail,
@@ -44,15 +54,17 @@ export function AccessView() {
   const permissionMutation = useMutation({
     mutationFn: ({ id, code, grant }: { id: string; code: string; grant: boolean }) =>
       grant ? api.grantAccessPermission(id, code) : api.revokeAccessPermission(id, code),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       setPermissionToAdd("");
       setError(null);
+      toast(vars.grant ? "Permission granted" : "Permission revoked");
       refresh();
     },
     onError: fail,
   });
 
-  const selected = (users.data?.data ?? []).find((user) => user.id === selectedId) ?? null;
+  const rows = users.data?.data ?? [];
+  const selected = rows.find((user) => user.id === selectedId) ?? null;
   const roleList = roles.data?.data ?? [];
   const permissionList = permissions.data?.data ?? [];
 
@@ -85,16 +97,15 @@ export function AccessView() {
       header: "Roles",
       cell: (row) => (
         <div className="flex flex-wrap gap-1">
-          {row.roles.length === 0
-            ? "—"
-            : row.roles.map((role) => (
-                <span
-                  key={role}
-                  className="rounded-md bg-background-secondary-default px-2 py-0.5 text-caption-1-medium text-text-secondary"
-                >
-                  {role.replaceAll("_", " ")}
-                </span>
-              ))}
+          {row.roles.length === 0 ? (
+            <span className="text-text-tertiary">-</span>
+          ) : (
+            row.roles.map((role) => (
+              <StatusBadge key={role} tone="neutral">
+                {humanize(role)}
+              </StatusBadge>
+            ))
+          )}
         </div>
       ),
     },
@@ -103,11 +114,9 @@ export function AccessView() {
       header: "Extra permissions",
       cell: (row) =>
         row.extra_permissions.length === 0 ? (
-          <span className="text-text-tertiary">—</span>
+          <span className="text-text-tertiary">-</span>
         ) : (
-          <span className="text-body-2-regular text-text-secondary">
-            {row.extra_permissions.length} granted
-          </span>
+          <StatusBadge tone="info">{row.extra_permissions.length} granted</StatusBadge>
         ),
     },
     {
@@ -136,31 +145,41 @@ export function AccessView() {
         description="Roles set the default pages and actions. Extra permissions add one capability on top."
       />
 
-      <p className="rounded-xl border border-border-secondary bg-background-secondary-default px-4 py-3 text-body-2-regular text-text-secondary">
-        Changes are stored immediately and take effect at the user&apos;s next sign-in, because permissions
-        travel inside the session token. Page visibility is a convenience; every API call is checked
-        against the same permission on the server.
-      </p>
+      <SectionCard
+        title="How access works"
+        description="Page visibility is a convenience. Every API request is checked against the same permission on the server."
+      >
+        <p className="px-5 py-4 text-body-2-regular text-text-secondary">
+          Changes are stored immediately and take effect at the user&apos;s next sign-in, because permissions
+          travel inside the session token.
+        </p>
+      </SectionCard>
 
-      <div className="rounded-xl border border-border-secondary bg-background-primary-default">
-        <DataTable<AccessUserRow>
-          aria-label="Users and access"
-          columns={columns}
-          rows={users.data?.data ?? []}
-          rowId={(row) => row.id}
-          empty={
-            <EmptyState
-              icon={RiKey2Line}
-              title="No users to manage"
-              body={
-                users.isError
-                  ? "Access management requires the auth.access.manage permission."
-                  : "Users appear here once they sign in or are provisioned."
-              }
-            />
-          }
-        />
-      </div>
+      <SectionCard title="Users" description="Manage roles and one-off permission grants per person.">
+        {users.isLoading ? (
+          <div className="flex flex-col gap-3 p-5">
+            <Skeleton shape="text" className="h-10 w-full" />
+            <Skeleton shape="text" className="h-10 w-full" />
+            <Skeleton shape="text" className="h-10 w-full" />
+          </div>
+        ) : users.isError ? (
+          <ErrorState message="Access management requires the auth.access.manage permission." />
+        ) : (
+          <DataTable<AccessUserRow>
+            aria-label="Users and access"
+            columns={columns}
+            rows={rows}
+            rowId={(row) => row.id}
+            empty={
+              <EmptyState
+                icon={RiKey2Line}
+                title="No users to manage"
+                body="Users appear here once they sign in or are provisioned."
+              />
+            }
+          />
+        )}
+      </SectionCard>
 
       <Modal size="lg" isOpen={selected !== null} onOpenChange={(open) => !open && setSelectedId(null)}>
         <ModalHeader
@@ -168,7 +187,7 @@ export function AccessView() {
           description={selected?.email ?? ""}
         />
         <ModalBody className="flex flex-col gap-6 py-2">
-          {error && <p className="text-body-2-regular text-text-danger-primary">{error}</p>}
+          {error && <p className="text-body-2-regular text-text-error-primary">{error}</p>}
 
           <section className="flex flex-col gap-2">
             <h2 className="text-title-3-semibold text-text-primary">Roles</h2>
@@ -181,13 +200,16 @@ export function AccessView() {
                 const selfLastRole =
                   selected?.id === currentUser?.userId && checked && (selected?.roles.length ?? 0) <= 1;
                 return (
-                  <div key={role.name} className="flex flex-col gap-1 rounded-lg border border-border-secondary p-3">
+                  <div
+                    key={role.name}
+                    className="flex flex-col gap-1 rounded-xl border border-border-button-default p-3"
+                  >
                     <Checkbox
                       isSelected={checked}
                       isDisabled={roleMutation.isPending || selfLastRole}
                       onChange={(next) => toggleRole(role.name, next)}
                     >
-                      {role.name.replaceAll("_", " ")}
+                      {humanize(role.name)}
                     </Checkbox>
                     <span className="text-caption-1-regular text-text-tertiary">
                       {role.permissions.length} permissions
@@ -211,7 +233,7 @@ export function AccessView() {
               {selected?.extra_permissions.map((code) => (
                 <span
                   key={code}
-                  className="flex items-center gap-1 rounded-md bg-background-secondary-default py-1 ps-2 pe-1 text-caption-1-medium text-text-secondary"
+                  className="flex items-center gap-1 rounded-lg bg-background-secondary-default py-1 ps-2 pe-1 text-caption-1-medium text-text-secondary"
                 >
                   {code}
                   <Button
@@ -235,7 +257,7 @@ export function AccessView() {
               >
                 {addablePermissions.map((permission) => (
                   <SelectItem key={permission.code} id={permission.code} textValue={permission.code}>
-                    {permission.code} — {permission.description}
+                    {permission.code} - {permission.description}
                   </SelectItem>
                 ))}
               </Select>
