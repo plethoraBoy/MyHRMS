@@ -1,0 +1,271 @@
+use axum::extract::Extension;
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::{DateTime, Utc};
+use hrms_common::{non_empty, ApiError, ApiResponse, ApiResult, PageRequest};
+use hrms_database::{health, Db};
+use hrms_security::{verify_password, AuthUser, InternalToken, JwtConfig};
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use crate::policy;
+
+#[derive(Clone, FromRow)]
+struct UserRow {
+    id: Uuid,
+    tenant_id: Uuid,
+    email: String,
+    full_name: String,
+    password_hash: String,
+    status: String,
+    failed_attempts: i32,
+    locked_until: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub tenant_slug: String,
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Serialize)]
+pub struct LoginResponse {
+    pub access_token: String,
+    pub token_type: &'static str,
+    pub expires_in: i64,
+    pub user_id: Uuid,
+    pub tenant_id: Uuid,
+    pub email: String,
+    pub full_name: String,
+    pub roles: Vec<String>,
+    pub permissions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditQuery {
+    #[serde(flatten)]
+    pub page: PageRequest,
+}
+
+pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/me", get(me))
+        .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/auth/audit", get(audit))
+        .layer(Extension(db))
+        .layer(Extension(jwt))
+        .layer(Extension(InternalToken(internal_token)))
+}
+
+async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+}
+
+async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+}
+
+async fn login(
+    Extension(db): Extension<Db>,
+    Extension(jwt): Extension<JwtConfig>,
+    Json(body): Json<LoginRequest>,
+) -> ApiResult<Json<ApiResponse<LoginResponse>>> {
+    let tenant_slug = non_empty(&body.tenant_slug, "tenant_slug")?;
+    let email = non_empty(&body.email, "email")?;
+    if !email.contains('@') || body.password.is_empty() {
+        return Err(ApiError::Validation("valid email and password required".into()));
+    }
+
+    let row = sqlx::query_as::<_, UserRow>(
+        r#"SELECT u.id, u.tenant_id, u.email, u.full_name, u.password_hash,
+                  u.status, u.failed_attempts, u.locked_until
+           FROM auth.users u
+           JOIN org.tenants t ON t.id = u.tenant_id
+           WHERE t.slug = $1 AND lower(u.email) = lower($2)"#,
+    )
+    .bind(&tenant_slug)
+    .bind(&email)
+    .fetch_optional(&db)
+    .await
+    .map_err(|e| db_error(e))?;
+
+    let row = row.ok_or(ApiError::Unauthorized)?;
+    let now = Utc::now();
+    if policy::is_locked(row.locked_until, now) {
+        return Err(ApiError::Locked("account locked after repeated failures".into()));
+    }
+    if row.status != "active" {
+        return Err(ApiError::Forbidden);
+    }
+
+    let password_ok = verify_password(&body.password, &row.password_hash)?;
+    if !password_ok {
+        let (attempts, locked_until) = policy::after_failure(row.failed_attempts, now);
+        sqlx::query(
+            "UPDATE auth.users SET failed_attempts = $1, locked_until = $2 WHERE id = $3",
+        )
+        .bind(attempts)
+        .bind(locked_until)
+        .bind(row.id)
+        .execute(&db)
+        .await
+        .map_err(|e| db_error(e))?;
+        write_audit(&db, row.tenant_id, Some(row.id), "login.failed", "user", row.id, None).await;
+        // Deliberately generic: never reveal whether the email exists.
+        return Err(ApiError::Unauthorized);
+    }
+
+    sqlx::query("UPDATE auth.users SET failed_attempts = 0, locked_until = NULL WHERE id = $1")
+        .bind(row.id)
+        .execute(&db)
+        .await
+        .map_err(|e| db_error(e))?;
+
+    let roles: Vec<String> = sqlx::query_scalar(
+        r#"SELECT r.name FROM auth.roles r
+           JOIN auth.user_roles ur ON ur.role_id = r.id
+           WHERE ur.user_id = $1"#,
+    )
+    .bind(row.id)
+    .fetch_all(&db)
+    .await
+    .map_err(|e| db_error(e))?;
+
+    let permissions: Vec<String> = sqlx::query_scalar(
+        r#"SELECT DISTINCT rp.permission_code FROM auth.role_permissions rp
+           JOIN auth.user_roles ur ON ur.role_id = rp.role_id
+           WHERE ur.user_id = $1"#,
+    )
+    .bind(row.id)
+    .fetch_all(&db)
+    .await
+    .map_err(|e| db_error(e))?;
+
+    // shortcut: stateless JWT logout cannot revoke a token before expiry;
+    // upgrade to a refresh-token store with a revocation list when sessions are required.
+    let expires_in: i64 = std::env::var("ACCESS_TOKEN_TTL_SECONDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(900);
+    let token = hrms_security::issue(
+        &jwt,
+        row.id,
+        row.tenant_id,
+        roles.clone(),
+        permissions.clone(),
+        expires_in,
+    )?;
+    write_audit(
+        &db,
+        row.tenant_id,
+        Some(row.id),
+        "login.success",
+        "user",
+        row.id,
+        None,
+    )
+    .await;
+
+    Ok(Json(ApiResponse::new(LoginResponse {
+        access_token: token,
+        token_type: "Bearer",
+        expires_in,
+        user_id: row.id,
+        tenant_id: row.tenant_id,
+        email: row.email,
+        full_name: row.full_name,
+        roles,
+        permissions,
+    })))
+}
+
+async fn me(user: AuthUser) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "user_id": user.user_id(),
+        "tenant_id": user.tenant_id(),
+        "roles": user.0.roles,
+        "permissions": user.0.perms,
+    }))))
+}
+
+async fn logout(user: AuthUser) -> StatusCode {
+    // Nothing to invalidate server-side in the stateless slice; the client discards it.
+    tracing::info!(user_id = %user.user_id(), "logout");
+    StatusCode::NO_CONTENT
+}
+
+async fn audit(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    axum::extract::Query(query): axum::extract::Query<AuditQuery>,
+) -> ApiResult<Json<ApiResponse<Vec<(Uuid, String, String, DateTime<Utc>)>>>> {
+    hrms_security::require(&user, "audit.view")?;
+    let (page, per_page) = query.page.validated()?;
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM shared.audit_logs WHERE tenant_id = $1")
+        .bind(user.tenant_id())
+        .fetch_one(&db)
+        .await
+        .map_err(|e| db_error(e))?;
+    let rows: Vec<(Uuid, String, String, DateTime<Utc>)> = sqlx::query_as(
+        r#"SELECT entity_id, action, entity_type, created_at FROM shared.audit_logs
+           WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"#,
+    )
+    .bind(user.tenant_id())
+    .bind(per_page)
+    .bind(query.page.offset())
+    .fetch_all(&db)
+    .await
+    .map_err(|e| db_error(e))?;
+    let _ = page;
+    Ok(Json(ApiResponse {
+        data: rows,
+        meta: Some(serde_json::json!({ "total": total, "page": page, "per_page": per_page })),
+    }))
+}
+
+async fn write_audit(
+    db: &Db,
+    tenant_id: Uuid,
+    actor: Option<Uuid>,
+    action: &str,
+    entity_type: &str,
+    entity_id: Uuid,
+    metadata: Option<serde_json::Value>,
+) {
+    if let Err(e) = sqlx::query(
+        r#"INSERT INTO shared.audit_logs
+           (tenant_id, actor_id, action, entity_type, entity_id, metadata)
+           VALUES ($1, $2, $3, $4, $5, $6)"#,
+    )
+    .bind(tenant_id)
+    .bind(actor)
+    .bind(action)
+    .bind(entity_type)
+    .bind(entity_id)
+    .bind(metadata.unwrap_or_else(|| serde_json::json!({})))
+    .execute(db)
+    .await
+    {
+        // Audit failure must never silently pass: surface it loudly in logs/metrics.
+        tracing::error!(error = %e, action, "audit write failed");
+    }
+}
+
+fn db_error(e: sqlx::Error) -> ApiError {
+    tracing::error!(error = %e, "auth database error");
+    ApiError::Internal
+}

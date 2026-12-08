@@ -16,6 +16,8 @@ pub enum ApiError {
     Conflict(String),
     #[error("{0}")]
     Validation(String),
+    #[error("{0}")]
+    Locked(String),
     #[error("internal server error")]
     Internal,
 }
@@ -28,6 +30,7 @@ impl ApiError {
             Self::NotFound => "NOT_FOUND",
             Self::Conflict(_) => "CONFLICT",
             Self::Validation(_) => "VALIDATION_ERROR",
+            Self::Locked(_) => "ACCOUNT_LOCKED",
             Self::Internal => "INTERNAL_ERROR",
         }
     }
@@ -41,6 +44,7 @@ impl IntoResponse for ApiError {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Locked(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         };
         if status.is_server_error() {
