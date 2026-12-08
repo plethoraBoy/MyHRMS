@@ -155,6 +155,20 @@ never hardcoded in code. The run lifecycle is one-way and enforced by the domain
 
 Goal weights per employee/cycle cannot exceed 100%. Reviews are final once completed.
 
+## Learning (`/api/v1/learning`)
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/me` | `learning.view` | caller's employee id |
+| GET/POST | `/programs` | view / `learning.manage` | course groupings |
+| GET/POST | `/courses` | view / `learning.manage` | catalogue (mandatory flag, duration) |
+| POST | `/courses/{id}/sessions` | `learning.manage` | schedule a session with capacity |
+| GET | `/sessions?course_id` | `learning.view` | sessions with live enrolled count |
+| POST | `/sessions/{id}/enroll` | `learning.view` | self-enroll; capacity enforced under a row lock |
+| GET | `/enrollments?employee_id` | `learning.view` | scoped: self, reports (manager), tenant (HR) |
+| POST | `/enrollments/{id}/status` | owner (cancel) / `learning.manage` | enrolled→attended→completed, cancel, no-show; score 0–100 |
+| GET/POST | `/certifications` | view / `learning.manage` | scoped list with computed expiry state; HR issues |
+
 ## Health
 
 `GET /healthz` (liveness) and `GET /readyz` (database reachability) on every service

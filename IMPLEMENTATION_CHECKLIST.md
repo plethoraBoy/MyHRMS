@@ -30,7 +30,7 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 66 tests pass (unit + PostgreSQL-backed integration) |
+| `cargo test --workspace` | 71 tests pass (unit + PostgreSQL-backed integration) |
 | `cargo clippy --workspace --all-targets -D warnings` | clean |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |
