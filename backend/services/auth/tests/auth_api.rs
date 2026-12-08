@@ -327,3 +327,175 @@ async fn tenant_and_token_are_required(db: PgPool) {
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
+
+fn token_for(tenant: Uuid, user: Uuid, roles: &[&str], perms: &[&str]) -> String {
+    issue(
+        &jwt_config(),
+        user,
+        tenant,
+        roles.iter().map(|r| r.to_string()).collect(),
+        perms.iter().map(|p| p.to_string()).collect(),
+        900,
+    )
+    .unwrap()
+}
+
+async fn login_permissions(db: &PgPool, slug: &str, email: &str) -> (Vec<String>, Vec<String>) {
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body(slug, email, PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let roles = body["data"]["roles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    let perms = body["data"]["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    (roles, perms)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPool) {
+    let tenant = seed_tenant(&db, "acme").await;
+    let employee = seed_user(&db, tenant, "employee@acme.test", &["employee"]).await;
+    let admin = seed_user(&db, tenant, "admin@acme.test", &["tenant_admin"]).await;
+    let outsider_tenant = seed_tenant(&db, "globex").await;
+    let outsider = seed_user(&db, outsider_tenant, "other@globex.test", &["employee"]).await;
+
+    let admin_token = token_for(tenant, admin, &["tenant_admin"], &["auth.access.manage"]);
+    let employee_token = token_for(tenant, employee, &["employee"], &["leave.apply"]);
+
+    let (status, body) = send_json(
+        app(db.clone()),
+        "GET",
+        "/api/v1/auth/access/users",
+        Some(&admin_token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 2);
+
+    let (status, _) = send_json(
+        app(db.clone()),
+        "GET",
+        "/api/v1/auth/access/users",
+        Some(&employee_token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Grant an extra permission and a role; the next login must carry both.
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/auth/access/users/{employee}/permissions"),
+        Some(&admin_token),
+        Some(serde_json::json!({ "code": "reports.export" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/auth/access/users/{employee}/roles"),
+        Some(&admin_token),
+        Some(serde_json::json!({ "role": "manager" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (roles, perms) = login_permissions(&db, "acme", "employee@acme.test").await;
+    assert!(roles.contains(&"manager".to_string()));
+    assert!(perms.contains(&"reports.export".to_string()));
+
+    let (_, users) = send_json(
+        app(db.clone()),
+        "GET",
+        "/api/v1/auth/access/users",
+        Some(&admin_token),
+        None,
+    )
+    .await;
+    let row = users["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["email"] == "employee@acme.test")
+        .unwrap();
+    assert_eq!(row["extra_permissions"][0], "reports.export");
+
+    // Guards: no wildcard, no unknown codes, no cross-tenant targets.
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/auth/access/users/{employee}/permissions"),
+        Some(&admin_token),
+        Some(serde_json::json!({ "code": "*" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/auth/access/users/{employee}/permissions"),
+        Some(&admin_token),
+        Some(serde_json::json!({ "code": "nope.nope" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/auth/access/users/{outsider}/permissions"),
+        Some(&admin_token),
+        Some(serde_json::json!({ "code": "reports.export" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A tenant admin cannot mint a super admin.
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/auth/access/users/{employee}/roles"),
+        Some(&admin_token),
+        Some(serde_json::json!({ "role": "super_admin" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Revoke both additions; the next login no longer carries them.
+    let (status, _) = send_json(
+        app(db.clone()),
+        "DELETE",
+        &format!("/api/v1/auth/access/users/{employee}/permissions/reports.export"),
+        Some(&admin_token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = send_json(
+        app(db.clone()),
+        "DELETE",
+        &format!("/api/v1/auth/access/users/{employee}/roles/manager"),
+        Some(&admin_token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (roles, perms) = login_permissions(&db, "acme", "employee@acme.test").await;
+    assert!(!roles.contains(&"manager".to_string()));
+    assert!(!perms.contains(&"reports.export".to_string()));
+}

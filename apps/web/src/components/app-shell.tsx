@@ -4,25 +4,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  RiBookOpenLine,
-  RiBriefcaseLine,
-  RiCalendarCheckLine,
-  RiDashboardLine,
   RiLogoutBoxRLine,
   RiMenuFoldLine,
   RiMenuUnfoldLine,
-  RiMoneyDollarCircleLine,
-  RiMoneyRupeeCircleLine,
   RiMoonLine,
   RiNotification3Line,
-  RiPaletteLine,
-  RiQuestionAnswerLine,
-  RiSettings3Line,
-  RiUserAddLine,
   RiSunLine,
-  RiTeamLine,
-  RiTimeLine,
-  RiUserStarLine,
 } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
@@ -34,64 +21,8 @@ import { initials } from "@workspace/shared/format";
 import { useUnreadNotificationCount } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/lib/auth-store";
+import { type NavItem, titleFor, visibleSections } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
-
-// Hick's Law / Miller's Law: navigable in chunks of <=4, most-used first
-// (Serial Position Effect puts Overview first and system settings last).
-const NAV_SECTIONS: { label: string; items: { href: string; label: string; icon: typeof RiDashboardLine }[] }[] = [
-  {
-    label: "People",
-    items: [
-      { href: "/", label: "Overview", icon: RiDashboardLine },
-      { href: "/employees", label: "Employees", icon: RiTeamLine },
-      { href: "/onboarding", label: "Onboarding", icon: RiUserAddLine },
-      { href: "/recruitment", label: "Recruitment", icon: RiBriefcaseLine },
-    ],
-  },
-  {
-    label: "Work",
-    items: [
-      { href: "/attendance", label: "Attendance", icon: RiTimeLine },
-      { href: "/leave", label: "Leave", icon: RiCalendarCheckLine },
-      { href: "/performance", label: "Performance", icon: RiUserStarLine },
-      { href: "/learning", label: "Learning", icon: RiBookOpenLine },
-    ],
-  },
-  {
-    label: "Finance",
-    items: [
-      { href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine },
-      { href: "/expenses", label: "Expenses", icon: RiMoneyDollarCircleLine },
-    ],
-  },
-  {
-    label: "Workspace",
-    items: [
-      { href: "/servicedesk", label: "Service desk", icon: RiQuestionAnswerLine },
-      { href: "/theme", label: "Theme", icon: RiPaletteLine },
-      { href: "/settings", label: "Security", icon: RiSettings3Line },
-    ],
-  },
-];
-
-const NAV = NAV_SECTIONS.flatMap((section) => section.items);
-
-function titleFor(pathname: string): string {
-  if (pathname.startsWith("/employees")) return "Employees";
-  if (pathname.startsWith("/onboarding")) return "Onboarding";
-  if (pathname.startsWith("/recruitment")) return "Recruitment";
-  if (pathname.startsWith("/attendance")) return "Attendance";
-  if (pathname.startsWith("/performance")) return "Performance";
-  if (pathname.startsWith("/learning")) return "Learning";
-  if (pathname.startsWith("/leave")) return "Leave";
-  if (pathname.startsWith("/payroll")) return "Payroll";
-  if (pathname.startsWith("/expenses")) return "Expenses";
-  if (pathname.startsWith("/servicedesk")) return "Service desk";
-  if (pathname.startsWith("/notifications")) return "Notifications";
-  if (pathname.startsWith("/theme")) return "Theme";
-  if (pathname.startsWith("/settings")) return "Security";
-  return "Overview";
-}
 
 function ThemeToggle() {
   const [dark, setDark] = useState(false);
@@ -124,14 +55,16 @@ function ThemeToggle() {
 
 function NavList({
   pathname,
+  sections,
   collapsed = false,
   horizontal = false,
 }: {
   pathname: string;
+  sections: ReturnType<typeof visibleSections>;
   collapsed?: boolean;
   horizontal?: boolean;
 }) {
-  const renderLink = ({ href, label, icon: Icon }: (typeof NAV)[number]) => {
+  const renderLink = ({ href, label, icon: Icon }: NavItem) => {
     const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
     const link = (
       <Link
@@ -164,14 +97,14 @@ function NavList({
   if (horizontal) {
     return (
       <nav aria-label="Main navigation" className="flex flex-row items-center gap-1">
-        {NAV.map(renderLink)}
+        {sections.flatMap((section) => section.items).map(renderLink)}
       </nav>
     );
   }
 
   return (
     <nav aria-label="Main navigation" className="flex flex-col gap-4">
-      {NAV_SECTIONS.map((section, index) => (
+      {sections.map((section, index) => (
         <div key={section.label} className="flex flex-col gap-1">
           {collapsed ? (
             index > 0 && <div className="mx-3 mb-1 border-t border-separator-border" aria-hidden />
@@ -216,6 +149,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const user = useAuth((state) => state.user);
   const clear = useAuth((state) => state.clear);
   const [collapsed, setCollapsed] = useState(false);
+  const sections = visibleSections(user?.permissions ?? []);
 
   useEffect(() => {
     setCollapsed(localStorage.getItem("dorcos-sidebar") === "collapsed");
@@ -255,7 +189,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="mt-4 flex-1">
-          <NavList pathname={pathname} collapsed={collapsed} />
+          <NavList pathname={pathname} sections={sections} collapsed={collapsed} />
         </div>
 
         <div className="flex flex-col gap-2 border-t border-separator-border pt-3">
@@ -337,7 +271,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="border-t border-separator-border px-2 py-2 lg:hidden">
             <div className="flex items-center gap-1 overflow-x-auto">
-              <NavList pathname={pathname} horizontal />
+              <NavList pathname={pathname} sections={sections} horizontal />
             </div>
           </div>
         </header>

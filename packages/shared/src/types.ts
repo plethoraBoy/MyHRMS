@@ -438,6 +438,25 @@ export interface OnboardingCaseDetail {
   tasks: OnboardingTaskRow[];
 }
 
+export interface AccessUserRow {
+  id: string;
+  email: string;
+  full_name: string;
+  status: string;
+  roles: string[];
+  extra_permissions: string[];
+}
+
+export interface AccessRoleRow {
+  name: string;
+  permissions: string[];
+}
+
+export interface AccessPermissionRow {
+  code: string;
+  description: string;
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };

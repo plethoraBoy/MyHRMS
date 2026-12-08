@@ -35,7 +35,9 @@ export const PERMISSIONS = {
   serviceDeskManage: "servicedesk.manage",
   onboardingView: "onboarding.view",
   onboardingManage: "onboarding.manage",
-  auditView: "audit.view",  reportsExport: "reports.export",
+  accessManage: "auth.access.manage",
+  auditView: "audit.view",
+  reportsExport: "reports.export",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

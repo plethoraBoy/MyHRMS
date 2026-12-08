@@ -21,6 +21,9 @@ deferred.
 - Onboarding/offboarding: checklist templates with due-date offsets, cases with a
   pending → in_progress → completed/cancelled lifecycle, task ownership, required-task
   gate before completion, employee self-service for their own checklist.
+- Role-based access: navigation and routes are filtered by permission (employee, manager,
+  HR roles see their default pages), and a super-admin/tenant-admin Access workspace
+  manages roles plus per-user extra permissions with an audit trail.
 - Frontend: login, overview dashboard with real aggregates, employee directory with
   create form and CSV export, leave workspace (balances, apply, requests, approvals),
   light/dark themes, keyboard-accessible BoardUI components.

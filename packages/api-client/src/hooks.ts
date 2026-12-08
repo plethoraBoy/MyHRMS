@@ -282,3 +282,19 @@ export function useOnboardingCase(id: string | null) {
     enabled: id !== null,
   });
 }
+
+export function useAccessUsers(enabled = true) {
+  return useQuery({
+    queryKey: ["access", "users"],
+    queryFn: () => api.accessUsers(),
+    enabled,
+  });
+}
+
+export function useAccessRoles(enabled = true) {
+  return useQuery({ queryKey: ["access", "roles"], queryFn: () => api.accessRoles(), enabled });
+}
+
+export function useAccessPermissions(enabled = true) {
+  return useQuery({ queryKey: ["access", "permissions"], queryFn: () => api.accessPermissions(), enabled });
+}

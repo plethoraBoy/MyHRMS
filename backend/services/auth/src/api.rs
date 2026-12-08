@@ -1,12 +1,12 @@
-use axum::extract::Extension;
+use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
 use hrms_database::{Db, health};
 use hrms_security::{
-    AuthUser, InternalAuth, InternalToken, JwtConfig, hash_password, verify_password,
+    AuthUser, InternalAuth, InternalToken, JwtConfig, hash_password, require, verify_password,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -67,6 +67,38 @@ pub struct AuditQuery {
     pub page: PageRequest,
 }
 
+#[derive(Debug, Serialize, FromRow)]
+struct AccessUserRow {
+    id: Uuid,
+    email: String,
+    full_name: String,
+    status: String,
+    roles: Vec<String>,
+    extra_permissions: Vec<String>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+struct PermissionRow {
+    code: String,
+    description: String,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+struct RoleRow {
+    name: String,
+    permissions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RoleBody {
+    role: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PermissionBody {
+    code: String,
+}
+
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
@@ -75,6 +107,22 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/audit", get(audit))
+        .route("/api/v1/auth/access/users", get(access_users))
+        .route("/api/v1/auth/access/permissions", get(access_permissions))
+        .route("/api/v1/auth/access/roles", get(access_roles))
+        .route("/api/v1/auth/access/users/{id}/roles", post(grant_role))
+        .route(
+            "/api/v1/auth/access/users/{id}/roles/{role}",
+            delete(revoke_role),
+        )
+        .route(
+            "/api/v1/auth/access/users/{id}/permissions",
+            post(grant_permission),
+        )
+        .route(
+            "/api/v1/auth/access/users/{id}/permissions/{code}",
+            delete(revoke_permission),
+        )
         .merge(crate::mfa::routes())
         .route("/internal/users", post(internal_create_user))
         .layer(Extension(db))
@@ -190,9 +238,14 @@ async fn login(
     .map_err(db_error)?;
 
     let permissions: Vec<String> = sqlx::query_scalar(
-        r#"SELECT DISTINCT rp.permission_code FROM auth.role_permissions rp
-           JOIN auth.user_roles ur ON ur.role_id = rp.role_id
-           WHERE ur.user_id = $1"#,
+        r#"SELECT DISTINCT permission_code FROM (
+               SELECT rp.permission_code FROM auth.role_permissions rp
+               JOIN auth.user_roles ur ON ur.role_id = rp.role_id
+               WHERE ur.user_id = $1
+               UNION
+               SELECT up.permission_code FROM auth.user_permissions up
+               WHERE up.user_id = $1
+           ) p"#,
     )
     .bind(row.id)
     .fetch_all(&db)
@@ -381,6 +434,243 @@ async fn write_audit(
         // Audit failure must never silently pass: surface it loudly in logs/metrics.
         tracing::error!(error = %e, action, "audit write failed");
     }
+}
+
+// --------------------------------------------------------------- access control
+
+async fn ensure_tenant_user(db: &Db, tenant: Uuid, id: Uuid) -> ApiResult<()> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM auth.users WHERE id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(tenant)
+            .fetch_optional(db)
+            .await
+            .map_err(db_error)?;
+    found.map(|_| ()).ok_or(ApiError::NotFound)
+}
+
+async fn access_users(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<AccessUserRow>>>> {
+    require(&user, "auth.access.manage")?;
+    let rows = sqlx::query_as::<_, AccessUserRow>(
+        r#"SELECT u.id, u.email, u.full_name, u.status,
+                  ARRAY(SELECT r.name FROM auth.user_roles ur
+                        JOIN auth.roles r ON r.id = ur.role_id
+                        WHERE ur.user_id = u.id ORDER BY r.name) AS roles,
+                  ARRAY(SELECT up.permission_code FROM auth.user_permissions up
+                        WHERE up.user_id = u.id ORDER BY up.permission_code) AS extra_permissions
+           FROM auth.users u
+           WHERE u.tenant_id = $1
+           ORDER BY u.full_name, u.email"#,
+    )
+    .bind(user.tenant_id())
+    .fetch_all(&db)
+    .await
+    .map_err(db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn access_permissions(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<PermissionRow>>>> {
+    require(&user, "auth.access.manage")?;
+    let rows = sqlx::query_as::<_, PermissionRow>(
+        "SELECT code, description FROM auth.permissions WHERE code <> '*' ORDER BY code",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn access_roles(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<RoleRow>>>> {
+    require(&user, "auth.access.manage")?;
+    let rows = sqlx::query_as::<_, RoleRow>(
+        r#"SELECT r.name,
+                  ARRAY(SELECT rp.permission_code FROM auth.role_permissions rp
+                        WHERE rp.role_id = r.id ORDER BY rp.permission_code) AS permissions
+           FROM auth.roles r
+           WHERE r.tenant_id IS NULL
+           ORDER BY r.name"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn grant_role(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<RoleBody>,
+) -> ApiResult<StatusCode> {
+    require(&user, "auth.access.manage")?;
+    ensure_tenant_user(&db, user.tenant_id(), id).await?;
+    let role = non_empty(&body.role, "role")?;
+    let role_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id IS NULL")
+            .bind(&role)
+            .fetch_optional(&db)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(|| ApiError::Validation("unknown role".into()))?;
+    // Only a super admin may mint another super admin.
+    if role == "super_admin" && !user.has_role("super_admin") {
+        return Err(ApiError::Forbidden);
+    }
+    sqlx::query(
+        "INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(role_id)
+    .execute(&db)
+    .await
+    .map_err(db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.role_granted",
+        "user",
+        id,
+        Some(serde_json::json!({ "role": role })),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn revoke_role(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path((id, role)): Path<(Uuid, String)>,
+) -> ApiResult<StatusCode> {
+    require(&user, "auth.access.manage")?;
+    ensure_tenant_user(&db, user.tenant_id(), id).await?;
+    if role == "super_admin" && !user.has_role("super_admin") {
+        return Err(ApiError::Forbidden);
+    }
+    if id == user.user_id() {
+        let held: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM auth.user_roles WHERE user_id = $1")
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .map_err(db_error)?;
+        if held <= 1 {
+            return Err(ApiError::Conflict(
+                "you cannot remove your own last role".into(),
+            ));
+        }
+    }
+    let result = sqlx::query(
+        r#"DELETE FROM auth.user_roles ur
+           USING auth.roles r
+           WHERE ur.role_id = r.id AND ur.user_id = $1
+             AND r.name = $2 AND r.tenant_id IS NULL"#,
+    )
+    .bind(id)
+    .bind(&role)
+    .execute(&db)
+    .await
+    .map_err(db_error)?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.role_revoked",
+        "user",
+        id,
+        Some(serde_json::json!({ "role": role })),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn grant_permission(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<PermissionBody>,
+) -> ApiResult<StatusCode> {
+    require(&user, "auth.access.manage")?;
+    ensure_tenant_user(&db, user.tenant_id(), id).await?;
+    let code = non_empty(&body.code, "code")?;
+    if code == "*" {
+        return Err(ApiError::Validation(
+            "the wildcard permission cannot be granted directly".into(),
+        ));
+    }
+    let known: Option<String> =
+        sqlx::query_scalar("SELECT code FROM auth.permissions WHERE code = $1")
+            .bind(&code)
+            .fetch_optional(&db)
+            .await
+            .map_err(db_error)?;
+    if known.is_none() {
+        return Err(ApiError::Validation("unknown permission".into()));
+    }
+    sqlx::query(
+        r#"INSERT INTO auth.user_permissions (user_id, permission_code, granted_by)
+           VALUES ($1, $2, $3) ON CONFLICT DO NOTHING"#,
+    )
+    .bind(id)
+    .bind(&code)
+    .bind(user.user_id())
+    .execute(&db)
+    .await
+    .map_err(db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.permission_granted",
+        "user",
+        id,
+        Some(serde_json::json!({ "permission": code })),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn revoke_permission(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path((id, code)): Path<(Uuid, String)>,
+) -> ApiResult<StatusCode> {
+    require(&user, "auth.access.manage")?;
+    ensure_tenant_user(&db, user.tenant_id(), id).await?;
+    let result = sqlx::query(
+        "DELETE FROM auth.user_permissions WHERE user_id = $1 AND permission_code = $2",
+    )
+    .bind(id)
+    .bind(&code)
+    .execute(&db)
+    .await
+    .map_err(db_error)?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.permission_revoked",
+        "user",
+        id,
+        Some(serde_json::json!({ "permission": code })),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn db_error(e: sqlx::Error) -> ApiError {

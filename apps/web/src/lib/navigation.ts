@@ -1,0 +1,97 @@
+import {
+  RiBookOpenLine,
+  RiBriefcaseLine,
+  RiCalendarCheckLine,
+  RiDashboardLine,
+  RiKey2Line,
+  RiMoneyDollarCircleLine,
+  RiMoneyRupeeCircleLine,
+  RiPaletteLine,
+  RiQuestionAnswerLine,
+  RiSettings3Line,
+  RiTeamLine,
+  RiTimeLine,
+  RiUserAddLine,
+  RiUserStarLine,
+} from "@remixicon/react";
+
+import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
+
+export interface NavItem {
+  href: string;
+  label: string;
+  icon: typeof RiDashboardLine;
+  /** Omitted = every signed-in user. Server enforces the same code on the API. */
+  permission?: string;
+}
+
+// Hick's Law / Miller's Law: navigable in chunks of <=4, most-used first
+// (Serial Position Effect puts Overview first and system settings last).
+export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
+  {
+    label: "People",
+    items: [
+      { href: "/", label: "Overview", icon: RiDashboardLine },
+      { href: "/employees", label: "Employees", icon: RiTeamLine, permission: PERMISSIONS.employeeView },
+      { href: "/onboarding", label: "Onboarding", icon: RiUserAddLine, permission: PERMISSIONS.onboardingView },
+      { href: "/recruitment", label: "Recruitment", icon: RiBriefcaseLine, permission: PERMISSIONS.recruitmentView },
+    ],
+  },
+  {
+    label: "Work",
+    items: [
+      { href: "/attendance", label: "Attendance", icon: RiTimeLine, permission: PERMISSIONS.attendanceView },
+      { href: "/leave", label: "Leave", icon: RiCalendarCheckLine, permission: PERMISSIONS.leaveView },
+      { href: "/performance", label: "Performance", icon: RiUserStarLine, permission: PERMISSIONS.performanceView },
+      { href: "/learning", label: "Learning", icon: RiBookOpenLine, permission: PERMISSIONS.learningView },
+    ],
+  },
+  {
+    label: "Finance",
+    items: [
+      { href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine, permission: PERMISSIONS.payrollView },
+      { href: "/expenses", label: "Expenses", icon: RiMoneyDollarCircleLine, permission: PERMISSIONS.expenseView },
+    ],
+  },
+  {
+    label: "Workspace",
+    items: [
+      { href: "/servicedesk", label: "Service desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView },
+      { href: "/theme", label: "Theme", icon: RiPaletteLine },
+      { href: "/settings", label: "Security", icon: RiSettings3Line },
+      { href: "/access", label: "Access", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
+    ],
+  },
+];
+
+export const NAV = NAV_SECTIONS.flatMap((section) => section.items);
+
+export function visibleSections(permissions: readonly string[]) {
+  return NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => !item.permission || hasPermission(permissions, item.permission)),
+  })).filter((section) => section.items.length > 0);
+}
+
+/** Pages the signed-in user may open; everything else redirects to the overview. */
+export function requiredPermission(pathname: string): string | undefined {
+  return NAV.find((item) => item.href !== "/" && pathname.startsWith(item.href))?.permission;
+}
+
+export function titleFor(pathname: string): string {
+  if (pathname.startsWith("/employees")) return "Employees";
+  if (pathname.startsWith("/onboarding")) return "Onboarding";
+  if (pathname.startsWith("/recruitment")) return "Recruitment";
+  if (pathname.startsWith("/attendance")) return "Attendance";
+  if (pathname.startsWith("/performance")) return "Performance";
+  if (pathname.startsWith("/learning")) return "Learning";
+  if (pathname.startsWith("/leave")) return "Leave";
+  if (pathname.startsWith("/payroll")) return "Payroll";
+  if (pathname.startsWith("/expenses")) return "Expenses";
+  if (pathname.startsWith("/servicedesk")) return "Service desk";
+  if (pathname.startsWith("/notifications")) return "Notifications";
+  if (pathname.startsWith("/access")) return "Access";
+  if (pathname.startsWith("/theme")) return "Theme";
+  if (pathname.startsWith("/settings")) return "Security";
+  return "Overview";
+}

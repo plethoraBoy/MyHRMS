@@ -14,7 +14,7 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 | Service | State |
 |---|---|
 | API gateway | [x] routing, correlation id, CORS, Redis rate limit |
-| Identity / auth | [x] login, JWT, Argon2id, lockout, MFA, audit |
+| Identity / auth | [x] login, JWT, Argon2id, lockout, MFA, audit, role + extra-permission management |
 | Organization | [x] companies, departments |
 | Employee | [x] lifecycle, history, manager scope, login provisioning |
 | Leave | [x] apply/approve, idempotency, balances, scoping |
@@ -36,11 +36,11 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 86 tests pass (unit + PostgreSQL-backed integration) |
+| `cargo test --workspace` | 87 tests pass (unit + PostgreSQL-backed integration) |
 | `cargo clippy --workspace --all-targets -D warnings` | clean |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |
-| `yarn workspace web build` | passes, 16 routes |
+| `yarn workspace web build` | passes, 18 routes |
 | Live API check through the gateway | onboarding: template/case creation, due-date offsets, auto-completion, self-service scope, 403/409/422 denials (service desk previously verified) |
 | Playwright workflow E2E | passes: hire → apply leave → approve → balance update |
 

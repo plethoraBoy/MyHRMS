@@ -1,4 +1,7 @@
 import type {
+  AccessPermissionRow,
+  AccessRoleRow,
+  AccessUserRow,
   AttendanceCorrection,
   AttendanceRecord,
   AttendanceSummary,
@@ -73,7 +76,7 @@ export class ApiError extends Error {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   idempotencyKey?: string;
 }
@@ -582,6 +585,26 @@ export const api = {
 
   setOnboardingTaskStatus: (id: string, body: { status: string }) =>
     request<{ data: OnboardingTaskRow }>(`/api/v1/onboarding/tasks/${id}/status`, { method: "POST", body }),
+
+  accessUsers: () => request<{ data: AccessUserRow[] }>("/api/v1/auth/access/users"),
+
+  accessRoles: () => request<{ data: AccessRoleRow[] }>("/api/v1/auth/access/roles"),
+
+  accessPermissions: () => request<{ data: AccessPermissionRow[] }>("/api/v1/auth/access/permissions"),
+
+  grantAccessRole: (id: string, role: string) =>
+    request<void>(`/api/v1/auth/access/users/${id}/roles`, { method: "POST", body: { role } }),
+
+  revokeAccessRole: (id: string, role: string) =>
+    request<void>(`/api/v1/auth/access/users/${id}/roles/${encodeURIComponent(role)}`, { method: "DELETE" }),
+
+  grantAccessPermission: (id: string, code: string) =>
+    request<void>(`/api/v1/auth/access/users/${id}/permissions`, { method: "POST", body: { code } }),
+
+  revokeAccessPermission: (id: string, code: string) =>
+    request<void>(`/api/v1/auth/access/users/${id}/permissions/${encodeURIComponent(code)}`, {
+      method: "DELETE",
+    }),
 };
 
 export type { AuditEntry };
