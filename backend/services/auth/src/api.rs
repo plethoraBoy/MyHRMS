@@ -99,6 +99,22 @@ struct PermissionBody {
     code: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct AdminCreateUserRequest {
+    pub email: String,
+    pub full_name: String,
+    pub password: String,
+    #[serde(default)]
+    pub roles: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateRoleRequest {
+    name: String,
+    #[serde(default)]
+    permissions: Vec<String>,
+}
+
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
@@ -107,9 +123,15 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/audit", get(audit))
-        .route("/api/v1/auth/access/users", get(access_users))
+        .route(
+            "/api/v1/auth/access/users",
+            get(access_users).post(create_access_user),
+        )
         .route("/api/v1/auth/access/permissions", get(access_permissions))
-        .route("/api/v1/auth/access/roles", get(access_roles))
+        .route(
+            "/api/v1/auth/access/roles",
+            get(access_roles).post(create_role),
+        )
         .route("/api/v1/auth/access/users/{id}/roles", post(grant_role))
         .route(
             "/api/v1/auth/access/users/{id}/roles/{role}",
@@ -118,6 +140,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route(
             "/api/v1/auth/access/users/{id}/permissions",
             post(grant_permission),
+        )
+        .route(
+            "/api/v1/auth/access/users/{id}/grant-all-permissions",
+            post(grant_all_permissions),
         )
         .route(
             "/api/v1/auth/access/users/{id}/permissions/{code}",
@@ -496,9 +522,10 @@ async fn access_roles(
                   ARRAY(SELECT rp.permission_code FROM auth.role_permissions rp
                         WHERE rp.role_id = r.id ORDER BY rp.permission_code) AS permissions
            FROM auth.roles r
-           WHERE r.tenant_id IS NULL
-           ORDER BY r.name"#,
+           WHERE r.tenant_id IS NULL OR r.tenant_id = $1
+           ORDER BY (r.tenant_id IS NOT NULL), r.name"#,
     )
+    .bind(user.tenant_id())
     .fetch_all(&db)
     .await
     .map_err(db_error)?;
@@ -514,13 +541,15 @@ async fn grant_role(
     require(&user, "auth.access.manage")?;
     ensure_tenant_user(&db, user.tenant_id(), id).await?;
     let role = non_empty(&body.role, "role")?;
-    let role_id: Uuid =
-        sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id IS NULL")
-            .bind(&role)
-            .fetch_optional(&db)
-            .await
-            .map_err(db_error)?
-            .ok_or_else(|| ApiError::Validation("unknown role".into()))?;
+    let role_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM auth.roles WHERE name = $1 AND (tenant_id IS NULL OR tenant_id = $2)",
+    )
+    .bind(&role)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(db_error)?
+    .ok_or_else(|| ApiError::Validation("unknown role".into()))?;
     // Only a super admin may mint another super admin.
     if role == "super_admin" && !user.has_role("super_admin") {
         return Err(ApiError::Forbidden);
@@ -573,10 +602,11 @@ async fn revoke_role(
         r#"DELETE FROM auth.user_roles ur
            USING auth.roles r
            WHERE ur.role_id = r.id AND ur.user_id = $1
-             AND r.name = $2 AND r.tenant_id IS NULL"#,
+             AND r.name = $2 AND (r.tenant_id IS NULL OR r.tenant_id = $3)"#,
     )
     .bind(id)
     .bind(&role)
+    .bind(user.tenant_id())
     .execute(&db)
     .await
     .map_err(db_error)?;
@@ -671,6 +701,191 @@ async fn revoke_permission(
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn grant_all_permissions(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    require(&user, "auth.access.manage")?;
+    ensure_tenant_user(&db, user.tenant_id(), id).await?;
+    sqlx::query(
+        r#"INSERT INTO auth.user_permissions (user_id, permission_code, granted_by)
+           SELECT $1, p.code, $2 FROM auth.permissions p
+           WHERE p.code <> '*'
+           ON CONFLICT DO NOTHING"#,
+    )
+    .bind(id)
+    .bind(user.user_id())
+    .execute(&db)
+    .await
+    .map_err(db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.permission_granted_all",
+        "user",
+        id,
+        None,
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn create_access_user(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<AdminCreateUserRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    require(&user, "auth.access.manage")?;
+    let email = non_empty(&body.email, "email")?.to_lowercase();
+    let full_name = non_empty(&body.full_name, "full_name")?;
+    if !email.contains('@') || body.password.len() < 12 {
+        return Err(ApiError::Validation(
+            "valid email and 12+ character password required".into(),
+        ));
+    }
+    if body.roles.iter().any(|r| r == "super_admin") && !user.has_role("super_admin") {
+        return Err(ApiError::Forbidden);
+    }
+    let hash = hash_password(&body.password)?;
+    let mut tx = db.begin().await.map_err(db_error)?;
+    let user_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
+           VALUES ($1, $2, $3, $4) RETURNING id"#,
+    )
+    .bind(user.tenant_id())
+    .bind(&email)
+    .bind(&full_name)
+    .bind(hash)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(db_err) if db_err.constraint() == Some("users_tenant_email_idx") => {
+            ApiError::Conflict("a user with this email already exists".into())
+        }
+        _ => db_error(e),
+    })?;
+
+    for role in &body.roles {
+        let role_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM auth.roles WHERE name = $1 AND (tenant_id IS NULL OR tenant_id = $2)",
+        )
+        .bind(role)
+        .bind(user.tenant_id())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        let role_id =
+            role_id.ok_or_else(|| ApiError::Validation(format!("unknown role: {role}")))?;
+        sqlx::query(
+            "INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.user_created",
+        "user",
+        user_id,
+        Some(serde_json::json!({ "email": email, "roles": body.roles })),
+    )
+    .await;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(serde_json::json!({ "id": user_id }))),
+    ))
+}
+
+async fn create_role(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<CreateRoleRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    require(&user, "auth.access.manage")?;
+    let name = non_empty(&body.name, "name")?
+        .to_lowercase()
+        .replace(' ', "_");
+    if name.is_empty() || name == "super_admin" {
+        return Err(ApiError::Validation("invalid role name".into()));
+    }
+    let exists: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id IS NULL")
+            .bind(&name)
+            .fetch_optional(&db)
+            .await
+            .map_err(db_error)?;
+    if exists.is_some() {
+        return Err(ApiError::Conflict(
+            "a platform role with this name already exists".into(),
+        ));
+    }
+    // validate permissions
+    for code in &body.permissions {
+        if code == "*" {
+            return Err(ApiError::Validation(
+                "wildcard permission is not assignable".into(),
+            ));
+        }
+        let known: Option<String> =
+            sqlx::query_scalar("SELECT code FROM auth.permissions WHERE code = $1")
+                .bind(code)
+                .fetch_optional(&db)
+                .await
+                .map_err(db_error)?;
+        if known.is_none() {
+            return Err(ApiError::Validation(format!("unknown permission: {code}")));
+        }
+    }
+    let mut tx = db.begin().await.map_err(db_error)?;
+    let role_id: Uuid =
+        sqlx::query_scalar("INSERT INTO auth.roles (tenant_id, name) VALUES ($1, $2) RETURNING id")
+            .bind(user.tenant_id())
+            .bind(&name)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| match &e {
+                sqlx::Error::Database(db_err)
+                    if db_err.constraint() == Some("roles_tenant_id_name_key") =>
+                {
+                    ApiError::Conflict("a role with this name already exists".into())
+                }
+                _ => db_error(e),
+            })?;
+    for code in &body.permissions {
+        sqlx::query("INSERT INTO auth.role_permissions (role_id, permission_code) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+            .bind(role_id)
+            .bind(code)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.role_created",
+        "role",
+        role_id,
+        Some(serde_json::json!({ "name": name, "permissions": body.permissions })),
+    )
+    .await;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(
+            serde_json::json!({ "id": role_id, "name": name }),
+        )),
+    ))
 }
 
 fn db_error(e: sqlx::Error) -> ApiError {

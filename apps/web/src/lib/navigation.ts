@@ -59,7 +59,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
       { href: "/servicedesk", label: "Service desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView },
       { href: "/theme", label: "Theme", icon: RiPaletteLine },
       { href: "/settings", label: "Security", icon: RiSettings3Line },
-      { href: "/access", label: "Access", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
+      { href: "/access", label: "Users", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
     ],
   },
 ];
@@ -75,6 +75,7 @@ export function visibleSections(permissions: readonly string[]) {
 
 /** Pages the signed-in user may open; everything else redirects to the overview. */
 export function requiredPermission(pathname: string): string | undefined {
+  if (pathname.startsWith("/users")) return PERMISSIONS.accessManage;
   return NAV.find((item) => item.href !== "/" && pathname.startsWith(item.href))?.permission;
 }
 
@@ -90,7 +91,7 @@ export function titleFor(pathname: string): string {
   if (pathname.startsWith("/expenses")) return "Expenses";
   if (pathname.startsWith("/servicedesk")) return "Service desk";
   if (pathname.startsWith("/notifications")) return "Notifications";
-  if (pathname.startsWith("/access")) return "Access";
+  if (pathname.startsWith("/access")) return "Users";
   if (pathname.startsWith("/theme")) return "Theme";
   if (pathname.startsWith("/settings")) return "Security";
   return "Overview";

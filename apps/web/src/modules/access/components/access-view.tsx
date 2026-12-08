@@ -1,12 +1,13 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiAddLine, RiCloseLine, RiKey2Line } from "@remixicon/react";
+import { RiAddLine, RiCloseLine, RiKey2Line, RiShieldUserLine, RiUserAddLine } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
-import { Modal, ModalBody, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Input } from "@workspace/ui/components/base/input/input";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -46,7 +47,16 @@ export function AccessView() {
   const [permissionToAdd, setPermissionToAdd] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["access", "users"] });
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newUser, setNewUser] = useState({ full_name: "", email: "", password: "", role: "employee" });
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const [roleOpen, setRoleOpen] = useState(false);
+  const [newRoleName, setNewRoleName] = useState("");
+  const [newRolePerms, setNewRolePerms] = useState<string[]>([]);
+  const [roleError, setRoleError] = useState<string | null>(null);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["access"] });
   const fail = (err: unknown) => {
     const message = err instanceof ApiError ? err.message : "Unable to update access";
     setError(message);
@@ -76,6 +86,41 @@ export function AccessView() {
     onError: fail,
   });
 
+  const grantAllMutation = useMutation({
+    mutationFn: (id: string) => api.grantAllAccessPermissions(id),
+    onSuccess: () => {
+      setError(null);
+      toast("All permissions granted");
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const createUserMutation = useMutation({
+    mutationFn: () => api.createAccessUser({ ...newUser, roles: newUser.role ? [newUser.role] : [] }),
+    onSuccess: () => {
+      setCreateOpen(false);
+      setNewUser({ full_name: "", email: "", password: "", role: "employee" });
+      setCreateError(null);
+      toast("User created");
+      refresh();
+    },
+    onError: (err) => setCreateError(err instanceof ApiError ? err.message : "Unable to create user"),
+  });
+
+  const createRoleMutation = useMutation({
+    mutationFn: () => api.createAccessRole({ name: newRoleName, permissions: newRolePerms }),
+    onSuccess: () => {
+      setRoleOpen(false);
+      setNewRoleName("");
+      setNewRolePerms([]);
+      setRoleError(null);
+      toast("Role created");
+      refresh();
+    },
+    onError: (err) => setRoleError(err instanceof ApiError ? err.message : "Unable to create role"),
+  });
+
   const rows = users.data?.data ?? [];
   const selected = rows.find((user) => user.id === selectedId) ?? null;
   const roleList = roles.data?.data ?? [];
@@ -91,6 +136,10 @@ export function AccessView() {
   const toggleRole = (role: string, grant: boolean) => {
     if (!selected) return;
     roleMutation.mutate({ id: selected.id, role, grant });
+  };
+
+  const toggleNewRolePerm = (code: string) => {
+    setNewRolePerms((current) => (current.includes(code) ? current.filter((c) => c !== code) : [...current, code]));
   };
 
   const columns: DataTableColumn<AccessUserRow>[] = [
@@ -151,24 +200,47 @@ export function AccessView() {
     },
   ];
 
+  const roleColumns: DataTableColumn<{ name: string; permissions: string[] }>[] = [
+    {
+      id: "role",
+      header: "Role",
+      isRowHeader: true,
+      cell: (row) => <StatusBadge tone={roleTone(row.name)}>{humanize(row.name)}</StatusBadge>,
+    },
+    {
+      id: "count",
+      header: "Permissions",
+      cell: (row) => <span className="text-body-2-regular text-text-secondary">{row.permissions.length}</span>,
+    },
+    {
+      id: "preview",
+      header: "Covers",
+      cell: (row) => (
+        <span className="block max-w-xl truncate text-caption-1-regular text-text-tertiary">
+          {row.permissions.length === 0 ? "-" : row.permissions.join(", ")}
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Access"
-        description="Roles set the default pages and actions. Extra permissions add one capability on top."
+        title="Users"
+        description="Manage users, roles, and permissions. Changes apply at the next sign-in."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="small" leadingIcon={RiShieldUserLine} onClick={() => setRoleOpen(true)}>
+              Create role
+            </Button>
+            <Button variant="primary" size="small" leadingIcon={RiUserAddLine} onClick={() => setCreateOpen(true)}>
+              Create user
+            </Button>
+          </div>
+        }
       />
 
-      <SectionCard
-        title="How access works"
-        description="Page visibility is a convenience. Every API request is checked against the same permission on the server."
-      >
-        <p className="px-5 py-4 text-body-2-regular text-text-secondary">
-          Changes are stored immediately and take effect at the user&apos;s next sign-in, because permissions
-          travel inside the session token.
-        </p>
-      </SectionCard>
-
-      <SectionCard title="Users" description="Manage roles and one-off permission grants per person.">
+      <SectionCard title="Users" description="Assign roles or grant extra permissions per person.">
         {users.isLoading ? (
           <div className="flex flex-col gap-3 p-5">
             <Skeleton shape="text" className="h-10 w-full" />
@@ -183,40 +255,43 @@ export function AccessView() {
             columns={columns}
             rows={rows}
             rowId={(row) => row.id}
-            empty={
-              <EmptyState
-                icon={RiKey2Line}
-                title="No users to manage"
-                body="Users appear here once they sign in or are provisioned."
-              />
-            }
+            empty={<EmptyState icon={RiKey2Line} title="No users" body="Create a user to get started." />}
+          />
+        )}
+      </SectionCard>
+
+      <SectionCard title="Roles" description="Platform and tenant roles with their default permission sets.">
+        {roles.isLoading ? (
+          <div className="flex flex-col gap-3 p-5">
+            <Skeleton shape="text" className="h-10 w-full" />
+            <Skeleton shape="text" className="h-10 w-full" />
+          </div>
+        ) : (
+          <DataTable<{ name: string; permissions: string[] }>
+            aria-label="Roles"
+            columns={roleColumns}
+            rows={roleList}
+            rowId={(row) => row.name}
+            empty={<EmptyState icon={RiShieldUserLine} title="No roles" body="Create a role to define a permission set." />}
           />
         )}
       </SectionCard>
 
       <Modal size="lg" isOpen={selected !== null} onOpenChange={(open) => !open && setSelectedId(null)}>
-        <ModalHeader
-          title={selected ? selected.full_name : "Manage access"}
-          description={selected?.email ?? ""}
-        />
+        <ModalHeader title={selected ? selected.full_name : "Manage access"} description={selected?.email ?? ""} />
         <ModalBody className="flex flex-col gap-6 py-2">
           {error && <p className="text-body-2-regular text-text-error-primary">{error}</p>}
 
           <section className="flex flex-col gap-2">
             <h2 className="text-title-3-semibold text-text-primary">Roles</h2>
-            <p className="text-caption-1-regular text-text-tertiary">
-              A user keeps the union of every assigned role&apos;s permissions.
-            </p>
+            <p className="text-caption-1-regular text-text-tertiary">A user keeps the union of every assigned role&apos;s permissions.</p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {roleList.map((role) => {
                 const checked = selected?.roles.includes(role.name) ?? false;
                 const selfLastRole =
                   selected?.id === currentUser?.userId && checked && (selected?.roles.length ?? 0) <= 1;
                 return (
-                  <div
-                    key={role.name}
-                    className="flex flex-col gap-1 rounded-xl border border-border-button-default p-3"
-                  >
+                  <div key={role.name} className="flex flex-col gap-1 rounded-xl border border-border-button-default p-3">
                     <Checkbox
                       isSelected={checked}
                       isDisabled={roleMutation.isPending || selfLastRole}
@@ -224,9 +299,7 @@ export function AccessView() {
                     >
                       {humanize(role.name)}
                     </Checkbox>
-                    <span className="text-caption-1-regular text-text-tertiary">
-                      {role.permissions.length} permissions
-                    </span>
+                    <span className="text-caption-1-regular text-text-tertiary">{role.permissions.length} permissions</span>
                   </div>
                 );
               })}
@@ -234,11 +307,22 @@ export function AccessView() {
           </section>
 
           <section className="flex flex-col gap-2">
-            <h2 className="text-title-3-semibold text-text-primary">Extra permissions</h2>
-            <p className="text-caption-1-regular text-text-tertiary">
-              One-off grants for a need the role does not cover. Prefer a role change when several people
-              need the same capability.
-            </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-title-3-semibold text-text-primary">Extra permissions</h2>
+                <p className="text-caption-1-regular text-text-tertiary">
+                  One-off grants on top of roles. Use a role when several people need the same set.
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                size="xs"
+                disabled={!selected || grantAllMutation.isPending}
+                onClick={() => selected && grantAllMutation.mutate(selected.id)}
+              >
+                Grant all
+              </Button>
+            </div>
             <div className="flex flex-wrap gap-2">
               {(selected?.extra_permissions ?? []).length === 0 && (
                 <span className="text-body-2-regular text-text-tertiary">None granted.</span>
@@ -279,22 +363,105 @@ export function AccessView() {
                 size="small"
                 leadingIcon={RiAddLine}
                 disabled={!selected || !permissionToAdd || permissionMutation.isPending}
-                onClick={() =>
-                  selected && permissionMutation.mutate({ id: selected.id, code: permissionToAdd, grant: true })
-                }
+                onClick={() => selected && permissionMutation.mutate({ id: selected.id, code: permissionToAdd, grant: true })}
               >
                 Grant
               </Button>
             </div>
             {selected && rolePermissions.size > 0 && (
               <p className="text-caption-1-regular text-text-tertiary">
-                Effective coverage from current roles: {rolePermissions.size} permission
-                {rolePermissions.size === 1 ? "" : "s"}. Granting a code the roles already include has no
-                extra effect.
+                Effective coverage from current roles: {rolePermissions.size} permission{rolePermissions.size === 1 ? "" : "s"}.
               </p>
             )}
           </section>
         </ModalBody>
+      </Modal>
+
+      <Modal size="md" isOpen={createOpen} onOpenChange={setCreateOpen}>
+        <ModalHeader title="Create user" description="Creates a sign-in account in this tenant." />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          {createError && <p className="text-body-2-regular text-text-error-primary">{createError}</p>}
+          <Input label="Full name" value={newUser.full_name} onChange={(v) => setNewUser((s) => ({ ...s, full_name: v }))} />
+          <Input label="Email" type="email" value={newUser.email} onChange={(v) => setNewUser((s) => ({ ...s, email: v }))} />
+          <Input
+            label="Password"
+            type="password"
+            value={newUser.password}
+            onChange={(v) => setNewUser((s) => ({ ...s, password: v }))}
+            hint="At least 12 characters."
+          />
+          <Select
+            label="Role"
+            selectedKey={newUser.role}
+            onSelectionChange={(key) => setNewUser((s) => ({ ...s, role: String(key ?? "employee") }))}
+          >
+            {roleList.map((role) => (
+              <SelectItem key={role.name} id={role.name} textValue={role.name}>
+                {humanize(role.name)}
+              </SelectItem>
+            ))}
+          </Select>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="secondary" size="small" onClick={() => setCreateOpen(false)}>Cancel</Button>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={createUserMutation.isPending || !newUser.full_name || !newUser.email || newUser.password.length < 12}
+            onClick={() => createUserMutation.mutate()}
+          >
+            {createUserMutation.isPending ? "Creating..." : "Create user"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+
+      <Modal size="lg" isOpen={roleOpen} onOpenChange={setRoleOpen}>
+        <ModalHeader title="Create role" description="A tenant role groups permissions you can assign to users." />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          {roleError && <p className="text-body-2-regular text-text-error-primary">{roleError}</p>}
+          <Input
+            label="Role name"
+            value={newRoleName}
+            onChange={setNewRoleName}
+            hint="Lowercase letters, numbers, underscores."
+            placeholder="e.g. finance_viewer"
+          />
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-body-2-medium text-text-primary">Permissions</p>
+              <div className="flex gap-2">
+                <Button variant="ghost" size="xs" onClick={() => setNewRolePerms(permissionList.map((p) => p.code))}>Select all</Button>
+                <Button variant="ghost" size="xs" onClick={() => setNewRolePerms([])}>Clear</Button>
+              </div>
+            </div>
+            <div className="grid max-h-72 grid-cols-1 gap-2 overflow-auto rounded-xl border border-border-button-default p-3 sm:grid-cols-2">
+              {permissionList.map((permission) => (
+                <Checkbox
+                  key={permission.code}
+                  isSelected={newRolePerms.includes(permission.code)}
+                  onChange={() => toggleNewRolePerm(permission.code)}
+                >
+                  <span className="flex flex-col">
+                    <span className="text-caption-1-medium text-text-primary">{permission.code}</span>
+                    <span className="text-caption-2-regular text-text-tertiary">{permission.description}</span>
+                  </span>
+                </Checkbox>
+              ))}
+            </div>
+            <p className="text-caption-1-regular text-text-tertiary">{newRolePerms.length} selected.</p>
+          </div>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="secondary" size="small" onClick={() => setRoleOpen(false)}>Cancel</Button>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={createRoleMutation.isPending || !newRoleName.trim()}
+            onClick={() => createRoleMutation.mutate()}
+          >
+            {createRoleMutation.isPending ? "Creating..." : "Create role"}
+          </Button>
+        </ModalFooter>
       </Modal>
     </div>
   );

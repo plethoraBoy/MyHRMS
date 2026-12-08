@@ -26,11 +26,14 @@ Pagination: `?page=1&per_page=50` (page 1..100, per_page 1..200).
 | POST | `/mfa/activate` | bearer | `{code}` verifies TOTP and enables MFA |
 | POST | `/mfa/disable` | bearer | `{password}` clears MFA |
 | GET | `/access/users` | `auth.access.manage` | tenant users with roles + extra permissions |
-| GET | `/access/roles` | `auth.access.manage` | platform roles with their permission codes |
+| POST | `/access/users` | `auth.access.manage` | create a user `{email, full_name, password, roles[]}` in the caller's tenant |
+| GET | `/access/roles` | `auth.access.manage` | platform + tenant roles with their permission codes |
+| POST | `/access/roles` | `auth.access.manage` | create a tenant role `{name, permissions[]}` |
 | GET | `/access/permissions` | `auth.access.manage` | all grantable permission codes |
 | POST | `/access/users/{id}/roles` | `auth.access.manage` | `{role}`; super_admin may only be minted by a super_admin |
 | DELETE | `/access/users/{id}/roles/{role}` | `auth.access.manage` | revoke; refusing the caller's own last role returns 409 |
 | POST | `/access/users/{id}/permissions` | `auth.access.manage` | `{code}` extra grant on top of roles; wildcard and unknown codes are 422 |
+| POST | `/access/users/{id}/grant-all-permissions` | `auth.access.manage` | grant every known permission as an extra grant |
 | DELETE | `/access/users/{id}/permissions/{code}` | `auth.access.manage` | revoke an extra permission |
 
 Access changes apply at the user's next login (permissions are carried in the JWT). Every grant

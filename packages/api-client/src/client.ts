@@ -601,10 +601,19 @@ export const api = {
   grantAccessPermission: (id: string, code: string) =>
     request<void>(`/api/v1/auth/access/users/${id}/permissions`, { method: "POST", body: { code } }),
 
+  grantAllAccessPermissions: (id: string) =>
+    request<void>(`/api/v1/auth/access/users/${id}/grant-all-permissions`, { method: "POST" }),
+
   revokeAccessPermission: (id: string, code: string) =>
     request<void>(`/api/v1/auth/access/users/${id}/permissions/${encodeURIComponent(code)}`, {
       method: "DELETE",
     }),
+
+  createAccessUser: (body: { email: string; full_name: string; password: string; roles: string[] }) =>
+    request<{ data: { id: string } }>("/api/v1/auth/access/users", { method: "POST", body }),
+
+  createAccessRole: (body: { name: string; permissions: string[] }) =>
+    request<{ data: { id: string; name: string } }>("/api/v1/auth/access/roles", { method: "POST", body }),
 };
 
 export type { AuditEntry };
