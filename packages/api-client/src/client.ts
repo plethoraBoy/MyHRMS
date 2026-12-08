@@ -13,6 +13,10 @@ import type {
   ServiceDeskCategoryRow,
   ServiceDeskTicketRow,
   ServiceDeskCommentRow,
+  OnboardingCaseDetail,
+  OnboardingCaseRow,
+  OnboardingTaskRow,
+  OnboardingTemplateRow,
   GoalRow,
   InterviewRow,
   LearningCertificationRow,
@@ -556,6 +560,28 @@ export const api = {
 
   addServiceDeskComment: (id: string, body: { body: string; is_internal?: boolean }) =>
     request<{ data: ServiceDeskCommentRow }>(`/api/v1/servicedesk/tickets/${id}/comments`, { method: "POST", body }),
+
+  onboardingTemplates: () => request<{ data: OnboardingTemplateRow[] }>("/api/v1/onboarding/templates"),
+
+  createOnboardingTemplate: (body: {
+    kind: "onboarding" | "offboarding";
+    name: string;
+    tasks?: { title: string; description?: string; offset_days?: number; is_required?: boolean }[];
+  }) => request<{ data: OnboardingTemplateRow }>("/api/v1/onboarding/templates", { method: "POST", body }),
+
+  onboardingCases: (params: { kind?: string; status?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: OnboardingCaseRow[] }>(`/api/v1/onboarding/cases${query(params)}`),
+
+  onboardingCase: (id: string) => request<{ data: OnboardingCaseDetail }>(`/api/v1/onboarding/cases/${id}`),
+
+  createOnboardingCase: (body: { employee_id: string; template_id: string; start_date: string }) =>
+    request<{ data: OnboardingCaseDetail }>("/api/v1/onboarding/cases", { method: "POST", body }),
+
+  setOnboardingCaseStatus: (id: string, body: { status: string }) =>
+    request<{ data: OnboardingCaseRow }>(`/api/v1/onboarding/cases/${id}/status`, { method: "POST", body }),
+
+  setOnboardingTaskStatus: (id: string, body: { status: string }) =>
+    request<{ data: OnboardingTaskRow }>(`/api/v1/onboarding/tasks/${id}/status`, { method: "POST", body }),
 };
 
 export type { AuditEntry };

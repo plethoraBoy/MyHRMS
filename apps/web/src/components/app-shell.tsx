@@ -18,6 +18,7 @@ import {
   RiPaletteLine,
   RiQuestionAnswerLine,
   RiSettings3Line,
+  RiUserAddLine,
   RiSunLine,
   RiTeamLine,
   RiTimeLine,
@@ -43,6 +44,7 @@ const NAV_SECTIONS: { label: string; items: { href: string; label: string; icon:
     items: [
       { href: "/", label: "Overview", icon: RiDashboardLine },
       { href: "/employees", label: "Employees", icon: RiTeamLine },
+      { href: "/onboarding", label: "Onboarding", icon: RiUserAddLine },
       { href: "/recruitment", label: "Recruitment", icon: RiBriefcaseLine },
     ],
   },
@@ -76,6 +78,7 @@ const NAV = NAV_SECTIONS.flatMap((section) => section.items);
 
 function titleFor(pathname: string): string {
   if (pathname.startsWith("/employees")) return "Employees";
+  if (pathname.startsWith("/onboarding")) return "Onboarding";
   if (pathname.startsWith("/recruitment")) return "Recruitment";
   if (pathname.startsWith("/attendance")) return "Attendance";
   if (pathname.startsWith("/performance")) return "Performance";

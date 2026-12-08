@@ -194,6 +194,21 @@ Requester identity is resolved from the employee service (`/internal/employees/b
 Transitions are validated after authorization so unauthorized callers get 403, never a
 state hint.
 
+## Onboarding (`/api/v1/onboarding`)
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/me` | `onboarding.view` | caller's linked employee id (nullable) |
+| GET/POST | `/templates` | view / `onboarding.manage` | checklist templates with task count; `kind` = onboarding or offboarding |
+| GET/POST | `/cases` | view / `onboarding.manage` | scoped cases (own, or whole tenant for staff); `kind`/`status` filters |
+| GET | `/cases/{id}` | subject or staff | case + ordered tasks with computed due dates |
+| POST | `/cases/{id}/status` | `onboarding.manage` | `pending → in_progress → completed`; cancel from either active state |
+| POST | `/tasks/{id}/status` | assignee, case subject, or staff | `pending → in_progress → done/skipped`; closing the last required task completes the case |
+
+Template task `offset_days` is applied to the case start date (negative works for
+offboarding). Completion is refused with 409 while any required task is open.
+Employee identity is resolved from the employee service.
+
 ## Health
 
 `GET /healthz` (liveness) and `GET /readyz` (database reachability) on every service

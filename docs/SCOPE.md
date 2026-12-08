@@ -18,6 +18,9 @@ deferred.
   authorization, self-approval prevention.
 - Gateway: path-based routing by domain prefix, correlation IDs, CORS allowlist,
   Redis rate limiting.
+- Onboarding/offboarding: checklist templates with due-date offsets, cases with a
+  pending → in_progress → completed/cancelled lifecycle, task ownership, required-task
+  gate before completion, employee self-service for their own checklist.
 - Frontend: login, overview dashboard with real aggregates, employee directory with
   create form and CSV export, leave workspace (balances, apply, requests, approvals),
   light/dark themes, keyboard-accessible BoardUI components.
@@ -25,9 +28,9 @@ deferred.
 
 ## Deferred (tracked in IMPLEMENTATION_CHECKLIST.md)
 
-Onboarding, offboarding, documents, HR service desk reporting/analytics, notification
-delivery channels, reporting exports, admin settings, SSO, file storage, message broker
-consumption, Kubernetes.
+Documents, HR service desk reporting/analytics, notification delivery channels,
+reporting exports, admin settings, SSO, file storage, message broker consumption,
+Kubernetes.
 
 ## Documented assumptions
 

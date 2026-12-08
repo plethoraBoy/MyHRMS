@@ -263,3 +263,22 @@ export function useServiceDeskTicket(id: string | null) {
     enabled: id !== null,
   });
 }
+
+export function useOnboardingTemplates() {
+  return useQuery({ queryKey: ["onboarding", "templates"], queryFn: () => api.onboardingTemplates() });
+}
+
+export function useOnboardingCases(params: { kind?: string; status?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({
+    queryKey: ["onboarding", "cases", params],
+    queryFn: () => api.onboardingCases(params),
+  });
+}
+
+export function useOnboardingCase(id: string | null) {
+  return useQuery({
+    queryKey: ["onboarding", "case", id],
+    queryFn: () => api.onboardingCase(id as string),
+    enabled: id !== null,
+  });
+}

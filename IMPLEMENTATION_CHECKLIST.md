@@ -1,6 +1,6 @@
 # Enterprise HRMS — Live Implementation Checklist
 
-Last verified: 2026-12-09 against a live local stack (PostgreSQL 17, Redis 7, thirteen
+Last verified: 2026-12-09 against a live local stack (PostgreSQL 17, Redis 7, fourteen
 services, Next.js dev server) and the automated suites.
 
 Scope: one **fully real vertical slice** with full microservice separation, plus the
@@ -26,21 +26,22 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 | Learning | [x] programs, courses, sessions, enrollment capacity, certifications |
 | Expenses | [x] categories with caps, itemized claims, approvals, reimbursement |
 | Service desk | [x] categories, tickets, lifecycle, assignment, public/internal comments |
+| Onboarding | [x] templates, cases, task lifecycle, auto-completion, scoped self-service |
 | Tenant management | [ ] currently covered by bootstrap + org schema |
 | Approval workflow (standalone) | [ ] embedded in leave service |
 | Audit (standalone service) | [ ] query lives in auth service |
-| Onboarding / offboarding / documents / reporting / integration | [ ] not started |
+| Documents / reporting / integration | [ ] not started |
 
 ## Quality gates (current)
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 81 tests pass (unit + PostgreSQL-backed integration) |
+| `cargo test --workspace` | 86 tests pass (unit + PostgreSQL-backed integration) |
 | `cargo clippy --workspace --all-targets -D warnings` | clean |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |
-| `yarn workspace web build` | passes, 15 routes |
-| Live API check through the gateway | service desk: role scoping, lifecycle, internal-note isolation, 403/422 denials |
+| `yarn workspace web build` | passes, 16 routes |
+| Live API check through the gateway | onboarding: template/case creation, due-date offsets, auto-completion, self-service scope, 403/409/422 denials (service desk previously verified) |
 | Playwright workflow E2E | passes: hire → apply leave → approve → balance update |
 
 ## Module matrix (this pass)
@@ -53,14 +54,15 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 | Leave management | [x] | [x] | [x] | [x] | [x] | [x] unit + [x] E2E | [x] |
 | Notifications | [x] | [x] | [x] | [x] consumer | [x] recipient+tenant | [x] unit + [x] integration | [x] |
 | HR command center | [x] basic | [x] | [x] | [x] aggregates | [x] | [ ] | [x] |
+| Onboarding / offboarding | [x] | [x] | [x] | [x] lifecycle + auto-complete | [x] tenant + self scope | [x] unit + [x] integration | [x] |
 | Audit trail | [ ] page | [x] query | [x] | [x] | [x] | [x] integration | [x] |
 
 ## Known gaps (honest list)
 
 - Standalone Tenant, Approval Workflow and Audit services are not split out yet.
 - No email/SMS delivery channel (in-app only); no WebSocket/SSE push yet.
-- Onboarding/offboarding, documents, reporting/analytics and integration modules are
-  not implemented. Documents need an S3-compatible storage backend first.
+- Onboarding/offboarding is implemented; documents, reporting/analytics and integration
+  modules are not. Documents need an S3-compatible storage backend first.
 - No S3-compatible document storage, no Kubernetes manifests.
 - Stateless JWT: logout cannot revoke a token before expiry; add a refresh-token /
   revocation store for real session management.

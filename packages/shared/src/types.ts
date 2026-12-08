@@ -396,6 +396,48 @@ export interface ServiceDeskCommentRow {
   created_at: string;
 }
 
+export interface OnboardingTemplateRow {
+  id: string;
+  kind: "onboarding" | "offboarding";
+  name: string;
+  is_active: boolean;
+  created_at: string;
+  task_count: number;
+}
+
+export interface OnboardingCaseRow {
+  id: string;
+  employee_id: string;
+  template_id: string | null;
+  kind: "onboarding" | "offboarding";
+  status: "pending" | "in_progress" | "completed" | "cancelled";
+  start_date: string;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  total_tasks: number;
+  done_tasks: number;
+}
+
+export interface OnboardingTaskRow {
+  id: string;
+  case_id: string;
+  title: string;
+  description: string;
+  due_date: string | null;
+  assignee_user_id: string | null;
+  status: "pending" | "in_progress" | "done" | "skipped";
+  is_required: boolean;
+  position: number;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface OnboardingCaseDetail {
+  case: OnboardingCaseRow;
+  tasks: OnboardingTaskRow[];
+}
+
 export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };

@@ -33,6 +33,8 @@ export const PERMISSIONS = {
   serviceDeskView: "servicedesk.view",
   serviceDeskSubmit: "servicedesk.submit",
   serviceDeskManage: "servicedesk.manage",
+  onboardingView: "onboarding.view",
+  onboardingManage: "onboarding.manage",
   auditView: "audit.view",  reportsExport: "reports.export",
 } as const;
 
