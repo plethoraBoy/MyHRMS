@@ -13,15 +13,17 @@ explicitly out of scope for this pass, not silently omitted. See `docs/SCOPE.md`
 | Area | Status |
 |---|---|
 | Login with Argon2id password hashing, JWT sessions, lockout after 5 failed attempts | ✅ |
+| TOTP MFA with single-use recovery codes (enroll, activate, disable, enforced at login) | ✅ |
 | Tenant isolation from the signed token on every query | ✅ |
 | Company / department management | ✅ |
 | Employee create / list / filter / search / detail / status change / transfer with effective-dated history | ✅ |
 | Login-account provisioning during employee creation (service-to-service) | ✅ |
 | Leave types, balances, application (overlap + balance validation, idempotent), manager/HR approval, decision history | ✅ |
 | Manager-scoped access to direct reports | ✅ |
+| Notification service consuming the outbox asynchronously (idempotent, dead-lettered) + in-app notification center | ✅ |
 | Audit log for login and admin actions | ✅ |
-| Transactional outbox for domain events | ✅ (events persisted; no broker consumer yet) |
-| Frontend dashboard, employee directory, leave workspace, dark mode | ✅ |
+| Transactional outbox for domain events | ✅ (consumed by the notification service) |
+| Frontend dashboard, employee directory, leave workspace, security settings, dark mode | ✅ |
 
 ## Requirements
 

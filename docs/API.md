@@ -17,12 +17,30 @@ Pagination: `?page=1&per_page=50` (page 1..100, per_page 1..200).
 
 | Method | Path | Access | Description |
 |---|---|---|---|
-| POST | `/login` | public | `{tenant_slug, email, password}` → token + roles + permissions |
+| POST | `/login` | public | `{tenant_slug, email, password, totp_code?}` → token + roles + permissions; 401 `MFA_REQUIRED` when a code is needed |
 | GET | `/me` | bearer | current principal |
 | POST | `/logout` | bearer | 204; client discards token |
 | GET | `/audit?page&per_page` | `audit.view` | tenant audit log, newest first |
+| GET | `/mfa/status` | bearer | `{enabled}` |
+| POST | `/mfa/enroll` | bearer | starts enrollment → `{secret, otpauth_url, recovery_codes}` (codes shown once) |
+| POST | `/mfa/activate` | bearer | `{code}` verifies TOTP and enables MFA |
+| POST | `/mfa/disable` | bearer | `{password}` clears MFA |
 
-Lockout: 5 failed attempts → 15 minutes. Errors never reveal whether the email exists.
+Lockout: 5 failed attempts (including invalid MFA codes) → 15 minutes. Errors never
+reveal whether the email exists. Recovery codes are hashed and single-use.
+
+## Notifications (`/api/v1/notifications`)
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/?unread&page&per_page` | bearer | caller's notifications only |
+| GET | `/unread-count` | bearer | unread total |
+| POST | `/{id}/read` | bearer | marks one; 404 outside caller scope |
+| POST | `/read-all` | bearer | marks all read |
+
+The notification service consumes `shared.outbox_events` in the background
+(at-least-once, idempotent via a unique `(event_id, recipient)` index; poison events are
+parked in `notify.dead_letters`).
 
 ## Organization (`/api/v1/organization`)
 

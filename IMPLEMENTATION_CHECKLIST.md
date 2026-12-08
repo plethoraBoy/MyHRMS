@@ -1,75 +1,64 @@
 # Enterprise HRMS — Live Implementation Checklist
 
-Last verified: 2026-12-08 against a live local stack (PostgreSQL 17, Redis 7, all five
-services, Next.js dev server).
+Last verified: 2026-12-08 against a live local stack (PostgreSQL 17, Redis 7, six
+services, Next.js dev server) and the automated suites.
 
-Scope of this build pass: one **fully real vertical slice** with full microservice
-separation, plus the centralized frontend component architecture. The remaining
-modules from the product specification are deferred, not silently omitted
-(see `docs/SCOPE.md`).
+Scope: one **fully real vertical slice** with full microservice separation, plus the
+centralized frontend component architecture. Remaining product modules are deferred,
+not silently omitted (see `docs/SCOPE.md`).
 
 Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] deferred
 
-## Verified milestones
+## Services (independently deployable crates)
 
-- [x] 0. Monorepo skeleton, Cargo workspace, docker-compose, env template
-- [x] 1. Database migrations (tenant-owned tables, roles, permissions, seed)
-- [x] 2. Shared Rust crates (common, database, security)
-- [x] 3. Auth service — Argon2id login, JWT, lockout, bootstrap, audit
-- [x] 4. Organization service — company + department management
-- [x] 5. Employee service — create/list/filter/detail/status/transfer + history,
-      login provisioning, manager scoping
-- [x] 6. Leave service — balances, apply (overlap + balance validation), approve/reject,
-      idempotency, approval history, scope enforcement
-- [x] 7. API gateway — routing, correlation IDs, CORS allowlist, Redis rate limit
-- [x] 8. Frontend architecture:
-  - [x] `packages/shared`, `packages/api-client`, `packages/ui` pattern library
-  - [x] `apps/web/src/app` thin routes + `src/modules/<domain>` views
-  - [x] BoardUI design system, Tailwind v4, light/dark tokens
-  - [x] Login, overview dashboard, employee directory, leave workspace
-- [x] 9. End-to-end verification against the live stack:
-  - login through the gateway, RBAC claims, wrong password 401, no token 401
-  - company/department creation
-  - employee + manager creation with provisioned logins
-  - leave apply (3 working days), idempotent replay, self-approval 403
-  - manager approval, balance 18 → 15
-  - employee cannot read another employee's balance (403)
-  - manager sees only direct reports; admin sees tenant
-- [x] 10. Documentation: architecture, API, authorization, deployment, testing,
-      frontend architecture, scope
+| Service | State |
+|---|---|
+| API gateway | [x] routing, correlation id, CORS, Redis rate limit |
+| Identity / auth | [x] login, JWT, Argon2id, lockout, MFA, audit |
+| Organization | [x] companies, departments |
+| Employee | [x] lifecycle, history, manager scope, login provisioning |
+| Leave | [x] apply/approve, idempotency, balances, scoping |
+| Notification | [x] outbox consumer, in-app center, dead letters |
+| Tenant management | [ ] currently covered by bootstrap + org schema |
+| Approval workflow (standalone) | [ ] embedded in leave service |
+| Audit (standalone service) | [ ] query lives in auth service |
+| Attendance / payroll / recruitment / onboarding / offboarding / performance / learning / expenses / documents / HR desk / reporting / integration | [N/A] this pass |
 
 ## Quality gates (current)
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 15 tests pass |
+| `cargo test --workspace` | 34 tests pass (unit + PostgreSQL-backed integration) |
 | `cargo clippy --workspace --all-targets -D warnings` | clean |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |
-| `yarn workspace web build` | passes, 5 routes |
+| `yarn workspace web build` | passes, 6 routes |
+| Playwright workflow E2E | passes: hire → apply leave → approve → balance update |
 
 ## Module matrix (this pass)
 
 | Module | UI | API | DB | Business logic | Authorization | Tests | Docs |
 |---|---|---|---|---|---|---|---|
-| Auth / IAM | [x] | [x] | [x] | [x] | [x] | [x] unit + [x] E2E | [x] |
-| Organization | [x] | [x] | [x] | [x] | [x] | [x] E2E | [x] |
+| Auth / IAM / MFA | [x] | [x] | [x] | [x] | [x] | [x] unit + [x] integration + [x] E2E | [x] |
+| Organization | [x] | [x] | [x] | [x] | [x] | [x] integration + [x] E2E | [x] |
 | Employee management | [x] | [x] | [x] | [x] | [x] | [x] unit + [x] E2E | [x] |
 | Leave management | [x] | [x] | [x] | [x] | [x] | [x] unit + [x] E2E | [x] |
+| Notifications | [x] | [x] | [x] | [x] consumer | [x] recipient+tenant | [x] unit + [x] integration | [x] |
 | HR command center | [x] basic | [x] | [x] | [x] aggregates | [x] | [ ] | [x] |
-| Audit trail | [ ] page | [x] query | [x] | [x] | [x] | [ ] | [x] |
-| Attendance | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] |
-| Payroll | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] |
-| Recruitment / onboarding / offboarding | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] |
-| Performance / learning / expenses | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] |
-| Documents / notifications / approvals engine | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] |
-| Reporting / administration | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] | [N/A] |
+| Audit trail | [ ] page | [x] query | [x] | [x] | [x] | [x] integration | [x] |
 
 ## Known gaps (honest list)
 
-- No database-backed integration tests in CI yet (unit + live manual E2E only).
-- Frontend component tests and Playwright E2E not yet configured.
+- Standalone Tenant, Approval Workflow and Audit services are not split out yet.
+- No email/SMS delivery channel (in-app only); no WebSocket/SSE push yet.
+- Attendance, payroll, recruitment, onboarding/offboarding, performance, learning,
+  expenses and documents modules are not implemented.
+- No S3-compatible document storage, no Kubernetes manifests.
+- Stateless JWT: logout cannot revoke a token before expiry; add a refresh-token /
+  revocation store for real session management.
+- Leave balances open at full annual accrual on first application; no accrual
+  scheduler, carry-forward or HR adjustments.
+- Frontend component tests (Vitest) are not configured; Playwright covers the main flow.
 - Pagination totals are not exposed by list endpoints (prev/next UI).
-- Stateless JWT logout cannot revoke tokens before expiry.
-- No MFA/SSO, file storage, broker consumer, or Kubernetes manifests.
-- Leave accrual scheduler, holiday calendar and HR balance adjustments pending.
+- Employee provisioning is not compensated if the employee insert fails after the
+  login account is created.
