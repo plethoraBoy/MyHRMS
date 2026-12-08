@@ -18,6 +18,8 @@ pub enum ApiError {
     Validation(String),
     #[error("{0}")]
     Locked(String),
+    #[error("multi-factor authentication code required")]
+    MfaRequired,
     #[error("internal server error")]
     Internal,
 }
@@ -31,6 +33,7 @@ impl ApiError {
             Self::Conflict(_) => "CONFLICT",
             Self::Validation(_) => "VALIDATION_ERROR",
             Self::Locked(_) => "ACCOUNT_LOCKED",
+            Self::MfaRequired => "MFA_REQUIRED",
             Self::Internal => "INTERNAL_ERROR",
         }
     }
@@ -45,6 +48,7 @@ impl IntoResponse for ApiError {
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Locked(_) => StatusCode::TOO_MANY_REQUESTS,
+            Self::MfaRequired => StatusCode::UNAUTHORIZED,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         };
         if status.is_server_error() {

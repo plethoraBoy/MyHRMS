@@ -68,3 +68,7 @@ export function useUnreadNotificationCount() {
     refetchInterval: 60_000,
   });
 }
+
+export function useMfaStatus() {
+  return useQuery({ queryKey: ["mfa-status"], queryFn: () => api.mfaStatus() });
+}

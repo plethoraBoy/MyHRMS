@@ -24,6 +24,9 @@ struct UserRow {
     status: String,
     failed_attempts: i32,
     locked_until: Option<DateTime<Utc>>,
+    mfa_enabled: bool,
+    mfa_secret: Option<String>,
+    mfa_recovery_codes: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -31,6 +34,9 @@ pub struct LoginRequest {
     pub tenant_slug: String,
     pub email: String,
     pub password: String,
+    /// Required only when the account has MFA enabled; the first attempt
+    /// answers 401 MFA_REQUIRED so the client can prompt for it.
+    pub totp_code: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -69,6 +75,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/audit", get(audit))
+        .merge(crate::mfa::routes())
         .route("/internal/users", post(internal_create_user))
         .layer(Extension(db))
         .layer(Extension(jwt))
@@ -106,7 +113,8 @@ async fn login(
 
     let row = sqlx::query_as::<_, UserRow>(
         r#"SELECT u.id, u.tenant_id, u.email, u.full_name, u.password_hash,
-                  u.status, u.failed_attempts, u.locked_until
+                  u.status, u.failed_attempts, u.locked_until,
+                  u.mfa_enabled, u.mfa_secret, u.mfa_recovery_codes
            FROM auth.users u
            JOIN org.tenants t ON t.id = u.tenant_id
            WHERE t.slug = $1 AND lower(u.email) = lower($2)"#,
@@ -130,26 +138,39 @@ async fn login(
 
     let password_ok = verify_password(&body.password, &row.password_hash)?;
     if !password_ok {
-        let (attempts, locked_until) = policy::after_failure(row.failed_attempts, now);
-        sqlx::query("UPDATE auth.users SET failed_attempts = $1, locked_until = $2 WHERE id = $3")
-            .bind(attempts)
-            .bind(locked_until)
-            .bind(row.id)
-            .execute(&db)
-            .await
-            .map_err(db_error)?;
-        write_audit(
-            &db,
-            row.tenant_id,
-            Some(row.id),
-            "login.failed",
-            "user",
-            row.id,
-            None,
-        )
-        .await;
+        register_failure(&db, &row, now).await?;
         // Deliberately generic: never reveal whether the email exists.
         return Err(ApiError::Unauthorized);
+    }
+
+    // Second factor: enforced after the password, before any token is issued.
+    if row.mfa_enabled {
+        let code = body.totp_code.as_deref().map(str::trim).unwrap_or("");
+        if code.is_empty() {
+            return Err(ApiError::MfaRequired);
+        }
+        let secret = row.mfa_secret.as_deref().unwrap_or("");
+        let totp_ok = crate::mfa::verify_code(secret, &row.email, code);
+        let recovery_ok = if totp_ok {
+            false
+        } else {
+            let mut stored = row.mfa_recovery_codes.clone();
+            if crate::mfa::consume_recovery_code(&mut stored, code) {
+                sqlx::query("UPDATE auth.users SET mfa_recovery_codes = $1 WHERE id = $2")
+                    .bind(&stored)
+                    .bind(row.id)
+                    .execute(&db)
+                    .await
+                    .map_err(db_error)?;
+                true
+            } else {
+                false
+            }
+        };
+        if !(totp_ok || recovery_ok) {
+            register_failure(&db, &row, now).await?;
+            return Err(ApiError::Unauthorized);
+        }
     }
 
     sqlx::query("UPDATE auth.users SET failed_attempts = 0, locked_until = NULL WHERE id = $1")
@@ -310,6 +331,28 @@ async fn internal_create_user(
         StatusCode::CREATED,
         Json(ApiResponse::new(serde_json::json!({ "user_id": user_id }))),
     ))
+}
+
+async fn register_failure(db: &Db, row: &UserRow, now: DateTime<Utc>) -> ApiResult<()> {
+    let (attempts, locked_until) = policy::after_failure(row.failed_attempts, now);
+    sqlx::query("UPDATE auth.users SET failed_attempts = $1, locked_until = $2 WHERE id = $3")
+        .bind(attempts)
+        .bind(locked_until)
+        .bind(row.id)
+        .execute(db)
+        .await
+        .map_err(db_error)?;
+    write_audit(
+        db,
+        row.tenant_id,
+        Some(row.id),
+        "login.failed",
+        "user",
+        row.id,
+        None,
+    )
+    .await;
+    Ok(())
 }
 
 async fn write_audit(

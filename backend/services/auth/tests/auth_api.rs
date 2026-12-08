@@ -61,13 +61,28 @@ async fn seed_user(db: &PgPool, tenant: Uuid, email: &str, roles: &[&str]) -> Uu
 }
 
 async fn post_json(app: Router, uri: &str, body: Value) -> (StatusCode, Value) {
+    send_json(app, "POST", uri, None, Some(body)).await
+}
+
+async fn send_json(
+    app: Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder().method(method).uri(uri);
+    if let Some(token) = token {
+        builder = builder.header("authorization", format!("Bearer {token}"));
+    }
     let response = app
         .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri(uri)
+            builder
                 .header("content-type", "application/json")
-                .body(Body::from(body.to_string()))
+                .body(
+                    body.map(|b| Body::from(b.to_string()))
+                        .unwrap_or_else(Body::empty),
+                )
                 .unwrap(),
         )
         .await
@@ -219,6 +234,84 @@ async fn audit_requires_permission_and_never_crosses_tenants(db: PgPool) {
         1,
         "only tenant alpha rows: {body}"
     );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn mfa_login_requires_a_valid_second_factor_and_consumes_recovery_codes(db: PgPool) {
+    let tenant = seed_tenant(&db, "acme").await;
+    let user = seed_user(&db, tenant, "mfa@acme.test", &["employee"]).await;
+    let token = issue(
+        &jwt_config(),
+        user,
+        tenant,
+        vec!["employee".into()],
+        vec![],
+        900,
+    )
+    .unwrap();
+
+    let (status, enrolled) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/enroll",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{enrolled}");
+    let secret = enrolled["data"]["secret"].as_str().unwrap().to_string();
+    let recovery = enrolled["data"]["recovery_codes"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let code = hrms_auth::mfa::current_code(&secret, "mfa@acme.test").unwrap();
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/activate",
+        Some(&token),
+        Some(serde_json::json!({ "code": code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Password alone is no longer enough.
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("acme", "mfa@acme.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "MFA_REQUIRED");
+
+    // Wrong code is rejected.
+    let mut wrong = login_body("acme", "mfa@acme.test", PASSWORD);
+    wrong["totp_code"] = "000000".into();
+    let (status, _) = post_json(app(db.clone()), "/api/v1/auth/login", wrong).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Current TOTP succeeds.
+    let mut good = login_body("acme", "mfa@acme.test", PASSWORD);
+    good["totp_code"] = hrms_auth::mfa::current_code(&secret, "mfa@acme.test")
+        .unwrap()
+        .into();
+    let (status, body) = post_json(app(db.clone()), "/api/v1/auth/login", good).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // A recovery code works exactly once.
+    let mut recovery_login = login_body("acme", "mfa@acme.test", PASSWORD);
+    recovery_login["totp_code"] = recovery.clone().into();
+    let (status, _) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        recovery_login.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = post_json(app(db), "/api/v1/auth/login", recovery_login).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

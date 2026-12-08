@@ -11,6 +11,7 @@ import {
   RiMenuUnfoldLine,
   RiMoonLine,
   RiNotification3Line,
+  RiSettings3Line,
   RiSunLine,
   RiTeamLine,
 } from "@remixicon/react";
@@ -29,12 +30,14 @@ const NAV = [
   { href: "/", label: "Overview", icon: RiDashboardLine },
   { href: "/employees", label: "Employees", icon: RiTeamLine },
   { href: "/leave", label: "Leave", icon: RiCalendarCheckLine },
+  { href: "/settings", label: "Security", icon: RiSettings3Line },
 ];
 
 function titleFor(pathname: string): string {
   if (pathname.startsWith("/employees")) return "Employees";
   if (pathname.startsWith("/leave")) return "Leave";
   if (pathname.startsWith("/notifications")) return "Notifications";
+  if (pathname.startsWith("/settings")) return "Security";
   return "Overview";
 }
 

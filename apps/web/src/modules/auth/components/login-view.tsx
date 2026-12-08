@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -17,6 +17,7 @@ const schema = z.object({
   tenant_slug: z.string().trim().min(1, "Workspace is required"),
   email: z.string().trim().email("Enter a valid email"),
   password: z.string().min(1, "Password is required"),
+  totp_code: z.string().optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -25,6 +26,7 @@ export function LoginView() {
   const router = useRouter();
   const setSession = useAuth((state) => state.setSession);
   const token = useAuth((state) => state.accessToken);
+  const [mfaRequired, setMfaRequired] = useState(false);
 
   useEffect(() => {
     if (token) router.replace("/");
@@ -37,10 +39,14 @@ export function LoginView() {
     setError,
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { tenant_slug: "default", email: "", password: "" },
+    defaultValues: { tenant_slug: "default", email: "", password: "", totp_code: "" },
   });
 
   const onSubmit = handleSubmit(async (values) => {
+    if (mfaRequired && (values.totp_code ?? "").trim().length < 6) {
+      setError("root", { message: "Enter the 6-digit code from your authenticator app." });
+      return;
+    }
     try {
       const { data } = await api.login(values);
       setSession(data.access_token, {
@@ -53,6 +59,11 @@ export function LoginView() {
       });
       router.replace("/");
     } catch (error) {
+      if (error instanceof ApiError && error.code === "MFA_REQUIRED") {
+        setMfaRequired(true);
+        setError("root", { message: "This account requires a second factor. Enter your code to continue." });
+        return;
+      }
       const message =
         error instanceof ApiError
           ? error.status === 401
@@ -144,6 +155,17 @@ export function LoginView() {
               autoComplete="current-password"
               isRequired
             />
+
+            {mfaRequired && (
+              <FormField
+                control={control}
+                name="totp_code"
+                label="Authenticator code"
+                placeholder="123456 or a recovery code"
+                autoComplete="one-time-code"
+                hint="6-digit code from your authenticator app, or a recovery code."
+              />
+            )}
 
             <Button
               type="submit"

@@ -91,10 +91,24 @@ export interface LoginResponse {
 }
 
 export const api = {
-  login: (body: { tenant_slug: string; email: string; password: string }) =>
+  login: (body: { tenant_slug: string; email: string; password: string; totp_code?: string }) =>
     request<{ data: LoginResponse }>("/api/v1/auth/login", { method: "POST", body }),
 
   me: () => request<{ data: SessionUser }>("/api/v1/auth/me"),
+
+  mfaStatus: () => request<{ data: { enabled: boolean } }>("/api/v1/auth/mfa/status"),
+
+  enrollMfa: () =>
+    request<{ data: { secret: string; otpauth_url: string; recovery_codes: string[] } }>(
+      "/api/v1/auth/mfa/enroll",
+      { method: "POST" },
+    ),
+
+  activateMfa: (code: string) =>
+    request<void>("/api/v1/auth/mfa/activate", { method: "POST", body: { code } }),
+
+  disableMfa: (password: string) =>
+    request<void>("/api/v1/auth/mfa/disable", { method: "POST", body: { password } }),
 
   audit: (page = 1, perPage = 25) =>
     request<Page<Array<[string, string, string, string]>>>(
