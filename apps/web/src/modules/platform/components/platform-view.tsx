@@ -14,9 +14,9 @@ import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
-import type { PlatformOrganization } from "@workspace/shared/types";
+import type { PlatformOrganization, ProvisioningJobRow } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
-import { usePlatformOrganizations } from "@workspace/api-client/hooks";
+import { usePlatformOrganizations, usePlatformProvisioningJobs } from "@workspace/api-client/hooks";
 
 const DB_TONE: Record<string, StatusTone> = {
   active: "success",
@@ -37,6 +37,7 @@ const EMPTY_FORM = {
 export function PlatformView() {
   const queryClient = useQueryClient();
   const organizations = usePlatformOrganizations();
+  const jobs = usePlatformProvisioningJobs();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -94,6 +95,15 @@ export function PlatformView() {
         `Migrated ${result.data.migrated.length} tenant(s)` +
           (result.data.failed.length > 0 ? `, ${result.data.failed.length} failed` : ""),
       );
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const retryJobMutation = useMutation({
+    mutationFn: (id: string) => api.retryPlatformProvisioningJob(id),
+    onSuccess: () => {
+      toast("Provisioning retried");
       refresh();
     },
     onError: fail,
@@ -193,21 +203,68 @@ export function PlatformView() {
               </Button>
             </>
           )}
+          {row.slug !== "platform" && row.slug !== "default" ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={statusMutation.isPending}
+              onClick={() =>
+                statusMutation.mutate({
+                  id: row.id,
+                  status: row.status === "active" ? "suspended" : "active",
+                })
+              }
+            >
+              {row.status === "active" ? "Suspend" : "Activate"}
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
+  ];
+
+  const jobRows = jobs.data?.data ?? [];
+  const jobColumns: DataTableColumn<ProvisioningJobRow>[] = [
+    {
+      id: "organisation",
+      header: "Organisation",
+      isRowHeader: true,
+      cell: (row) => row.organisation,
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (row) => (
+        <StatusBadge tone={row.status === "succeeded" ? "success" : row.status === "failed" ? "danger" : "warning"}>
+          {row.status}
+        </StatusBadge>
+      ),
+    },
+    { id: "step", header: "Step", cell: (row) => row.step },
+    { id: "attempts", header: "Attempt", cell: (row) => row.attempts },
+    {
+      id: "error",
+      header: "Error",
+      cell: (row) => (
+        <span className="block max-w-64 truncate text-caption-1-regular text-text-error-primary">
+          {row.error ?? "-"}
+        </span>
+      ),
+    },
+    {
+      id: "actions",
+      header: "",
+      cell: (row) =>
+        row.status === "failed" ? (
           <Button
             variant="ghost"
             size="xs"
-            disabled={statusMutation.isPending}
-            onClick={() =>
-              statusMutation.mutate({
-                id: row.id,
-                status: row.status === "active" ? "suspended" : "active",
-              })
-            }
+            disabled={retryJobMutation.isPending}
+            onClick={() => retryJobMutation.mutate(row.id)}
           >
-            {row.status === "active" ? "Suspend" : "Activate"}
+            Retry
           </Button>
-        </div>
-      ),
+        ) : null,
     },
   ];
 
@@ -280,6 +337,25 @@ export function PlatformView() {
                 body="Create one to provision its database automatically."
               />
             }
+          />
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Provisioning history"
+        description="Every provisioning attempt with its real step and outcome."
+      >
+        {jobs.isLoading ? (
+          <div className="flex flex-col gap-3 p-5">
+            <Skeleton shape="text" className="h-10 w-full" />
+          </div>
+        ) : (
+          <DataTable<ProvisioningJobRow>
+            aria-label="Provisioning jobs"
+            columns={jobColumns}
+            rows={jobRows}
+            rowId={(row) => row.id}
+            empty={<EmptyState icon={RiDatabase2Line} title="No provisioning runs yet" />}
           />
         )}
       </SectionCard>

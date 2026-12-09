@@ -34,6 +34,7 @@ import type {
   Page,
   PayrollRunRow,
   PlatformOrganization,
+  ProvisioningJobRow,
   PayslipRow,
   PerformanceCycleRow,
   RequisitionRow,
@@ -683,6 +684,14 @@ export const api = {
       "/api/v1/platform/migrations/all",
       { method: "POST" },
     ),
+
+  platformProvisioningJobs: () =>
+    request<{ data: ProvisioningJobRow[] }>("/api/v1/platform/provisioning/jobs"),
+
+  retryPlatformProvisioningJob: (id: string) =>
+    request<{ data: ProvisioningJobRow }>(`/api/v1/platform/provisioning/jobs/${id}/retry`, {
+      method: "POST",
+    }),
 };
 
 export type { AuditEntry };

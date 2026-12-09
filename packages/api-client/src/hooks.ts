@@ -314,3 +314,11 @@ export function usePlatformOrganizationHealth(id: string | null) {
     enabled: id !== null,
   });
 }
+
+export function usePlatformProvisioningJobs(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "provisioning-jobs"],
+    queryFn: () => api.platformProvisioningJobs(),
+    enabled,
+  });
+}

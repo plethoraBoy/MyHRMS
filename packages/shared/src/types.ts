@@ -482,3 +482,16 @@ export interface PlatformOrganization {
   last_error: string | null;
   created_at: string;
 }
+
+export interface ProvisioningJobRow {
+  id: string;
+  tenant_id: string;
+  organisation: string;
+  status: string;
+  step: string;
+  attempts: number;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
+}
