@@ -124,6 +124,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     };
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/api/v1/payroll/openapi.json", get(openapi_docs))
         .route("/health/live", get(healthz))
         .route("/readyz", get(readyz))
         .route("/health/ready", get(readyz))
@@ -165,6 +166,26 @@ async fn metrics(Extension(db): Extension<Db>) -> String {
     )
 }
 
+async fn openapi_docs() -> Json<serde_json::Value> {
+    crate::openapi::handle(crate::openapi::spec(
+        "payroll",
+        env!("CARGO_PKG_VERSION"),
+        &[
+            "/api/v1/payroll/components",
+            "/api/v1/payroll/salaries",
+            "/api/v1/payroll/runs",
+            "/api/v1/payroll/runs/{id}",
+            "/api/v1/payroll/runs/{id}/process",
+            "/api/v1/payroll/runs/{id}/approve",
+            "/api/v1/payroll/runs/{id}/finalize",
+            "/api/v1/payroll/runs/{id}/reverse",
+            "/api/v1/payroll/payslips",
+            "/api/v1/payroll/payslips/{id}",
+            "/api/v1/payroll/statutory-settings",
+        ],
+    ))
+    .await
+}
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
     if health(&db).await {
         StatusCode::OK

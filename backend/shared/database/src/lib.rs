@@ -528,6 +528,96 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
     });
 
     if let Some(claims) = claims {
+        // Support access: a platform identity may only reach a tenant database
+        // with a valid, unexpired, unrevoked grant (x-support-grant-id +
+        // x-support-tenant-id) whose scopes cover this path. Invalid grant
+        // headers fail closed with 403 instead of falling back to the master.
+        let grant_id = request
+            .headers()
+            .get("x-support-grant-id")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<Uuid>().ok());
+        let grant_tenant = request
+            .headers()
+            .get("x-support-tenant-id")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<Uuid>().ok());
+
+        if grant_id.is_some() || grant_tenant.is_some() {
+            let master = pools.master().clone();
+            let platform_slug =
+                std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+            let is_platform: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM org.tenants WHERE id = $1 AND slug = $2)",
+            )
+            .bind(claims.tid)
+            .bind(&platform_slug)
+            .fetch_one(&master)
+            .await
+            .unwrap_or(false);
+
+            if is_platform {
+                let Some(grant_id) = grant_id else {
+                    return ApiError::Forbidden.into_response();
+                };
+                let row: Option<(Uuid, serde_json::Value)> = sqlx::query_as(
+                    r#"SELECT tenant_id, scopes FROM shared.support_access_grants
+                       WHERE id = $1 AND granted_to = $2
+                         AND revoked_at IS NULL AND expires_at > now()"#,
+                )
+                .bind(grant_id)
+                .bind(claims.sub)
+                .fetch_optional(&master)
+                .await
+                .ok()
+                .flatten();
+                let Some((tenant_id, scopes)) = row else {
+                    return ApiError::Forbidden.into_response();
+                };
+                if grant_tenant.is_some_and(|requested| requested != tenant_id) {
+                    return ApiError::Forbidden.into_response();
+                }
+                let required = required_scope(request.uri().path());
+                let granted: Vec<String> = scopes
+                    .as_array()
+                    .map(|values| {
+                        values
+                            .iter()
+                            .filter_map(|value| value.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !granted
+                    .iter()
+                    .any(|scope| scope == "*" || scope == required)
+                {
+                    return ApiError::Forbidden.into_response();
+                }
+                match pools.pool_for(tenant_id).await {
+                    Ok(pool) => {
+                        let _ = sqlx::query(
+                            r#"INSERT INTO shared.platform_audit_logs (actor_id, action, target_type, target_id, metadata)
+                               VALUES ($1, 'platform.support.access_used', 'organisation', $2, $3)"#,
+                        )
+                        .bind(claims.sub)
+                        .bind(tenant_id)
+                        .bind(serde_json::json!({
+                            "grant": grant_id, "scope": required, "path": request.uri().path()
+                        }))
+                        .execute(&master)
+                        .await;
+                        request.extensions_mut().insert(pool);
+                        request
+                            .extensions_mut()
+                            .insert(hrms_security::EffectiveTenant(tenant_id));
+                        return next.run(request).await;
+                    }
+                    Err(error) => return error.into_response(),
+                }
+            }
+            // Non-platform identities cannot use support grants; ignore headers.
+        }
+
         match pools.pool_for(claims.tid).await {
             Ok(pool) => {
                 request.extensions_mut().insert(pool);
@@ -536,4 +626,23 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
         }
     }
     next.run(request).await
+}
+
+/// Maps an API path prefix to the support scope required to use a grant on it.
+fn required_scope(path: &str) -> &'static str {
+    match path.split('/').nth(3).unwrap_or("") {
+        "employees" => "employee.view",
+        "leave" => "leave.view",
+        "attendance" => "attendance.view",
+        "payroll" => "payroll.view",
+        "recruitment" => "recruitment.view",
+        "performance" => "performance.view",
+        "learning" => "learning.view",
+        "expenses" => "expense.view",
+        "servicedesk" => "servicedesk.view",
+        "onboarding" => "onboarding.view",
+        "organization" => "organization.manage",
+        "notifications" => "notifications.view",
+        _ => "support.access",
+    }
 }

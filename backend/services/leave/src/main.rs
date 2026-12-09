@@ -1,5 +1,6 @@
 mod api;
 mod idempotency;
+mod openapi;
 mod policy;
 
 use hrms_database::bind_addr;

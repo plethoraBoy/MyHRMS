@@ -32,6 +32,7 @@ struct Notification {
 pub fn router(db: Db, jwt: JwtConfig) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/api/v1/notifications/openapi.json", get(openapi_docs))
         .route("/health/live", get(healthz))
         .route("/readyz", get(readyz))
         .route("/health/ready", get(readyz))
@@ -56,6 +57,19 @@ async fn metrics(Extension(db): Extension<Db>) -> String {
     )
 }
 
+async fn openapi_docs() -> Json<serde_json::Value> {
+    crate::openapi::handle(crate::openapi::spec(
+        "notification",
+        env!("CARGO_PKG_VERSION"),
+        &[
+            "/api/v1/notifications",
+            "/api/v1/notifications/unread-count",
+            "/api/v1/notifications/read-all",
+            "/api/v1/notifications/{id}/read",
+        ],
+    ))
+    .await
+}
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
     if health(&db).await {
         StatusCode::OK

@@ -114,6 +114,7 @@ pub fn router_with_employee_url(
     };
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/api/v1/servicedesk/openapi.json", get(openapi_docs))
         .route("/health/live", get(healthz))
         .route("/readyz", get(readyz))
         .route("/health/ready", get(readyz))
@@ -151,6 +152,22 @@ async fn metrics(Extension(db): Extension<Db>) -> String {
     )
 }
 
+async fn openapi_docs() -> Json<serde_json::Value> {
+    crate::openapi::handle(crate::openapi::spec(
+        "servicedesk",
+        env!("CARGO_PKG_VERSION"),
+        &[
+            "/api/v1/servicedesk/me",
+            "/api/v1/servicedesk/categories",
+            "/api/v1/servicedesk/tickets",
+            "/api/v1/servicedesk/tickets/{id}",
+            "/api/v1/servicedesk/tickets/{id}/status",
+            "/api/v1/servicedesk/tickets/{id}/assign",
+            "/api/v1/servicedesk/tickets/{id}/comments",
+        ],
+    ))
+    .await
+}
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
     if health(&db).await {
         StatusCode::OK

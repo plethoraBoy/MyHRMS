@@ -73,6 +73,12 @@ pub fn verify(cfg: &JwtConfig, token: &str) -> ApiResult<Claims> {
         .map_err(|_| ApiError::Unauthorized)
 }
 
+/// Set by tenant-routing middleware after a support grant validates. When
+/// present, the effective tenant for this request is the granted tenant, not
+/// the JWT's tenant. Never settable from request input directly.
+#[derive(Clone, Copy, Debug)]
+pub struct EffectiveTenant(pub Uuid);
+
 /// Authenticated principal. Tenant comes from the signed token, never from the request.
 #[derive(Clone, Debug)]
 pub struct AuthUser(pub Claims);
@@ -110,7 +116,10 @@ where
         let token = header
             .strip_prefix("Bearer ")
             .ok_or(ApiError::Unauthorized)?;
-        let claims = verify(&cfg, token)?;
+        let mut claims = verify(&cfg, token)?;
+        if let Some(effective) = parts.extensions.get::<EffectiveTenant>() {
+            claims.tid = effective.0;
+        }
         Ok(AuthUser(claims))
     }
 }

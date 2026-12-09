@@ -149,6 +149,7 @@ struct ListQuery {
 pub fn router(db: Db, jwt: JwtConfig) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/api/v1/recruitment/openapi.json", get(openapi_docs))
         .route("/health/live", get(healthz))
         .route("/readyz", get(readyz))
         .route("/health/ready", get(readyz))
@@ -210,6 +211,26 @@ async fn metrics(Extension(db): Extension<Db>) -> String {
     )
 }
 
+async fn openapi_docs() -> Json<serde_json::Value> {
+    crate::openapi::handle(crate::openapi::spec(
+        "recruitment",
+        env!("CARGO_PKG_VERSION"),
+        &[
+            "/api/v1/recruitment/stages",
+            "/api/v1/recruitment/requisitions",
+            "/api/v1/recruitment/requisitions/{id}",
+            "/api/v1/recruitment/requisitions/{id}/status",
+            "/api/v1/recruitment/candidates",
+            "/api/v1/recruitment/applications",
+            "/api/v1/recruitment/applications/{id}/stage",
+            "/api/v1/recruitment/applications/{id}/interviews",
+            "/api/v1/recruitment/interviews/{id}/feedback",
+            "/api/v1/recruitment/applications/{id}/offers",
+            "/api/v1/recruitment/offers/{id}/status",
+        ],
+    ))
+    .await
+}
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
     if health(&db).await {
         StatusCode::OK
