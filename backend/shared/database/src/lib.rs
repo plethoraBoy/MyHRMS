@@ -188,6 +188,67 @@ pub async fn provision_tenant_database(
     Ok(tenant_url)
 }
 
+/// Resolves one tenant's pool without caching (used by the pool manager and by
+/// login, which runs before any token exists). Same rules: active mapping =>
+/// tenant database, no mapping => master, suspended/failed => explicit error.
+pub async fn pool_for_tenant(
+    master: &Db,
+    tenant_id: Uuid,
+    max_connections: u32,
+) -> Result<Db, ApiError> {
+    let row: Option<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT status, db_url, db_name FROM shared.tenant_databases WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(master)
+    .await
+    .map_err(map_db_error)?;
+
+    let options = match row {
+        Some((status, Some(url), _)) if status == "active" => url
+            .parse::<sqlx::postgres::PgConnectOptions>()
+            .map_err(|e| {
+                tracing::error!(error = %e, %tenant_id, "invalid tenant database url");
+                ApiError::Internal
+            })?,
+        // Credentials stay in the environment: reuse the master connection
+        // options and only switch the database name.
+        Some((status, None, db_name)) if status == "active" => {
+            master.connect_options().as_ref().clone().database(&db_name)
+        }
+        Some((status, _, _)) if status == "suspended" => return Err(ApiError::Forbidden),
+        Some((status, _, _)) if status == "provisioning" || status == "pending" => {
+            return Err(ApiError::Conflict("tenant database is provisioning".into()));
+        }
+        Some((status, _, _)) if status == "failed" => {
+            return Err(ApiError::Conflict(
+                "tenant database provisioning failed".into(),
+            ));
+        }
+        Some((status, _, _)) => {
+            return Err(ApiError::Conflict(format!(
+                "tenant database unavailable: {status}"
+            )));
+        }
+        None => {
+            // Legacy single-database mode: no mapping row means use the
+            // service's own master pool.
+            tracing::warn!(%tenant_id, "no tenant database mapping; using master database (legacy mode)");
+            return Ok(master.clone());
+        }
+    };
+
+    sqlx::postgres::PgPoolOptions::new()
+        .max_connections(max_connections)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_with(options)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %tenant_id, "tenant db connect failed");
+            ApiError::Internal
+        })
+}
+
 fn replace_db_name(url: &str, db_name: &str) -> String {
     if let Some((base, _)) = url.rsplit_once('/') {
         format!("{}/{}", base, db_name)
@@ -277,61 +338,7 @@ impl TenantPools {
         if let Some(pool) = self.pools.read().await.get(&tenant_id).cloned() {
             return Ok(pool);
         }
-        let row: Option<(String, Option<String>, String)> = sqlx::query_as(
-            "SELECT status, db_url, db_name FROM shared.tenant_databases WHERE tenant_id = $1",
-        )
-        .bind(tenant_id)
-        .fetch_optional(&self.master)
-        .await
-        .map_err(map_db_error)?;
-
-        let options = match row {
-            Some((status, Some(url), _)) if status == "active" => url
-                .parse::<sqlx::postgres::PgConnectOptions>()
-                .map_err(|e| {
-                    tracing::error!(error = %e, %tenant_id, "invalid tenant database url");
-                    ApiError::Internal
-                })?,
-            // Credentials stay in the environment: reuse the master connection
-            // options and only switch the database name.
-            Some((status, None, db_name)) if status == "active" => self
-                .master
-                .connect_options()
-                .as_ref()
-                .clone()
-                .database(&db_name),
-            Some((status, _, _)) if status == "suspended" => return Err(ApiError::Forbidden),
-            Some((status, _, _)) if status == "provisioning" || status == "pending" => {
-                return Err(ApiError::Conflict("tenant database is provisioning".into()));
-            }
-            Some((status, _, _)) if status == "failed" => {
-                return Err(ApiError::Conflict(
-                    "tenant database provisioning failed".into(),
-                ));
-            }
-            Some((status, _, _)) => {
-                return Err(ApiError::Conflict(format!(
-                    "tenant database unavailable: {status}"
-                )));
-            }
-            None => {
-                // Legacy single-database mode: no mapping row means use the
-                // service's own master pool.
-                tracing::warn!(%tenant_id, "no tenant database mapping; using master database (legacy mode)");
-                return Ok(self.master.clone());
-            }
-        };
-
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(self.max_connections)
-            .acquire_timeout(Duration::from_secs(5))
-            .connect_with(options)
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, %tenant_id, "tenant db connect failed");
-                ApiError::Internal
-            })?;
-
+        let pool = pool_for_tenant(&self.master, tenant_id, self.max_connections).await?;
         let mut guard = self.pools.write().await;
         let entry = guard.entry(tenant_id).or_insert(pool).clone();
         Ok(entry)

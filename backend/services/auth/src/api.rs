@@ -201,6 +201,19 @@ async fn login(
         ));
     }
 
+    // The tenant registry lives in the master database; the user record lives
+    // in that tenant's database. Never select the database from request input.
+    let tenant_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM org.tenants WHERE slug = $1 AND status = 'active'")
+            .bind(&tenant_slug)
+            .fetch_optional(&db)
+            .await
+            .map_err(db_error)?;
+    let login_db = match tenant_id {
+        Some(id) => hrms_database::pool_for_tenant(&db, id, 5).await?,
+        None => db.clone(),
+    };
+
     let row = sqlx::query_as::<_, UserRow>(
         r#"SELECT u.id, u.tenant_id, u.email, u.full_name, u.password_hash,
                   u.status, u.failed_attempts, u.locked_until,
@@ -211,7 +224,7 @@ async fn login(
     )
     .bind(&tenant_slug)
     .bind(&email)
-    .fetch_optional(&db)
+    .fetch_optional(&login_db)
     .await
     .map_err(db_error)?;
 
@@ -228,7 +241,7 @@ async fn login(
 
     let password_ok = verify_password(&body.password, &row.password_hash)?;
     if !password_ok {
-        register_failure(&db, &row, now).await?;
+        register_failure(&login_db, &row, now).await?;
         // Deliberately generic: never reveal whether the email exists.
         return Err(ApiError::Unauthorized);
     }
@@ -252,7 +265,7 @@ async fn login(
                 .bind(&stored)
                 .bind(row.id)
                 .bind(row.tenant_id)
-                .execute(&db)
+                .execute(&login_db)
                 .await
                 .map_err(db_error)?;
                 true
@@ -261,7 +274,7 @@ async fn login(
             }
         };
         if !(totp_ok || recovery_ok) {
-            register_failure(&db, &row, now).await?;
+            register_failure(&login_db, &row, now).await?;
             return Err(ApiError::Unauthorized);
         }
     }
@@ -271,7 +284,7 @@ async fn login(
     )
     .bind(row.id)
     .bind(row.tenant_id)
-    .execute(&db)
+    .execute(&login_db)
     .await
     .map_err(db_error)?;
 
@@ -281,24 +294,16 @@ async fn login(
            WHERE ur.user_id = $1"#,
     )
     .bind(row.id)
-    .fetch_all(&db)
+    .fetch_all(&login_db)
     .await
     .map_err(db_error)?;
 
-    let permissions: Vec<String> = sqlx::query_scalar(
-        r#"SELECT DISTINCT permission_code FROM (
-               SELECT rp.permission_code FROM auth.role_permissions rp
-               JOIN auth.user_roles ur ON ur.role_id = rp.role_id
-               WHERE ur.user_id = $1
-               UNION
-               SELECT up.permission_code FROM auth.user_permissions up
-               WHERE up.user_id = $1
-           ) p"#,
-    )
-    .bind(row.id)
-    .fetch_all(&db)
-    .await
-    .map_err(db_error)?;
+    let permissions: Vec<String> =
+        sqlx::query_scalar("SELECT * FROM auth.effective_permissions($1)")
+            .bind(row.id)
+            .fetch_all(&login_db)
+            .await
+            .map_err(db_error)?;
 
     // shortcut: stateless JWT logout cannot revoke a token before expiry;
     // upgrade to a refresh-token store with a revocation list when sessions are required.
@@ -315,7 +320,7 @@ async fn login(
         expires_in,
     )?;
     write_audit(
-        &db,
+        &login_db,
         row.tenant_id,
         Some(row.id),
         "login.success",

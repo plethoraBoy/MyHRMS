@@ -591,3 +591,62 @@ async fn authenticated_requests_are_routed_to_the_tenant_database(db: PgPool) {
     .await
     .unwrap();
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn login_resolves_the_tenant_database(db: PgPool) {
+    let tenant = seed_tenant(&db, "acme").await;
+    let db_name = format!("hrms_auth_login_{}", Uuid::new_v4().simple());
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE DATABASE \"{db_name}\""
+    )))
+    .execute(&db)
+    .await
+    .unwrap();
+    let tenant_pool = hrms_database::connect_and_migrate(&tenant_url(&db_name))
+        .await
+        .expect("tenant database migrates");
+
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Acme', 'acme')")
+        .bind(tenant)
+        .execute(&tenant_pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
+         VALUES ($1, 'login.only@acme.test', 'Login Only', $2)",
+    )
+    .bind(tenant)
+    .bind(hrms_security::hash_password(PASSWORD).unwrap())
+    .execute(&tenant_pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO shared.tenant_databases (tenant_id, db_name, status) VALUES ($1, $2, 'active')",
+    )
+    .bind(tenant)
+    .bind(&db_name)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // The user exists only in the tenant database; login must resolve it there.
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("acme", "login.only@acme.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["tenant_id"].as_str().unwrap(),
+        tenant.to_string()
+    );
+
+    tenant_pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"
+    )))
+    .execute(&db)
+    .await
+    .unwrap();
+}
