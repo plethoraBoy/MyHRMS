@@ -47,6 +47,8 @@ pub struct LoginResponse {
     pub expires_in: i64,
     pub user_id: Uuid,
     pub tenant_id: Uuid,
+    /// Workspace slug; the frontend uses it to distinguish the platform tenant.
+    pub tenant_slug: String,
     pub email: String,
     pub full_name: String,
     pub roles: Vec<String>,
@@ -170,6 +172,8 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/readyz", get(readyz))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/refresh", post(refresh))
+        .route("/api/v1/auth/sessions", get(list_sessions))
+        .route("/api/v1/auth/sessions/{id}", delete(revoke_session))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/audit", get(audit))
@@ -382,6 +386,7 @@ async fn login(
         expires_in,
         user_id: row.id,
         tenant_id: row.tenant_id,
+        tenant_slug,
         email: row.email,
         full_name: row.full_name,
         roles,
@@ -468,10 +473,17 @@ async fn refresh(
     .fetch_one(&mut *tx)
     .await
     .map_err(db_error)?;
-    sqlx::query("UPDATE auth.refresh_tokens SET revoked_at = now(), replaced_by = $2 WHERE id = $1")
-        .bind(token_id)
-        .bind(new_id)
-        .execute(&mut *tx)
+    sqlx::query(
+        "UPDATE auth.refresh_tokens SET revoked_at = now(), replaced_by = $2 WHERE id = $1",
+    )
+    .bind(token_id)
+    .bind(new_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    let tenant_slug: String = sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
+        .bind(tenant_id)
+        .fetch_one(&mut *tx)
         .await
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
@@ -495,11 +507,56 @@ async fn refresh(
         expires_in,
         user_id: row.id,
         tenant_id: row.tenant_id,
+        tenant_slug,
         email: row.email,
         full_name: row.full_name,
         roles,
         permissions,
     })))
+}
+
+#[derive(Serialize, FromRow)]
+struct SessionRow {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+    revoked_at: Option<DateTime<Utc>>,
+}
+
+async fn list_sessions(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<SessionRow>>>> {
+    let rows = sqlx::query_as::<_, SessionRow>(
+        "SELECT id, created_at, expires_at, revoked_at FROM auth.refresh_tokens
+         WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100",
+    )
+    .bind(user.user_id())
+    .fetch_all(&db)
+    .await
+    .map_err(db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn revoke_session(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let affected = sqlx::query(
+        "UPDATE auth.refresh_tokens SET revoked_at = now()
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+    )
+    .bind(id)
+    .bind(user.user_id())
+    .execute(&db)
+    .await
+    .map_err(db_error)?
+    .rows_affected();
+    if affected == 0 {
+        return Err(ApiError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn me(user: AuthUser) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
@@ -511,10 +568,7 @@ async fn me(user: AuthUser) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
     }))))
 }
 
-async fn logout(
-    user: AuthUser,
-    Extension(db): Extension<Db>,
-) -> ApiResult<StatusCode> {
+async fn logout(user: AuthUser, Extension(db): Extension<Db>) -> ApiResult<StatusCode> {
     // The access token stays valid until expiry (stateless JWT), but the
     // refresh token family is revoked so the session cannot be renewed.
     sqlx::query(

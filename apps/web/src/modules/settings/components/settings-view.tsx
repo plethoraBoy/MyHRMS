@@ -15,7 +15,7 @@ import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { humanize } from "@workspace/shared/format";
 import { api, ApiError } from "@workspace/api-client/client";
-import { useMfaStatus } from "@workspace/api-client/hooks";
+import { useMfaStatus, useSessions } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/lib/auth-store";
 import { LinkButton } from "@/components/link-button";
@@ -225,6 +225,69 @@ function SecurityPanel() {
   );
 }
 
+function SessionsPanel() {
+  const queryClient = useQueryClient();
+  const sessions = useSessions();
+  const [error, setError] = useState<string | null>(null);
+  const revoke = useMutation({
+    mutationFn: (id: string) => api.revokeSession(id),
+    onSuccess: () => {
+      setError(null);
+      queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] });
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to revoke session"),
+  });
+  const rows = sessions.data?.data ?? [];
+
+  return (
+    <SectionCard
+      title="Sessions"
+      description="Refresh-token sessions for your account. Revoke any you no longer use."
+    >
+      <div className="flex flex-col gap-3 p-5">
+        {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+        {sessions.isLoading ? (
+          <Skeleton shape="text" className="w-2/3" />
+        ) : rows.length === 0 ? (
+          <p className="text-body-2-regular text-text-secondary">No sessions recorded yet.</p>
+        ) : (
+          <ul className="divide-y divide-separator-border rounded-xl border border-border-button-default">
+            {rows.map((session) => (
+              <li key={session.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <StatusBadge tone={session.revoked_at ? "neutral" : "success"}>
+                  {session.revoked_at ? "revoked" : "active"}
+                </StatusBadge>
+                <div className="min-w-0 flex-1">
+                  <p className="text-body-2-medium text-text-primary">
+                    Created {new Date(session.created_at).toLocaleString()}
+                  </p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    Expires {new Date(session.expires_at).toLocaleString()}
+                  </p>
+                </div>
+                {!session.revoked_at && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={revoke.isPending}
+                    onClick={() => revoke.mutate(session.id)}
+                  >
+                    Revoke
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-caption-1-regular text-text-tertiary">
+          Revoking ends the ability to renew that session; an already-issued access token expires
+          within 15 minutes.
+        </p>
+      </div>
+    </SectionCard>
+  );
+}
+
 function AppearancePanel() {
   return (
     <SectionCard title="Appearance" description="Theme tokens, typography and component previews.">
@@ -249,6 +312,7 @@ export function SettingsView() {
         <TabList>
           <Tab id="profile">Profile</Tab>
           <Tab id="security">Security</Tab>
+          <Tab id="sessions">Sessions</Tab>
           <Tab id="appearance">Appearance</Tab>
         </TabList>
         <TabPanel id="profile" className="mt-4">
@@ -256,6 +320,9 @@ export function SettingsView() {
         </TabPanel>
         <TabPanel id="security" className="mt-4">
           <SecurityPanel />
+        </TabPanel>
+        <TabPanel id="sessions" className="mt-4">
+          <SessionsPanel />
         </TabPanel>
         <TabPanel id="appearance" className="mt-4">
           <AppearancePanel />

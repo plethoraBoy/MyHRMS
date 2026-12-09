@@ -369,3 +369,7 @@ export function usePlatformSubscriptions(enabled = true) {
     enabled,
   });
 }
+
+export function useSessions(enabled = true) {
+  return useQuery({ queryKey: ["auth", "sessions"], queryFn: () => api.sessions(), enabled });
+}

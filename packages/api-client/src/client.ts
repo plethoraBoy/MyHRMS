@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   AccessPermissionRow,
   AccessRoleRow,
   AccessUserRow,
@@ -38,6 +38,7 @@ import type {
   PlatformAuditRow,
   PlatformOrganization,
   ProvisioningJobRow,
+  SessionRow,
   SubscriptionRow,
   PayslipRow,
   PerformanceCycleRow,
@@ -161,6 +162,11 @@ export const api = {
   me: () => request<{ data: SessionUser }>("/api/v1/auth/me"),
 
   logout: () => request<void>("/api/v1/auth/logout", { method: "POST" }),
+
+  sessions: () => request<{ data: SessionRow[] }>("/api/v1/auth/sessions"),
+
+  revokeSession: (id: string) =>
+    request<void>(`/api/v1/auth/sessions/${id}`, { method: "DELETE" }),
 
   mfaStatus: () => request<{ data: { enabled: boolean } }>("/api/v1/auth/mfa/status"),
 
@@ -754,3 +760,4 @@ export const api = {
 };
 
 export type { AuditEntry };
+

@@ -542,3 +542,10 @@ export interface SubscriptionRow {
   limits: Record<string, unknown>;
   updated_at: string;
 }
+
+export interface SessionRow {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+}
