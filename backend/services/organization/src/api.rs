@@ -456,7 +456,7 @@ async fn create_support_access_grant(
     };
     let row = sqlx::query_as::<_, SupportAccessGrantRow>(
         r#"INSERT INTO shared.support_access_grants (tenant_id, granted_to, scopes, reason, expires_at)
-           VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))
+           VALUES ($1, $2, $3, $4, now() + ($5::int * interval '1 minute'))
            RETURNING id, tenant_id,
                      (SELECT name FROM org.tenants WHERE id = $1) AS organisation,
                      granted_to, scopes, reason, expires_at, revoked_at, created_at"#,
