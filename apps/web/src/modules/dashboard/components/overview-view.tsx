@@ -25,9 +25,12 @@ import {
   useDepartments,
   useEmployees,
   useLeaveApplications,
+  usePlatformOrganizations,
+  usePlatformProvisioningJobs,
 } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/lib/auth-store";
+import { isPlatformWorkspace } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
 import { OrganizationPanel } from "@/modules/organization/components/organization-panel";
 import { WorkforceAnalytics } from "@/modules/analytics/components/workforce-analytics";
@@ -39,7 +42,7 @@ const LEAVE_TONE: Record<string, StatusTone> = {
   cancelled: "neutral",
 };
 
-export function OverviewView() {
+function TenantOverview() {
   const user = useAuth((state) => state.user);
   const permissions = user?.permissions ?? [];
   const canManageOrg = hasPermission(permissions, PERMISSIONS.organizationManage);
@@ -108,6 +111,8 @@ export function OverviewView() {
         <StatCards variant="plain" stats={stats} columns={4} />
       ))}
 
+      <WorkforceAnalytics />
+
       <div className={canManageOrg || audit.data ? "grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]" : "grid grid-cols-1 gap-6"}>
         {canViewLeave && (
           <SectionCard title="Recent leave activity" description="Latest leave requests in your scope." action={<LinkButton href="/leave" variant="ghost" size="small">View all</LinkButton>}>
@@ -161,4 +166,116 @@ export function OverviewView() {
       </div>
     </div>
   );
+}
+
+/**
+ * SaaS operator dashboard: organisations, tenant databases and provisioning.
+ * HR operational widgets belong to customer workspaces, not to the platform.
+ */
+function PlatformOverview() {
+  const organizations = usePlatformOrganizations();
+  const jobs = usePlatformProvisioningJobs();
+  const rows = organizations.data?.data ?? [];
+  const jobRows = jobs.data?.data ?? [];
+
+  const active = rows.filter((row) => row.status === "active").length;
+  const suspended = rows.filter((row) => row.status === "suspended").length;
+  const provisioning = rows.filter(
+    (row) => row.db_status === "provisioning" || row.db_status === "pending",
+  ).length;
+  const failed = rows.filter((row) => row.db_status === "failed").length;
+  const databases = rows.filter((row) => row.db_name).length;
+  const healthy = rows.filter((row) => row.db_status === "active").length;
+  const failedJobs = jobRows.filter((job) => job.status === "failed").length;
+
+  const stats: Stat[] = [
+    { icon: RiBuilding2Line, label: "Organisations", value: String(rows.length), delta: `${active} active`, deltaColor: "neutral" },
+    { icon: RiGroupLine, label: "Suspended", value: String(suspended), delta: "tenants", deltaColor: suspended > 0 ? "rose" : "neutral" },
+    { icon: RiCalendarCheckLine, label: "Provisioning", value: String(provisioning), delta: failed > 0 ? `${failed} failed` : "in progress", deltaColor: failed > 0 ? "rose" : "neutral" },
+    { icon: RiInboxLine, label: "Tenant databases", value: String(databases), delta: `${healthy} healthy`, deltaColor: healthy === databases && databases > 0 ? "lime" : "neutral" },
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        eyebrow={new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+        title="Platform overview"
+        description="Customer organisations, their dedicated databases and provisioning health."
+        actions={
+          <LinkButton href="/platform" variant="primary" size="small" leadingIcon={RiAddLine}>
+            Manage organisations
+          </LinkButton>
+        }
+      />
+
+      {organizations.isLoading ? (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
+        </div>
+      ) : (
+        <StatCards variant="plain" stats={stats} columns={4} />
+      )}
+
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <SectionCard title="Organisations" description="Every customer tenant and its database.">
+          {rows.length === 0 ? (
+            <EmptyState icon={RiBuilding2Line} title="No organisations yet" body="Create one from the platform console." />
+          ) : (
+            <Table size="sm" aria-label="Organisations">
+              <TableHeader>
+                <TableColumn isRowHeader>Organisation</TableColumn>
+                <TableColumn>Database</TableColumn>
+                <TableColumn>Status</TableColumn>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.id} id={row.id}>
+                    <TableCell>{row.name}</TableCell>
+                    <TableCell>{row.db_name ?? "not provisioned"}</TableCell>
+                    <TableCell>
+                      <StatusBadge tone={row.db_status === "active" ? "success" : row.db_status === "failed" ? "danger" : "warning"}>
+                        {row.db_status ?? "pending"}
+                      </StatusBadge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </SectionCard>
+
+        <SectionCard title="Provisioning activity" description="Latest database provisioning runs.">
+          {jobRows.length === 0 ? (
+            <EmptyState icon={RiInboxLine} title="No provisioning runs yet" />
+          ) : (
+            <ul className="divide-y divide-separator-border">
+              {jobRows.slice(0, 8).map((job) => (
+                <li key={job.id} className="flex items-center gap-3 px-5 py-2.5">
+                  <StatusBadge tone={job.status === "succeeded" ? "success" : job.status === "failed" ? "danger" : "warning"}>
+                    {job.status}
+                  </StatusBadge>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-body-2-medium text-text-primary">{job.organisation}</p>
+                    <p className="text-caption-1-regular text-text-tertiary">
+                      {job.step} - attempt {job.attempts}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {failedJobs > 0 && (
+            <p className="border-t border-separator-border px-5 py-3 text-caption-1-regular text-text-error-primary">
+              {failedJobs} failed provisioning job{failedJobs === 1 ? "" : "s"} need attention.
+            </p>
+          )}
+        </SectionCard>
+      </section>
+    </div>
+  );
+}
+
+export function OverviewView() {
+  const user = useAuth((state) => state.user);
+  return isPlatformWorkspace(user?.tenantSlug) ? <PlatformOverview /> : <TenantOverview />;
 }
