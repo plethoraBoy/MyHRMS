@@ -26,6 +26,124 @@ pub async fn connect_with_migrations() -> Result<Db, sqlx::Error> {
     Ok(db)
 }
 
+/// Resolve the database URL for a tenant.
+/// Falls back to the default DATABASE_URL when no active per-tenant mapping exists,
+/// preserving the current single-database deployment.
+pub async fn resolve_tenant_database_url(master: &Db, tenant_id: Uuid) -> Result<String, ApiError> {
+    let row: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT status, db_url FROM shared.tenant_databases WHERE tenant_id = $1")
+            .bind(tenant_id)
+            .fetch_optional(master)
+            .await
+            .map_err(map_db_error)?;
+    match row {
+        Some((status, Some(url))) if status == "active" => Ok(url),
+        Some((status, _)) if status == "suspended" => Err(ApiError::Forbidden),
+        _ => Ok(database_url()),
+    }
+}
+
+/// Connect to a tenant database URL and apply migrations. Used by provisioning.
+pub async fn connect_and_migrate(url: &str) -> Result<Db, sqlx::Error> {
+    let db = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(url)
+        .await?;
+    sqlx::migrate!("../../migrations").run(&db).await?;
+    Ok(db)
+}
+
+pub fn tenant_db_name(slug: &str) -> Result<String, ApiError> {
+    let mut out = String::from("hrms_");
+    for c in slug.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if c == '-' || c == '_' {
+            out.push('_');
+        }
+    }
+    if out == "hrms_" || out.len() > 63 {
+        return Err(ApiError::Validation(
+            "invalid tenant slug for database name".into(),
+        ));
+    }
+    Ok(out)
+}
+
+/// Provision a physical database for a tenant. Requires DB credentials with CREATE DATABASE privilege.
+/// Records status in shared.tenant_databases. Safe to re-run (idempotent when already active).
+pub async fn provision_tenant_database(
+    master: &Db,
+    tenant_id: Uuid,
+    slug: &str,
+) -> Result<String, ApiError> {
+    let db_name = tenant_db_name(slug)?;
+    sqlx::query(
+        r#"INSERT INTO shared.tenant_databases (tenant_id, db_name, status)
+           VALUES ($1, $2, 'provisioning')
+           ON CONFLICT (tenant_id) DO UPDATE SET db_name = EXCLUDED.db_name, status = 'provisioning', updated_at = now()"#,
+    )
+    .bind(tenant_id)
+    .bind(&db_name)
+    .execute(master)
+    .await
+    .map_err(map_db_error)?;
+
+    let admin_url = std::env::var("DATABASE_ADMIN_URL").unwrap_or_else(|_| database_url());
+    let admin = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(&admin_url)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "admin db connect failed");
+            ApiError::Internal
+        })?;
+
+    // CREATE DATABASE cannot run inside a transaction; identifier is validated.
+    let create_sql = format!("CREATE DATABASE \"{}\"", db_name.replace('"', ""));
+    let create_result = sqlx::query(sqlx::AssertSqlSafe(create_sql))
+        .execute(&admin)
+        .await;
+    if let Err(e) = create_result {
+        let already_exists =
+            matches!(&e, sqlx::Error::Database(db) if db.code().as_deref() == Some("42P04"));
+        if !already_exists {
+            let msg = e.to_string();
+            let _ = sqlx::query("UPDATE shared.tenant_databases SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1")
+                .bind(tenant_id).bind(&msg).execute(master).await;
+            tracing::error!(error = %e, "tenant database creation failed");
+            return Err(ApiError::Internal);
+        }
+    }
+
+    let tenant_url = replace_db_name(&admin_url, &db_name);
+    if let Err(e) = connect_and_migrate(&tenant_url).await {
+        let msg = e.to_string();
+        let _ = sqlx::query("UPDATE shared.tenant_databases SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1")
+            .bind(tenant_id).bind(&msg).execute(master).await;
+        tracing::error!(error = %e, "tenant database migration failed");
+        return Err(ApiError::Internal);
+    }
+
+    sqlx::query("UPDATE shared.tenant_databases SET status='active', db_url=$2, last_error=NULL, updated_at=now() WHERE tenant_id=$1")
+        .bind(tenant_id)
+        .bind(&tenant_url)
+        .execute(master)
+        .await
+        .map_err(map_db_error)?;
+    Ok(tenant_url)
+}
+
+fn replace_db_name(url: &str, db_name: &str) -> String {
+    if let Some((base, _)) = url.rsplit_once('/') {
+        format!("{}/{}", base, db_name)
+    } else {
+        url.to_string()
+    }
+}
+
 /// Transactional outbox: call with the *same* executor used by the business write.
 pub async fn enqueue_event<'e, E>(
     executor: E,
