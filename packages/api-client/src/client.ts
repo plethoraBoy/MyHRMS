@@ -614,6 +614,12 @@ export const api = {
 
   createAccessRole: (body: { name: string; permissions: string[] }) =>
     request<{ data: { id: string; name: string } }>("/api/v1/auth/access/roles", { method: "POST", body }),
+
+  updateAccessRole: (name: string, body: { permissions: string[] }) =>
+    request<void>(`/api/v1/auth/access/roles/${encodeURIComponent(name)}`, { method: "PATCH", body }),
+
+  deleteAccessRole: (name: string) =>
+    request<void>(`/api/v1/auth/access/roles/${encodeURIComponent(name)}`, { method: "DELETE" }),
 };
 
 export type { AuditEntry };

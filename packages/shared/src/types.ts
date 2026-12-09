@@ -450,6 +450,7 @@ export interface AccessUserRow {
 export interface AccessRoleRow {
   name: string;
   permissions: string[];
+  is_custom: boolean;
 }
 
 export interface AccessPermissionRow {

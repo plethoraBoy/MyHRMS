@@ -57,7 +57,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     label: "Workspace",
     items: [
       { href: "/servicedesk", label: "Service desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView },
-      { href: "/theme", label: "Theme", icon: RiPaletteLine },
+      { href: "/theme", label: "Theme", icon: RiPaletteLine, permission: PERMISSIONS.accessManage },
       { href: "/settings", label: "Security", icon: RiSettings3Line },
       { href: "/access", label: "Users", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
     ],

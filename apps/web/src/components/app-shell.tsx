@@ -14,6 +14,7 @@ import {
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
+import { Popover, PopoverTrigger } from "@workspace/ui/components/base/popover/popover";
 import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
 import { Toaster } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
@@ -222,19 +223,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2">
               <ThemeToggle />
               <NotificationBell />
-              <div className="hidden items-center gap-2 sm:flex">
-                <Avatar size="sm" initials={initials(user?.fullName ?? "User")} />
-                <span className="text-body-2-medium text-text-secondary">{user?.fullName}</span>
-              </div>
-              <Button
-                variant="ghost"
-                size="small"
-                iconOnly
-                aria-label="Sign out"
-                leadingIcon={RiLogoutBoxRLine}
-                onClick={signOut}
-                className="lg:hidden"
-              />
+              <PopoverTrigger>
+                <button
+                  type="button"
+                  aria-label="Open user menu"
+                  className="flex items-center gap-2 rounded-xl px-1.5 py-1 outline-none transition-colors hover:bg-background-secondary-default focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                >
+                  <Avatar size="sm" initials={initials(user?.fullName ?? "User")} />
+                  <span className="hidden text-body-2-medium text-text-secondary sm:block">{user?.fullName}</span>
+                </button>
+                <Popover placement="bottom end" className="w-64">
+                  <div className="flex flex-col gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-body-2-medium text-text-primary">{user?.fullName}</p>
+                      <p className="truncate text-caption-1-regular text-text-tertiary">{user?.email ?? "Signed in"}</p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      className="w-full justify-start"
+                      leadingIcon={RiLogoutBoxRLine}
+                      onClick={signOut}
+                    >
+                      Sign out
+                    </Button>
+                  </div>
+                </Popover>
+              </PopoverTrigger>
             </div>
           </div>
           <div className="border-t border-separator-border px-2 py-2 lg:hidden">

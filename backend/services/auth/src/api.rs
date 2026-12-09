@@ -1,6 +1,6 @@
 use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
@@ -87,6 +87,7 @@ struct PermissionRow {
 struct RoleRow {
     name: String,
     permissions: Vec<String>,
+    is_custom: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,6 +116,12 @@ struct CreateRoleRequest {
     permissions: Vec<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct UpdateRoleRequest {
+    #[serde(default)]
+    permissions: Vec<String>,
+}
+
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
@@ -131,6 +138,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route(
             "/api/v1/auth/access/roles",
             get(access_roles).post(create_role),
+        )
+        .route(
+            "/api/v1/auth/access/roles/{name}",
+            patch(update_role).delete(delete_role),
         )
         .route("/api/v1/auth/access/users/{id}/roles", post(grant_role))
         .route(
@@ -520,7 +531,8 @@ async fn access_roles(
     let rows = sqlx::query_as::<_, RoleRow>(
         r#"SELECT r.name,
                   ARRAY(SELECT rp.permission_code FROM auth.role_permissions rp
-                        WHERE rp.role_id = r.id ORDER BY rp.permission_code) AS permissions
+                        WHERE rp.role_id = r.id ORDER BY rp.permission_code) AS permissions,
+                  (r.tenant_id IS NOT NULL) AS is_custom
            FROM auth.roles r
            WHERE r.tenant_id IS NULL OR r.tenant_id = $1
            ORDER BY (r.tenant_id IS NOT NULL), r.name"#,
@@ -829,7 +841,6 @@ async fn create_role(
             "a platform role with this name already exists".into(),
         ));
     }
-    // validate permissions
     for code in &body.permissions {
         if code == "*" {
             return Err(ApiError::Validation(
@@ -862,12 +873,14 @@ async fn create_role(
                 _ => db_error(e),
             })?;
     for code in &body.permissions {
-        sqlx::query("INSERT INTO auth.role_permissions (role_id, permission_code) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-            .bind(role_id)
-            .bind(code)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_error)?;
+        sqlx::query(
+            "INSERT INTO auth.role_permissions (role_id, permission_code) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(role_id)
+        .bind(code)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
     }
     tx.commit().await.map_err(db_error)?;
     write_audit(
@@ -886,6 +899,109 @@ async fn create_role(
             serde_json::json!({ "id": role_id, "name": name }),
         )),
     ))
+}
+
+async fn update_role(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(name): Path<String>,
+    Json(body): Json<UpdateRoleRequest>,
+) -> ApiResult<StatusCode> {
+    require(&user, "auth.access.manage")?;
+    let role_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id = $2")
+            .bind(&name)
+            .bind(user.tenant_id())
+            .fetch_optional(&db)
+            .await
+            .map_err(db_error)?
+            .ok_or(ApiError::NotFound)?;
+    for code in &body.permissions {
+        if code == "*" {
+            return Err(ApiError::Validation(
+                "wildcard permission is not assignable".into(),
+            ));
+        }
+        let known: Option<String> =
+            sqlx::query_scalar("SELECT code FROM auth.permissions WHERE code = $1")
+                .bind(code)
+                .fetch_optional(&db)
+                .await
+                .map_err(db_error)?;
+        if known.is_none() {
+            return Err(ApiError::Validation(format!("unknown permission: {code}")));
+        }
+    }
+    let mut tx = db.begin().await.map_err(db_error)?;
+    sqlx::query("DELETE FROM auth.role_permissions WHERE role_id = $1")
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    for code in &body.permissions {
+        sqlx::query(
+            "INSERT INTO auth.role_permissions (role_id, permission_code) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(role_id)
+        .bind(code)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.role_updated",
+        "role",
+        role_id,
+        Some(serde_json::json!({ "name": name, "permissions": body.permissions })),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_role(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(name): Path<String>,
+) -> ApiResult<StatusCode> {
+    require(&user, "auth.access.manage")?;
+    let role_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id = $2")
+            .bind(&name)
+            .bind(user.tenant_id())
+            .fetch_optional(&db)
+            .await
+            .map_err(db_error)?
+            .ok_or(ApiError::NotFound)?;
+    let in_use: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.user_roles WHERE role_id = $1")
+        .bind(role_id)
+        .fetch_one(&db)
+        .await
+        .map_err(db_error)?;
+    if in_use > 0 {
+        return Err(ApiError::Conflict(
+            "role is assigned to users; remove it from users first".into(),
+        ));
+    }
+    sqlx::query("DELETE FROM auth.roles WHERE id = $1")
+        .bind(role_id)
+        .execute(&db)
+        .await
+        .map_err(db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.role_deleted",
+        "role",
+        role_id,
+        Some(serde_json::json!({ "name": name })),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn db_error(e: sqlx::Error) -> ApiError {

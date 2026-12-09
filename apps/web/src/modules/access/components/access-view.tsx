@@ -14,26 +14,42 @@ import { DataTable, type DataTableColumn } from "@workspace/ui/components/patter
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
-import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
+import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { humanize } from "@workspace/shared/format";
-import type { AccessUserRow } from "@workspace/shared/types";
+import type { AccessRoleRow, AccessUserRow } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useAccessPermissions, useAccessRoles, useAccessUsers } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/lib/auth-store";
 
-const ROLE_TONE: Record<string, StatusTone> = {
-  super_admin: "danger",
-  tenant_admin: "warning",
-  hr_manager: "info",
-  manager: "success",
-  employee: "neutral",
-  auditor: "neutral",
-};
+const ROLE_STYLES = [
+  "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30",
+  "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30",
+  "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
+  "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30",
+  "bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:ring-violet-500/30",
+  "bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-500/30",
+  "bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/30",
+  "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-500/30",
+  "bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200 dark:bg-fuchsia-500/10 dark:text-fuchsia-300 dark:ring-fuchsia-500/30",
+  "bg-lime-50 text-lime-700 ring-lime-200 dark:bg-lime-500/10 dark:text-lime-300 dark:ring-lime-500/30",
+];
 
-function roleTone(role: string): StatusTone {
-  return ROLE_TONE[role] ?? "neutral";
+function roleStyle(role: string, allRoles: string[]): string {
+  const idx = allRoles.indexOf(role);
+  if (idx >= 0) return ROLE_STYLES[idx % ROLE_STYLES.length];
+  let hash = 0;
+  for (let i = 0; i < role.length; i++) hash = (hash * 31 + role.charCodeAt(i)) | 0;
+  return ROLE_STYLES[Math.abs(hash) % ROLE_STYLES.length];
+}
+
+function RoleBadge({ role, allRoles }: { role: string; allRoles: string[] }) {
+  return (
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-caption-1-medium ring-1 ring-inset ${roleStyle(role, allRoles)}`}>
+      {humanize(role)}
+    </span>
+  );
 }
 
 export function AccessView() {
@@ -55,6 +71,10 @@ export function AccessView() {
   const [newRoleName, setNewRoleName] = useState("");
   const [newRolePerms, setNewRolePerms] = useState<string[]>([]);
   const [roleError, setRoleError] = useState<string | null>(null);
+
+  const [editRole, setEditRole] = useState<{ name: string; permissions: string[] } | null>(null);
+  const [editRolePerms, setEditRolePerms] = useState<string[]>([]);
+  const [editRoleError, setEditRoleError] = useState<string | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["access"] });
   const fail = (err: unknown) => {
@@ -121,9 +141,31 @@ export function AccessView() {
     onError: (err) => setRoleError(err instanceof ApiError ? err.message : "Unable to create role"),
   });
 
+  const updateRoleMutation = useMutation({
+    mutationFn: () => api.updateAccessRole(editRole!.name, { permissions: editRolePerms }),
+    onSuccess: () => {
+      setEditRole(null);
+      setEditRolePerms([]);
+      setEditRoleError(null);
+      toast("Role updated");
+      refresh();
+    },
+    onError: (err) => setEditRoleError(err instanceof ApiError ? err.message : "Unable to update role"),
+  });
+
+  const deleteRoleMutation = useMutation({
+    mutationFn: (name: string) => api.deleteAccessRole(name),
+    onSuccess: () => {
+      toast("Role deleted");
+      refresh();
+    },
+    onError: (err) => toast(err instanceof ApiError ? err.message : "Unable to delete role"),
+  });
+
   const rows = users.data?.data ?? [];
   const selected = rows.find((user) => user.id === selectedId) ?? null;
   const roleList = roles.data?.data ?? [];
+  const roleNames = roleList.map((r) => r.name);
   const permissionList = permissions.data?.data ?? [];
 
   const rolePermissions = new Set(
@@ -140,6 +182,10 @@ export function AccessView() {
 
   const toggleNewRolePerm = (code: string) => {
     setNewRolePerms((current) => (current.includes(code) ? current.filter((c) => c !== code) : [...current, code]));
+  };
+
+  const toggleEditRolePerm = (code: string) => {
+    setEditRolePerms((current) => (current.includes(code) ? current.filter((c) => c !== code) : [...current, code]));
   };
 
   const columns: DataTableColumn<AccessUserRow>[] = [
@@ -162,11 +208,7 @@ export function AccessView() {
           {row.roles.length === 0 ? (
             <span className="text-text-tertiary">-</span>
           ) : (
-            row.roles.map((role) => (
-              <StatusBadge key={role} tone={roleTone(role)}>
-                {humanize(role)}
-              </StatusBadge>
-            ))
+            row.roles.map((role) => <RoleBadge key={role} role={role} allRoles={roleNames} />)
           )}
         </div>
       ),
@@ -200,12 +242,12 @@ export function AccessView() {
     },
   ];
 
-  const roleColumns: DataTableColumn<{ name: string; permissions: string[] }>[] = [
+  const roleColumns: DataTableColumn<AccessRoleRow>[] = [
     {
       id: "role",
       header: "Role",
       isRowHeader: true,
-      cell: (row) => <StatusBadge tone={roleTone(row.name)}>{humanize(row.name)}</StatusBadge>,
+      cell: (row) => <RoleBadge role={row.name} allRoles={roleNames} />,
     },
     {
       id: "count",
@@ -220,6 +262,36 @@ export function AccessView() {
           {row.permissions.length === 0 ? "-" : row.permissions.join(", ")}
         </span>
       ),
+    },
+    {
+      id: "actions",
+      header: "",
+      cell: (row) =>
+        row.is_custom ? (
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                setEditRole({ name: row.name, permissions: row.permissions });
+                setEditRolePerms(row.permissions);
+                setEditRoleError(null);
+              }}
+            >
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={deleteRoleMutation.isPending}
+              onClick={() => {
+                if (window.confirm(`Delete role "${row.name}"?`)) deleteRoleMutation.mutate(row.name);
+              }}
+            >
+              Delete
+            </Button>
+          </div>
+        ) : null,
     },
   ];
 
@@ -267,7 +339,7 @@ export function AccessView() {
             <Skeleton shape="text" className="h-10 w-full" />
           </div>
         ) : (
-          <DataTable<{ name: string; permissions: string[] }>
+          <DataTable<AccessRoleRow>
             aria-label="Roles"
             columns={roleColumns}
             rows={roleList}
@@ -460,6 +532,48 @@ export function AccessView() {
             onClick={() => createRoleMutation.mutate()}
           >
             {createRoleMutation.isPending ? "Creating..." : "Create role"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+
+      <Modal size="lg" isOpen={editRole !== null} onOpenChange={(open) => !open && setEditRole(null)}>
+        <ModalHeader title={editRole ? `Edit ${humanize(editRole.name)}` : "Edit role"} description="Update the permissions for this custom role." />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          {editRoleError && <p className="text-body-2-regular text-text-error-primary">{editRoleError}</p>}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-body-2-medium text-text-primary">Permissions</p>
+              <div className="flex gap-2">
+                <Button variant="ghost" size="xs" onClick={() => setEditRolePerms(permissionList.map((p) => p.code))}>Select all</Button>
+                <Button variant="ghost" size="xs" onClick={() => setEditRolePerms([])}>Clear</Button>
+              </div>
+            </div>
+            <div className="grid max-h-72 grid-cols-1 gap-2 overflow-auto rounded-xl border border-border-button-default p-3 sm:grid-cols-2">
+              {permissionList.map((permission) => (
+                <Checkbox
+                  key={permission.code}
+                  isSelected={editRolePerms.includes(permission.code)}
+                  onChange={() => toggleEditRolePerm(permission.code)}
+                >
+                  <span className="flex flex-col">
+                    <span className="text-caption-1-medium text-text-primary">{permission.code}</span>
+                    <span className="text-caption-2-regular text-text-tertiary">{permission.description}</span>
+                  </span>
+                </Checkbox>
+              ))}
+            </div>
+            <p className="text-caption-1-regular text-text-tertiary">{editRolePerms.length} selected.</p>
+          </div>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="secondary" size="small" onClick={() => setEditRole(null)}>Cancel</Button>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={updateRoleMutation.isPending || !editRole}
+            onClick={() => updateRoleMutation.mutate()}
+          >
+            {updateRoleMutation.isPending ? "Saving..." : "Save changes"}
           </Button>
         </ModalFooter>
       </Modal>
