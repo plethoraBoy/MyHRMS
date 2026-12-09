@@ -549,3 +549,33 @@ export interface SessionRow {
   expires_at: string;
   revoked_at: string | null;
 }
+
+export interface InvoiceRow {
+  id: string;
+  tenant_id: string;
+  organisation: string;
+  plan: string;
+  amount: string;
+  currency: string;
+  status: string;
+  provider: string;
+  reference: string | null;
+  created_at: string;
+}
+
+export interface ProductModuleRow {
+  code: string;
+  name: string;
+  description: string;
+  version: string;
+  enabled: boolean;
+}
+
+export interface TenantModuleAssignmentRow {
+  tenant_id: string;
+  organisation: string;
+  module_code: string;
+  enabled: boolean;
+  limits: Record<string, unknown>;
+  updated_at: string;
+}

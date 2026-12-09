@@ -370,6 +370,30 @@ export function usePlatformSubscriptions(enabled = true) {
   });
 }
 
+export function usePlatformInvoices(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "invoices"],
+    queryFn: () => api.platformInvoices(),
+    enabled,
+  });
+}
+
+export function usePlatformModules(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "modules"],
+    queryFn: () => api.platformModules(),
+    enabled,
+  });
+}
+
+export function usePlatformModuleAssignments(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "module-assignments"],
+    queryFn: () => api.platformModuleAssignments(),
+    enabled,
+  });
+}
+
 export function useSessions(enabled = true) {
   return useQuery({ queryKey: ["auth", "sessions"], queryFn: () => api.sessions(), enabled });
 }

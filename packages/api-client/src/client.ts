@@ -34,12 +34,15 @@
   Page,
   PayrollRunRow,
   DatabaseServerRow,
+  InvoiceRow,
   MigrationRunRow,
+  ProductModuleRow,
   PlatformAuditRow,
   PlatformOrganization,
   ProvisioningJobRow,
   SessionRow,
   SubscriptionRow,
+  TenantModuleAssignmentRow,
   PayslipRow,
   PerformanceCycleRow,
   RequisitionRow,
@@ -752,6 +755,35 @@ export const api = {
       method: "PUT",
       body,
     }),
+
+  platformInvoices: () => request<{ data: InvoiceRow[] }>("/api/v1/platform/invoices"),
+
+  createPlatformInvoice: (body: {
+    tenant_id: string;
+    plan: string;
+    amount: string;
+    currency?: string;
+    status?: string;
+    reference?: string | null;
+  }) =>
+    request<{ data: InvoiceRow }>("/api/v1/platform/invoices", { method: "POST", body }),
+
+  platformModules: () => request<{ data: ProductModuleRow[] }>("/api/v1/platform/modules"),
+
+  setPlatformModuleEnabled: (code: string, enabled: boolean) =>
+    request<void>(`/api/v1/platform/modules/${encodeURIComponent(code)}`, {
+      method: "PATCH",
+      body: { enabled },
+    }),
+
+  platformModuleAssignments: () =>
+    request<{ data: TenantModuleAssignmentRow[] }>("/api/v1/platform/module-assignments"),
+
+  setPlatformModuleAssignment: (tenantId: string, code: string, enabled: boolean) =>
+    request<void>(
+      `/api/v1/platform/module-assignments/${tenantId}/${encodeURIComponent(code)}`,
+      { method: "PUT", body: { enabled } },
+    ),
 
   retryPlatformProvisioningJob: (id: string) =>
     request<{ data: ProvisioningJobRow }>(`/api/v1/platform/provisioning/jobs/${id}/retry`, {

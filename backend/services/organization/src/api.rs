@@ -227,6 +227,23 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             get(platform_database_servers),
         )
         .route("/api/v1/platform/audit-logs", get(platform_audit_logs))
+        .route(
+            "/api/v1/platform/invoices",
+            get(list_invoices).post(create_invoice),
+        )
+        .route("/api/v1/platform/modules", get(list_product_modules))
+        .route(
+            "/api/v1/platform/modules/{code}",
+            axum::routing::patch(set_module_enabled),
+        )
+        .route(
+            "/api/v1/platform/module-assignments",
+            get(list_tenant_module_assignments),
+        )
+        .route(
+            "/api/v1/platform/module-assignments/{tenant_id}/{code}",
+            axum::routing::put(set_tenant_module_assignment),
+        )
         .route("/api/v1/platform/subscriptions", get(list_subscriptions))
         .route(
             "/api/v1/platform/subscriptions/{id}",
@@ -959,6 +976,237 @@ struct PlatformAuditRow {
     target_id: Option<Uuid>,
     metadata: serde_json::Value,
     created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, FromRow)]
+struct InvoiceRow {
+    id: Uuid,
+    tenant_id: Uuid,
+    organisation: String,
+    plan: String,
+    amount: String,
+    currency: String,
+    status: String,
+    provider: String,
+    reference: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct InvoiceBody {
+    tenant_id: Uuid,
+    plan: String,
+    amount: String,
+    #[serde(default = "default_currency")]
+    currency: String,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    reference: Option<String>,
+}
+
+fn default_currency() -> String {
+    "INR".into()
+}
+
+#[derive(Serialize, FromRow)]
+struct ProductModuleRow {
+    code: String,
+    name: String,
+    description: String,
+    version: String,
+    enabled: bool,
+}
+
+#[derive(Serialize, FromRow)]
+struct TenantModuleRow {
+    tenant_id: Uuid,
+    organisation: String,
+    module_code: String,
+    enabled: bool,
+    limits: serde_json::Value,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModuleAssignmentBody {
+    enabled: bool,
+    #[serde(default)]
+    limits: serde_json::Value,
+}
+
+async fn list_invoices(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<InvoiceRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, InvoiceRow>(
+        r#"SELECT i.id, i.tenant_id, t.name AS organisation, i.plan, i.amount::text,
+                  i.currency, i.status, i.provider, i.reference, i.created_at
+           FROM shared.subscription_invoices i
+           JOIN org.tenants t ON t.id = i.tenant_id
+           ORDER BY i.created_at DESC LIMIT 200"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_invoice(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<InvoiceBody>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<InvoiceRow>>)> {
+    require_platform(&user, &db).await?;
+    let plan = non_empty(&body.plan, "plan")?.to_owned();
+    let status = body
+        .status
+        .clone()
+        .unwrap_or_else(|| "issued".into())
+        .to_lowercase();
+    if !["draft", "issued", "paid", "failed", "void"].contains(&status.as_str()) {
+        return Err(ApiError::Validation("invalid invoice status".into()));
+    }
+    let amount: rust_decimal::Decimal = body
+        .amount
+        .trim()
+        .parse()
+        .map_err(|_| ApiError::Validation("amount must be a number".into()))?;
+    if amount < rust_decimal::Decimal::ZERO {
+        return Err(ApiError::Validation("amount must not be negative".into()));
+    }
+    let id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO shared.subscription_invoices
+           (tenant_id, plan, amount, currency, status, provider, reference)
+           VALUES ($1, $2, $3, $4, $5, 'manual', $6) RETURNING id"#,
+    )
+    .bind(body.tenant_id)
+    .bind(&plan)
+    .bind(amount)
+    .bind(
+        body.currency
+            .trim()
+            .to_uppercase()
+            .chars()
+            .take(3)
+            .collect::<String>(),
+    )
+    .bind(&status)
+    .bind(&body.reference)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.invoice.created",
+        body.tenant_id,
+        serde_json::json!({ "invoice": id, "plan": plan, "status": status }),
+    )
+    .await;
+    let row = sqlx::query_as::<_, InvoiceRow>(
+        r#"SELECT i.id, i.tenant_id, t.name AS organisation, i.plan, i.amount::text,
+                  i.currency, i.status, i.provider, i.reference, i.created_at
+           FROM shared.subscription_invoices i
+           JOIN org.tenants t ON t.id = i.tenant_id
+           WHERE i.id = $1"#,
+    )
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+async fn list_product_modules(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<ProductModuleRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, ProductModuleRow>(
+        "SELECT code, name, description, version, enabled FROM shared.product_modules ORDER BY code",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn set_module_enabled(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+    Json(body): Json<ModuleAssignmentBody>,
+) -> ApiResult<StatusCode> {
+    require_platform(&user, &db).await?;
+    let affected = sqlx::query("UPDATE shared.product_modules SET enabled = $2 WHERE code = $1")
+        .bind(&code)
+        .bind(body.enabled)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?
+        .rows_affected();
+    if affected == 0 {
+        return Err(ApiError::NotFound);
+    }
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.module.updated",
+        user.tenant_id(),
+        serde_json::json!({ "code": code, "enabled": body.enabled }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_tenant_module_assignments(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<TenantModuleRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, TenantModuleRow>(
+        r#"SELECT a.tenant_id, t.name AS organisation, a.module_code, a.enabled, a.limits, a.updated_at
+           FROM shared.tenant_module_assignments a
+           JOIN org.tenants t ON t.id = a.tenant_id
+           ORDER BY t.name, a.module_code LIMIT 500"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn set_tenant_module_assignment(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path((tenant_id, code)): Path<(Uuid, String)>,
+    Json(body): Json<ModuleAssignmentBody>,
+) -> ApiResult<StatusCode> {
+    require_platform(&user, &db).await?;
+    sqlx::query(
+        r#"INSERT INTO shared.tenant_module_assignments (tenant_id, module_code, enabled, limits)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (tenant_id, module_code) DO UPDATE
+           SET enabled = EXCLUDED.enabled, limits = EXCLUDED.limits, updated_at = now()"#,
+    )
+    .bind(tenant_id)
+    .bind(&code)
+    .bind(body.enabled)
+    .bind(&body.limits)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.module.assigned",
+        tenant_id,
+        serde_json::json!({ "code": code, "enabled": body.enabled }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize, FromRow)]
