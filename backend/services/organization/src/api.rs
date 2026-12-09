@@ -1,11 +1,11 @@
 use axum::extract::{Extension, Path, Query};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
-use hrms_database::{Db, health, map_db_error};
-use hrms_security::{AuthUser, InternalAuth, InternalToken, JwtConfig, require};
+use hrms_database::{Db, health, map_db_error, provision_tenant_database};
+use hrms_security::{AuthUser, InternalAuth, InternalToken, JwtConfig, hash_password, require};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -61,6 +61,57 @@ struct Department {
     created_at: DateTime<Utc>,
 }
 
+#[derive(Serialize, FromRow)]
+struct PlatformOrganization {
+    id: Uuid,
+    name: String,
+    slug: String,
+    status: String,
+    db_name: Option<String>,
+    db_status: Option<String>,
+    last_error: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateOrganizationRequest {
+    name: String,
+    slug: String,
+    admin_email: String,
+    admin_full_name: String,
+    admin_password: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct OrganizationStatusRequest {
+    status: String,
+}
+
+/// Platform administration is reserved for the platform role; it is never
+/// implied by a tenant HR role.
+fn require_platform(user: &AuthUser) -> ApiResult<()> {
+    if user.has_role("super_admin") {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden)
+    }
+}
+
+fn validate_slug(slug: &str) -> ApiResult<String> {
+    let slug = slug.trim().to_lowercase();
+    if slug.len() < 2
+        || slug.len() > 40
+        || !slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return Err(ApiError::Validation(
+            "slug must be 2-40 lowercase letters, digits or hyphens".into(),
+        ));
+    }
+    Ok(slug)
+}
+
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
@@ -74,6 +125,26 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(create_department).get(list_departments),
         )
         .route("/internal/companies/{id}", get(internal_company))
+        .route(
+            "/api/v1/platform/organizations",
+            get(list_platform_organizations).post(create_platform_organization),
+        )
+        .route(
+            "/api/v1/platform/organizations/{id}",
+            get(platform_organization),
+        )
+        .route(
+            "/api/v1/platform/organizations/{id}/provision",
+            post(provision_platform_organization),
+        )
+        .route(
+            "/api/v1/platform/organizations/{id}/status",
+            patch(set_platform_organization_status),
+        )
+        .route(
+            "/api/v1/platform/organizations/{id}/database-health",
+            get(platform_organization_health),
+        )
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
@@ -233,4 +304,334 @@ async fn internal_company(
     Ok(Json(ApiResponse::new(
         serde_json::json!({ "id": id, "tenant_id": tenant.tenant_id }),
     )))
+}
+
+// ------------------------------------------------------------ platform control plane
+// These handlers run against the master database and are reserved for the
+// platform role. Tenant HR roles never see another organisation here.
+
+const PLATFORM_ORGANIZATION_SELECT: &str = r#"
+    SELECT t.id, t.name, t.slug, t.status,
+           d.db_name, d.status AS db_status, d.last_error, t.created_at
+    FROM org.tenants t
+    LEFT JOIN shared.tenant_databases d ON d.tenant_id = t.id
+"#;
+
+async fn list_platform_organizations(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<PlatformOrganization>>>> {
+    require_platform(&user)?;
+    let rows = sqlx::query_as::<_, PlatformOrganization>(sqlx::AssertSqlSafe(format!(
+        "{PLATFORM_ORGANIZATION_SELECT} ORDER BY t.created_at"
+    )))
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn platform_organization(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<PlatformOrganization>>> {
+    require_platform(&user)?;
+    let row = sqlx::query_as::<_, PlatformOrganization>(sqlx::AssertSqlSafe(format!(
+        "{PLATFORM_ORGANIZATION_SELECT} WHERE t.id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn platform_audit(
+    db: &Db,
+    actor: Uuid,
+    action: &str,
+    target: Uuid,
+    metadata: serde_json::Value,
+) {
+    if let Err(error) = sqlx::query(
+        "INSERT INTO shared.platform_audit_logs (actor_id, action, target_type, target_id, metadata)
+         VALUES ($1, $2, 'organisation', $3, $4)",
+    )
+    .bind(actor)
+    .bind(action)
+    .bind(target)
+    .bind(metadata)
+    .execute(db)
+    .await
+    {
+        tracing::error!(%error, action, "platform audit write failed");
+    }
+}
+
+async fn create_platform_organization(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<CreateOrganizationRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<PlatformOrganization>>)> {
+    require_platform(&user)?;
+    let name = non_empty(&body.name, "name")?.to_owned();
+    let slug = validate_slug(&body.slug)?;
+    let email = non_empty(&body.admin_email, "admin_email")?.to_lowercase();
+    let admin_name = non_empty(&body.admin_full_name, "admin_full_name")?.to_owned();
+    if !email.contains('@') || body.admin_password.len() < 12 {
+        return Err(ApiError::Validation(
+            "valid admin email and 12+ character password required".into(),
+        ));
+    }
+
+    let tenant_id: Uuid =
+        sqlx::query_scalar("INSERT INTO org.tenants (name, slug) VALUES ($1, $2) RETURNING id")
+            .bind(&name)
+            .bind(&slug)
+            .fetch_one(&db)
+            .await
+            .map_err(|e| match &e {
+                sqlx::Error::Database(db_err) if db_err.code().as_deref() == Some("23505") => {
+                    ApiError::Conflict("an organisation with this slug already exists".into())
+                }
+                _ => map_db_error(e),
+            })?;
+
+    let tenant_url = provision_tenant_database(&db, tenant_id, &slug).await?;
+
+    let admin_result = create_tenant_admin(
+        &tenant_url,
+        tenant_id,
+        &email,
+        &admin_name,
+        &body.admin_password,
+    )
+    .await;
+    if let Err(error) = admin_result {
+        let _ = sqlx::query(
+            "UPDATE shared.tenant_databases SET status = 'failed', last_error = $2, updated_at = now() WHERE tenant_id = $1",
+        )
+        .bind(tenant_id)
+        .bind("initial administrator could not be created")
+        .execute(&db)
+        .await;
+        platform_audit(
+            &db,
+            user.user_id(),
+            "platform.organisation.failed",
+            tenant_id,
+            serde_json::json!({}),
+        )
+        .await;
+        return Err(error);
+    }
+
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.organisation.created",
+        tenant_id,
+        serde_json::json!({ "slug": slug, "admin_email": email }),
+    )
+    .await;
+
+    let row = sqlx::query_as::<_, PlatformOrganization>(sqlx::AssertSqlSafe(format!(
+        "{PLATFORM_ORGANIZATION_SELECT} WHERE t.id = $1"
+    )))
+    .bind(tenant_id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+/// Creates the first organisation administrator inside the freshly provisioned
+/// tenant database. Runs on the tenant connection only.
+async fn create_tenant_admin(
+    tenant_url: &str,
+    tenant_id: Uuid,
+    email: &str,
+    full_name: &str,
+    password: &str,
+) -> ApiResult<()> {
+    let pool = hrms_database::connect_and_migrate(tenant_url)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "tenant admin database connect failed");
+            ApiError::Internal
+        })?;
+    let hash = hash_password(password)?;
+    let mut tx = pool.begin().await.map_err(map_db_error)?;
+    let user_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
+         VALUES ($1, $2, $3, $4) RETURNING id",
+    )
+    .bind(tenant_id)
+    .bind(email)
+    .bind(full_name)
+    .bind(hash)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let role_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM auth.roles WHERE name = 'tenant_admin' AND tenant_id IS NULL",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    sqlx::query("INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2)")
+        .bind(user_id)
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    pool.close().await;
+    Ok(())
+}
+
+async fn provision_platform_organization(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<PlatformOrganization>>> {
+    require_platform(&user)?;
+    let slug: String = sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?
+        .ok_or(ApiError::NotFound)?;
+    provision_tenant_database(&db, id, &slug).await?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.organisation.provisioned",
+        id,
+        serde_json::json!({ "slug": slug }),
+    )
+    .await;
+    let row = sqlx::query_as::<_, PlatformOrganization>(sqlx::AssertSqlSafe(format!(
+        "{PLATFORM_ORGANIZATION_SELECT} WHERE t.id = $1"
+    )))
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn set_platform_organization_status(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<OrganizationStatusRequest>,
+) -> ApiResult<Json<ApiResponse<PlatformOrganization>>> {
+    require_platform(&user)?;
+    let status = body.status.to_lowercase();
+    if status != "active" && status != "suspended" {
+        return Err(ApiError::Validation(
+            "status must be active or suspended".into(),
+        ));
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let updated = sqlx::query("UPDATE org.tenants SET status = $2 WHERE id = $1")
+        .bind(id)
+        .bind(&status)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?
+        .rows_affected();
+    if updated == 0 {
+        return Err(ApiError::NotFound);
+    }
+    if status == "suspended" {
+        sqlx::query(
+            "UPDATE shared.tenant_databases SET status = 'suspended', updated_at = now()
+             WHERE tenant_id = $1 AND status = 'active'",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    } else {
+        let db_status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM shared.tenant_databases WHERE tenant_id = $1")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(map_db_error)?;
+        match db_status.as_deref() {
+            Some("active") | Some("suspended") => {
+                sqlx::query(
+                    "UPDATE shared.tenant_databases SET status = 'active', updated_at = now() WHERE tenant_id = $1",
+                )
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_db_error)?;
+            }
+            _ => {
+                return Err(ApiError::Conflict(
+                    "database is not provisioned; provision it before activating".into(),
+                ));
+            }
+        }
+    }
+    tx.commit().await.map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.organisation.status",
+        id,
+        serde_json::json!({ "status": status }),
+    )
+    .await;
+    let row = sqlx::query_as::<_, PlatformOrganization>(sqlx::AssertSqlSafe(format!(
+        "{PLATFORM_ORGANIZATION_SELECT} WHERE t.id = $1"
+    )))
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn platform_organization_health(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user)?;
+    let (db_name, db_status): (String, String) =
+        sqlx::query_as("SELECT db_name, status FROM shared.tenant_databases WHERE tenant_id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
+    let options = db.connect_options().as_ref().clone().database(&db_name);
+    let healthy = match sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(3))
+        .connect_with(options)
+        .await
+    {
+        Ok(pool) => {
+            let ok = health(&pool).await;
+            pool.close().await;
+            ok
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, %db_name, "tenant database health check failed");
+            false
+        }
+    };
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "database": db_name,
+        "status": db_status,
+        "healthy": healthy,
+    }))))
 }

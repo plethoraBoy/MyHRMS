@@ -140,12 +140,43 @@ pub async fn provision_tenant_database(
     }
 
     let tenant_url = replace_db_name(&admin_url, &db_name);
-    if let Err(e) = connect_and_migrate(&tenant_url).await {
-        let msg = e.to_string();
-        let _ = sqlx::query("UPDATE shared.tenant_databases SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1")
-            .bind(tenant_id).bind(&msg).execute(master).await;
-        tracing::error!(error = %e, "tenant database migration failed");
-        return Err(ApiError::Internal);
+    match connect_and_migrate(&tenant_url).await {
+        Ok(tenant_db) => {
+            // Seed the organisation identity so tenant tables' foreign keys hold.
+            let identity: Result<(String, String), sqlx::Error> =
+                sqlx::query_as("SELECT name, slug FROM org.tenants WHERE id = $1")
+                    .bind(tenant_id)
+                    .fetch_one(master)
+                    .await;
+            let seeded = match identity {
+                Ok((name, slug)) => sqlx::query(
+                    "INSERT INTO org.tenants (id, name, slug) VALUES ($1, $2, $3)
+                     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, slug = EXCLUDED.slug",
+                )
+                .bind(tenant_id)
+                .bind(name)
+                .bind(slug)
+                .execute(&tenant_db)
+                .await
+                .map(|_| ()),
+                Err(e) => Err(e),
+            };
+            tenant_db.close().await;
+            if let Err(e) = seeded {
+                let msg = e.to_string();
+                let _ = sqlx::query("UPDATE shared.tenant_databases SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1")
+                    .bind(tenant_id).bind(&msg).execute(master).await;
+                tracing::error!(error = %e, "tenant identity seed failed");
+                return Err(ApiError::Internal);
+            }
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            let _ = sqlx::query("UPDATE shared.tenant_databases SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1")
+                .bind(tenant_id).bind(&msg).execute(master).await;
+            tracing::error!(error = %e, "tenant database migration failed");
+            return Err(ApiError::Internal);
+        }
     }
 
     sqlx::query("UPDATE shared.tenant_databases SET status='active', db_url=$2, last_error=NULL, updated_at=now() WHERE tenant_id=$1")

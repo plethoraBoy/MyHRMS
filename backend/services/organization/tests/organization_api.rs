@@ -188,3 +188,99 @@ async fn list_pagination_accepts_query_strings(db: PgPool) {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"].as_array().unwrap().len(), 2);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn platform_organisation_api_provisions_a_real_tenant_database(db: PgPool) {
+    use serde_json::json;
+
+    let tenant = seed_tenant(&db, "acme").await;
+    let hr = token(tenant, &["tenant_admin"], &["organization.manage"]);
+    let (status, _) = send(
+        app(db.clone()),
+        "GET",
+        "/api/v1/platform/organizations",
+        &hr,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "tenant HR is not platform admin"
+    );
+
+    let platform = token(tenant, &["super_admin"], &["*"]);
+    let slug = format!("testorg-{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let (status, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/platform/organizations",
+        &platform,
+        Some(json!({
+            "name": "Test Org",
+            "slug": slug,
+            "admin_email": "admin@testorg.test",
+            "admin_full_name": "Test Admin",
+            "admin_password": "correct-password-123",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id: Uuid = body["data"]["id"].as_str().unwrap().parse().unwrap();
+    let db_name = body["data"]["db_name"].as_str().unwrap().to_string();
+    assert_eq!(db_name, format!("hrms_{}", slug.replace('-', "_")));
+    assert_eq!(body["data"]["db_status"], "active");
+
+    // The tenant database really received the schema and the initial administrator.
+    let base = std::env::var("DATABASE_URL").unwrap();
+    let (head, _) = base.rsplit_once('/').unwrap();
+    let tenant_pool = hrms_database::connect_and_migrate(&format!("{head}/{db_name}"))
+        .await
+        .expect("connect to provisioned tenant database");
+    let admins: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM auth.users u
+         JOIN auth.user_roles ur ON ur.user_id = u.id
+         JOIN auth.roles r ON r.id = ur.role_id
+         WHERE u.email = 'admin@testorg.test' AND r.name = 'tenant_admin'",
+    )
+    .fetch_one(&tenant_pool)
+    .await
+    .unwrap();
+    assert_eq!(admins, 1);
+
+    let (status, body) = send(
+        app(db.clone()),
+        "GET",
+        &format!("/api/v1/platform/organizations/{id}/database-health"),
+        &platform,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["healthy"], true);
+
+    let (status, _) = send(
+        app(db.clone()),
+        "PATCH",
+        &format!("/api/v1/platform/organizations/{id}/status"),
+        &platform,
+        Some(json!({ "status": "suspended" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let db_status: String =
+        sqlx::query_scalar("SELECT status FROM shared.tenant_databases WHERE tenant_id = $1")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(db_status, "suspended");
+
+    tenant_pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"
+    )))
+    .execute(&db)
+    .await
+    .unwrap();
+}
