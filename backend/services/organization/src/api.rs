@@ -4,7 +4,9 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
-use hrms_database::{Db, health, map_db_error, provision_tenant_database};
+use hrms_database::{
+    Db, health, map_db_error, migrate_tenant_database, provision_tenant_database,
+};
 use hrms_security::{AuthUser, InternalAuth, InternalToken, JwtConfig, hash_password, require};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -144,6 +146,35 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route(
             "/api/v1/platform/organizations/{id}/database-health",
             get(platform_organization_health),
+        )
+        .route("/api/v1/platform/provisioning/jobs", get(provisioning_jobs))
+        .route(
+            "/api/v1/platform/provisioning/jobs/{id}",
+            get(provisioning_job),
+        )
+        .route(
+            "/api/v1/platform/provisioning/jobs/{id}/retry",
+            post(retry_provisioning_job),
+        )
+        .route(
+            "/api/v1/platform/tenants/{id}/database",
+            get(tenant_database),
+        )
+        .route(
+            "/api/v1/platform/tenants/{id}/verify-database",
+            post(verify_tenant_database),
+        )
+        .route(
+            "/api/v1/platform/migrations",
+            get(list_migration_runs),
+        )
+        .route(
+            "/api/v1/platform/migrations/tenants/{id}",
+            post(migrate_one_tenant),
+        )
+        .route(
+            "/api/v1/platform/migrations/all",
+            post(migrate_all_tenants),
         )
         .layer(Extension(db))
         .layer(Extension(jwt))
@@ -599,6 +630,229 @@ async fn set_platform_organization_status(
     .await
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(row)))
+}
+
+#[derive(Serialize, FromRow)]
+struct ProvisioningJobRow {
+    id: Uuid,
+    tenant_id: Uuid,
+    organisation: String,
+    status: String,
+    step: String,
+    attempts: i32,
+    error: Option<String>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    finished_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Serialize, FromRow)]
+struct TenantDatabaseRow {
+    tenant_id: Uuid,
+    db_name: String,
+    status: String,
+    last_error: Option<String>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, FromRow)]
+struct MigrationRunRow {
+    id: Uuid,
+    tenant_id: Uuid,
+    organisation: String,
+    status: String,
+    from_version: Option<i64>,
+    to_version: Option<i64>,
+    error: Option<String>,
+    created_at: DateTime<Utc>,
+    finished_at: Option<DateTime<Utc>>,
+}
+
+const JOB_SELECT: &str = r#"
+    SELECT j.id, j.tenant_id, t.name AS organisation, j.status, j.step, j.attempts,
+           j.error, j.created_at, j.updated_at, j.finished_at
+    FROM shared.provisioning_jobs j
+    JOIN org.tenants t ON t.id = j.tenant_id
+"#;
+
+async fn provisioning_jobs(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<ProvisioningJobRow>>>> {
+    require_platform(&user)?;
+    let rows = sqlx::query_as::<_, ProvisioningJobRow>(sqlx::AssertSqlSafe(format!(
+        "{JOB_SELECT} ORDER BY j.created_at DESC LIMIT 200"
+    )))
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn provisioning_job(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<ProvisioningJobRow>>> {
+    require_platform(&user)?;
+    let row = sqlx::query_as::<_, ProvisioningJobRow>(sqlx::AssertSqlSafe(format!(
+        "{JOB_SELECT} WHERE j.id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn retry_provisioning_job(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<ProvisioningJobRow>>> {
+    require_platform(&user)?;
+    let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM shared.provisioning_jobs WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?
+        .ok_or(ApiError::NotFound)?;
+    let slug: String = sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
+        .bind(tenant_id)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+    provision_tenant_database(&db, tenant_id, &slug).await?;
+    let row = sqlx::query_as::<_, ProvisioningJobRow>(sqlx::AssertSqlSafe(format!(
+        "{JOB_SELECT} WHERE j.tenant_id = $1 ORDER BY j.created_at DESC LIMIT 1"
+    )))
+    .bind(tenant_id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn tenant_database(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<TenantDatabaseRow>>> {
+    require_platform(&user)?;
+    let row = sqlx::query_as::<_, TenantDatabaseRow>(
+        "SELECT tenant_id, db_name, status, last_error, updated_at
+         FROM shared.tenant_databases WHERE tenant_id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn verify_tenant_database(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user)?;
+    let (db_name, db_status): (String, String) =
+        sqlx::query_as("SELECT db_name, status FROM shared.tenant_databases WHERE tenant_id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
+    let options = db.connect_options().as_ref().clone().database(&db_name);
+    let healthy = match sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(3))
+        .connect_with(options)
+        .await
+    {
+        Ok(pool) => {
+            let ok = health(&pool).await;
+            pool.close().await;
+            ok
+        }
+        Err(_) => false,
+    };
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "database": db_name,
+        "status": db_status,
+        "healthy": healthy,
+    }))))
+}
+
+async fn migrate_one_tenant(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user)?;
+    let version = migrate_tenant_database(&db, id).await?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.tenant.migrated",
+        id,
+        serde_json::json!({ "schema_version": version }),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "tenant_id": id, "schema_version": version }),
+    )))
+}
+
+async fn migrate_all_tenants(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user)?;
+    let tenants: Vec<Uuid> =
+        sqlx::query_scalar("SELECT tenant_id FROM shared.tenant_databases WHERE status = 'active'")
+            .fetch_all(&db)
+            .await
+            .map_err(map_db_error)?;
+    let mut migrated = Vec::new();
+    let mut failed = Vec::new();
+    for tenant in tenants {
+        match migrate_tenant_database(&db, tenant).await {
+            Ok(version) => migrated.push(serde_json::json!({ "tenant_id": tenant, "schema_version": version })),
+            Err(_) => failed.push(tenant),
+        }
+    }
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.tenant.migrate_all",
+        user.tenant_id(),
+        serde_json::json!({ "migrated": migrated.len(), "failed": failed.len() }),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "migrated": migrated, "failed": failed }),
+    )))
+}
+
+async fn list_migration_runs(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<MigrationRunRow>>>> {
+    require_platform(&user)?;
+    let rows = sqlx::query_as::<_, MigrationRunRow>(
+        r#"SELECT m.id, m.tenant_id, t.name AS organisation, m.status,
+                  m.from_version, m.to_version, m.error, m.created_at, m.finished_at
+           FROM shared.tenant_migration_runs m
+           JOIN org.tenants t ON t.id = m.tenant_id
+           ORDER BY m.created_at DESC LIMIT 200"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
 }
 
 async fn platform_organization_health(

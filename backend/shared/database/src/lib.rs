@@ -1,4 +1,4 @@
-use axum::extract::Request;
+﻿use axum::extract::Request;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use hrms_security::JwtConfig;
@@ -93,7 +93,8 @@ pub fn tenant_db_name(slug: &str) -> Result<String, ApiError> {
 }
 
 /// Provision a physical database for a tenant. Requires DB credentials with CREATE DATABASE privilege.
-/// Records status in shared.tenant_databases. Safe to re-run (idempotent when already active).
+/// Records every step in shared.provisioning_jobs and the mapping in shared.tenant_databases.
+/// Safe to re-run: an existing database is reused and migrations are idempotent.
 pub async fn provision_tenant_database(
     master: &Db,
     tenant_id: Uuid,
@@ -111,6 +112,35 @@ pub async fn provision_tenant_database(
     .await
     .map_err(map_db_error)?;
 
+    let job: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO shared.provisioning_jobs (tenant_id, status, step, attempts)
+           VALUES ($1, 'running', 'validating',
+                   (SELECT count(*) + 1 FROM shared.provisioning_jobs WHERE tenant_id = $1))
+           RETURNING id"#,
+    )
+    .bind(tenant_id)
+    .fetch_one(master)
+    .await
+    .map_err(map_db_error)?;
+
+    let outcome = provision_steps(master, tenant_id, &db_name, job).await;
+    match &outcome {
+        Ok(_) => job_finish(master, job, "succeeded", "active", None).await,
+        Err(message) => job_finish(master, job, "failed", "failed", Some(message)).await,
+    }
+    outcome.map_err(|message| {
+        tracing::error!(%tenant_id, error = %message, "tenant provisioning failed");
+        ApiError::Internal
+    })
+}
+
+async fn provision_steps(
+    master: &Db,
+    tenant_id: Uuid,
+    db_name: &str,
+    job: Uuid,
+) -> Result<String, String> {
+    job_step(master, job, "creating_database").await;
     let admin_url = std::env::var("DATABASE_ADMIN_URL").unwrap_or_else(|_| database_url());
     let admin = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
@@ -118,74 +148,179 @@ pub async fn provision_tenant_database(
         .connect(&admin_url)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "admin db connect failed");
-            ApiError::Internal
+            mark_failed(master, tenant_id, &e.to_string());
+            e.to_string()
         })?;
 
-    // CREATE DATABASE cannot run inside a transaction; identifier is validated.
+    // CREATE DATABASE cannot run inside a transaction; the identifier is validated.
     let create_sql = format!("CREATE DATABASE \"{}\"", db_name.replace('"', ""));
-    let create_result = sqlx::query(sqlx::AssertSqlSafe(create_sql))
+    if let Err(e) = sqlx::query(sqlx::AssertSqlSafe(create_sql))
         .execute(&admin)
-        .await;
-    if let Err(e) = create_result {
+        .await
+    {
         let already_exists =
             matches!(&e, sqlx::Error::Database(db) if db.code().as_deref() == Some("42P04"));
         if !already_exists {
-            let msg = e.to_string();
-            let _ = sqlx::query("UPDATE shared.tenant_databases SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1")
-                .bind(tenant_id).bind(&msg).execute(master).await;
-            tracing::error!(error = %e, "tenant database creation failed");
-            return Err(ApiError::Internal);
+            mark_failed(master, tenant_id, &e.to_string());
+            return Err(e.to_string());
         }
     }
+    admin.close().await;
 
-    let tenant_url = replace_db_name(&admin_url, &db_name);
-    match connect_and_migrate(&tenant_url).await {
-        Ok(tenant_db) => {
-            // Seed the organisation identity so tenant tables' foreign keys hold.
-            let identity: Result<(String, String), sqlx::Error> =
-                sqlx::query_as("SELECT name, slug FROM org.tenants WHERE id = $1")
-                    .bind(tenant_id)
-                    .fetch_one(master)
-                    .await;
-            let seeded = match identity {
-                Ok((name, slug)) => sqlx::query(
-                    "INSERT INTO org.tenants (id, name, slug) VALUES ($1, $2, $3)
-                     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, slug = EXCLUDED.slug",
-                )
-                .bind(tenant_id)
-                .bind(name)
-                .bind(slug)
-                .execute(&tenant_db)
-                .await
-                .map(|_| ()),
-                Err(e) => Err(e),
-            };
-            tenant_db.close().await;
-            if let Err(e) = seeded {
-                let msg = e.to_string();
-                let _ = sqlx::query("UPDATE shared.tenant_databases SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1")
-                    .bind(tenant_id).bind(&msg).execute(master).await;
-                tracing::error!(error = %e, "tenant identity seed failed");
-                return Err(ApiError::Internal);
-            }
+    job_step(master, job, "applying_migrations").await;
+    let tenant_url = replace_db_name(&admin_url, db_name);
+    let tenant_db = connect_and_migrate(&tenant_url).await.map_err(|e| {
+        mark_failed(master, tenant_id, &e.to_string());
+        e.to_string()
+    })?;
+
+    job_step(master, job, "verifying").await;
+    // Seed the organisation identity so tenant tables' foreign keys hold.
+    let (name, slug): (String, String) = sqlx::query_as("SELECT name, slug FROM org.tenants WHERE id = $1")
+        .bind(tenant_id)
+        .fetch_one(master)
+        .await
+        .map_err(|e| e.to_string())?;
+    let seeded = sqlx::query(
+        "INSERT INTO org.tenants (id, name, slug) VALUES ($1, $2, $3)
+         ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, slug = EXCLUDED.slug",
+    )
+    .bind(tenant_id)
+    .bind(name)
+    .bind(slug)
+    .execute(&tenant_db)
+    .await;
+    let version = schema_version(&tenant_db).await.unwrap_or(0);
+    tenant_db.close().await;
+    seeded.map_err(|e| {
+        mark_failed(master, tenant_id, &e.to_string());
+        e.to_string()
+    })?;
+    if version == 0 {
+        mark_failed(master, tenant_id, "tenant schema is empty");
+        return Err("tenant schema is empty".into());
+    }
+
+    sqlx::query(
+        "UPDATE shared.tenant_databases SET status='active', db_url=$2, last_error=NULL, updated_at=now()
+         WHERE tenant_id=$1",
+    )
+    .bind(tenant_id)
+    .bind(&tenant_url)
+    .execute(master)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(tenant_url)
+}
+
+async fn job_step(master: &Db, job: Uuid, step: &str) {
+    let _ = sqlx::query("UPDATE shared.provisioning_jobs SET step = $2, updated_at = now() WHERE id = $1")
+        .bind(job)
+        .bind(step)
+        .execute(master)
+        .await;
+}
+
+async fn job_finish(master: &Db, job: Uuid, status: &str, step: &str, error: Option<&str>) {
+    let _ = sqlx::query(
+        "UPDATE shared.provisioning_jobs
+         SET status = $2, step = $3, error = $4, updated_at = now(), finished_at = now()
+         WHERE id = $1",
+    )
+    .bind(job)
+    .bind(status)
+    .bind(step)
+    .bind(error)
+    .execute(master)
+    .await;
+}
+
+fn mark_failed(master: &Db, tenant_id: Uuid, error: &str) {
+    let error = error.to_owned();
+    let pool = master.clone();
+    tokio::spawn(async move {
+        let _ = sqlx::query(
+            "UPDATE shared.tenant_databases
+             SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1",
+        )
+        .bind(tenant_id)
+        .bind(&error)
+        .execute(&pool)
+        .await;
+    });
+}
+
+/// Applies pending migrations to one active tenant database and records the run.
+pub async fn migrate_tenant_database(master: &Db, tenant_id: Uuid) -> Result<i64, ApiError> {
+    let db_name: String = sqlx::query_scalar(
+        "SELECT db_name FROM shared.tenant_databases WHERE tenant_id = $1 AND status = 'active'",
+    )
+    .bind(tenant_id)
+    .fetch_optional(master)
+    .await
+    .map_err(map_db_error)?
+    .ok_or_else(|| ApiError::Conflict("tenant database is not active".into()))?;
+
+    let run: Uuid = sqlx::query_scalar(
+        "INSERT INTO shared.tenant_migration_runs (tenant_id, status) VALUES ($1, 'running') RETURNING id",
+    )
+    .bind(tenant_id)
+    .fetch_one(master)
+    .await
+    .map_err(map_db_error)?;
+
+    let options = master.connect_options().as_ref().clone().database(&db_name);
+    let pool = match sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_with(options)
+        .await
+    {
+        Ok(pool) => pool,
+        Err(e) => {
+            let message = e.to_string();
+            let _ = sqlx::query(
+                "UPDATE shared.tenant_migration_runs SET status='failed', error=$2, finished_at=now() WHERE id=$1",
+            )
+            .bind(run)
+            .bind(&message)
+            .execute(master)
+            .await;
+            return Err(ApiError::Internal);
+        }
+    };
+    let from = schema_version(&pool).await.unwrap_or(0);
+    let result = run_migrations(&pool).await;
+    let to = schema_version(&pool).await.unwrap_or(from);
+    pool.close().await;
+
+    match result {
+        Ok(()) => {
+            sqlx::query(
+                "UPDATE shared.tenant_migration_runs
+                 SET status='succeeded', from_version=$2, to_version=$3, finished_at=now() WHERE id=$1",
+            )
+            .bind(run)
+            .bind(from)
+            .bind(to)
+            .execute(master)
+            .await
+            .map_err(map_db_error)?;
+            Ok(to)
         }
         Err(e) => {
-            let msg = e.to_string();
-            let _ = sqlx::query("UPDATE shared.tenant_databases SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1")
-                .bind(tenant_id).bind(&msg).execute(master).await;
-            tracing::error!(error = %e, "tenant database migration failed");
-            return Err(ApiError::Internal);
+            let _ = sqlx::query(
+                "UPDATE shared.tenant_migration_runs
+                 SET status='failed', from_version=$2, error=$3, finished_at=now() WHERE id=$1",
+            )
+            .bind(run)
+            .bind(from)
+            .bind(e.to_string())
+            .execute(master)
+            .await;
+            Err(ApiError::Internal)
         }
     }
-
-    sqlx::query("UPDATE shared.tenant_databases SET status='active', db_url=$2, last_error=NULL, updated_at=now() WHERE tenant_id=$1")
-        .bind(tenant_id)
-        .bind(&tenant_url)
-        .execute(master)
-        .await
-        .map_err(map_db_error)?;
-    Ok(tenant_url)
 }
 
 /// Resolves one tenant's pool without caching (used by the pool manager and by
@@ -411,3 +546,4 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
     }
     next.run(request).await
 }
+

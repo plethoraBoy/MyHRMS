@@ -78,6 +78,27 @@ export function PlatformView() {
     onError: fail,
   });
 
+  const migrateMutation = useMutation({
+    mutationFn: (id: string) => api.migratePlatformTenant(id),
+    onSuccess: (result) => {
+      toast(`Schema at version ${result.data.schema_version}`);
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const migrateAllMutation = useMutation({
+    mutationFn: () => api.migrateAllPlatformTenants(),
+    onSuccess: (result) => {
+      toast(
+        `Migrated ${result.data.migrated.length} tenant(s)` +
+          (result.data.failed.length > 0 ? `, ${result.data.failed.length} failed` : ""),
+      );
+      refresh();
+    },
+    onError: fail,
+  });
+
   const rows = organizations.data?.data ?? [];
   const active = rows.filter((row) => row.status === "active").length;
   const suspended = rows.filter((row) => row.status === "suspended").length;
@@ -158,9 +179,19 @@ export function PlatformView() {
               Provision
             </Button>
           ) : (
-            <Button variant="ghost" size="xs" onClick={() => checkHealth(row.id)}>
-              Health
-            </Button>
+            <>
+              <Button variant="ghost" size="xs" onClick={() => checkHealth(row.id)}>
+                Health
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                disabled={migrateMutation.isPending}
+                onClick={() => migrateMutation.mutate(row.id)}
+              >
+                Migrate
+              </Button>
+            </>
           )}
           <Button
             variant="ghost"
@@ -217,6 +248,17 @@ export function PlatformView() {
       <SectionCard
         title="Organisations"
         description="Each organisation runs in its own PostgreSQL database."
+        action={
+          <Button
+            variant="secondary"
+            size="xs"
+            leadingIcon={RiRefreshLine}
+            disabled={migrateAllMutation.isPending}
+            onClick={() => migrateAllMutation.mutate()}
+          >
+            Migrate all
+          </Button>
+        }
       >
         {organizations.isLoading ? (
           <div className="flex flex-col gap-3 p-5">

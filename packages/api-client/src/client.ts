@@ -671,6 +671,18 @@ export const api = {
     request<{ data: { database: string; status: string; healthy: boolean } }>(
       `/api/v1/platform/organizations/${id}/database-health`,
     ),
+
+  migratePlatformTenant: (id: string) =>
+    request<{ data: { tenant_id: string; schema_version: number } }>(
+      `/api/v1/platform/migrations/tenants/${id}`,
+      { method: "POST" },
+    ),
+
+  migrateAllPlatformTenants: () =>
+    request<{ data: { migrated: unknown[]; failed: string[] } }>(
+      "/api/v1/platform/migrations/all",
+      { method: "POST" },
+    ),
 };
 
 export type { AuditEntry };
