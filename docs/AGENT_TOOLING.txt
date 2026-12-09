@@ -1,0 +1,105 @@
+HRMS AGENT TOOLING
+==================
+
+OpenCode configuration (global opencode.json)
+---------------------------------------------
+
+Plugins
+-------
+- opencode-matt-pocock-skills
+- ecc-universal
+- @dietrichgebert/ponytail
+
+MCP servers
+-----------
+- supabase        (remote)  - Supabase docs, database, debugging, functions, storage...
+- figma           (remote)  - Figma design access
+- playwright      (local)   - Browser automation via @playwright/mcp
+- rust-anything   (local)   - TS/JS/Python/C/Go... to Rust migration toolkit
+- dbx             (local)   - Database explorer/query server (@dbx-app/mcp-server)
+
+Note: the in-app browser and the global `search` function are built-in tools,
+not MCP servers.
+
+
+Skills available in this session
+--------------------------------
+
+Meta / workflow
+- using-agent-skills
+- opencode
+- interview-me
+- idea-refine
+- spec-driven-development
+- planning-and-task-breakdown
+- incremental-implementation
+- doubt-driven-development
+- context-engineering
+- constraint-driven-development
+- ponytail (lazy senior dev mode)
+- ponytail-audit
+- ponytail-review
+- ponytail-debt
+- ponytail-gain
+- ponytail-help
+
+Frontend / design
+- frontend-ui-engineering
+- design-taste-frontend
+- landing-page-design
+- unSlop / unslop
+- unslop-ui
+- antislop
+- antislop-ui
+- antislop-code
+- antislop-copywriting
+- antislop-human
+- antislop-layoutmobile
+- emil-design-eng
+- apple-design
+- figma-designer
+- accessibility-engineering
+- break-ui
+
+Animation / motion
+- animate
+- animate-expo
+- animation-performance
+- animation-vocabulary
+- choreograph
+- find-animation-opportunities
+- improve-animations
+- remove-animations
+- gestures
+- mobile-native
+
+Backend / data / API
+- api-and-interface-design
+- rust-anything
+- security-and-hardening
+- observability-and-instrumentation
+- performance-optimization
+- deprecation-and-migration
+- documentation-and-adrs
+- microsoft-foundry
+- stack-diagram
+
+Testing / quality
+- test-driven-development
+- code-review-and-quality
+- code-simplification
+- debugging-and-error-recovery
+- browser-testing-with-devtools
+- browser
+- playwright-cli
+
+Delivery / ops
+- git-workflow-and-versioning
+- ci-cd-and-automation
+- shipping-and-launch
+- preflight
+- report
+
+Language-specific
+- write-swift
+- ask-sonner
