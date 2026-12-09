@@ -11,6 +11,12 @@ use uuid::Uuid;
 
 pub type Db = sqlx::PgPool;
 
+mod provisioning;
+pub use provisioning::{
+    encrypt_secret, provider_kind, remove_local_server_container, resolve_secret,
+    verify_tenant_database,
+};
+
 pub fn database_url() -> String {
     std::env::var("DATABASE_URL")
         .unwrap_or_else(|_| "postgres://hrms:change-me-in-local-dev@localhost:5432/hrms".to_owned())
@@ -49,15 +55,19 @@ pub async fn schema_version(db: &Db) -> Result<i64, sqlx::Error> {
 /// Falls back to the default DATABASE_URL when no active per-tenant mapping exists,
 /// preserving the current single-database deployment.
 pub async fn resolve_tenant_database_url(master: &Db, tenant_id: Uuid) -> Result<String, ApiError> {
-    let row: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT status, db_url FROM shared.tenant_databases WHERE tenant_id = $1")
-            .bind(tenant_id)
-            .fetch_optional(master)
-            .await
-            .map_err(map_db_error)?;
+    let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT status, db_url, secret_ref FROM shared.tenant_databases WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(master)
+    .await
+    .map_err(map_db_error)?;
     match row {
-        Some((status, Some(url))) if status == "active" => Ok(url),
-        Some((status, _)) if status == "suspended" => Err(ApiError::Forbidden),
+        Some((status, Some(url), _)) if status == "active" => Ok(url),
+        Some((status, None, Some(secret))) if status == "active" => {
+            resolve_secret(master, &secret).await
+        }
+        Some((status, _, _)) if status == "suspended" => Err(ApiError::Forbidden),
         _ => Ok(database_url()),
     }
 }
@@ -129,7 +139,10 @@ pub async fn provision_tenant_database(
     let outcome = provision_steps(master, tenant_id, &db_name, job).await;
     match &outcome {
         Ok(_) => job_finish(master, job, "succeeded", "active", None).await,
-        Err(message) => job_finish(master, job, "failed", "failed", Some(message)).await,
+        Err(message) => {
+            provisioning::cleanup_server(master, tenant_id).await;
+            job_finish(master, job, "failed", "failed", Some(message)).await
+        }
     }
     outcome.map_err(|message| {
         tracing::error!(%tenant_id, error = %message, "tenant provisioning failed");
@@ -143,39 +156,19 @@ async fn provision_steps(
     db_name: &str,
     job: Uuid,
 ) -> Result<String, String> {
-    job_step(master, job, "creating_database").await;
-    let admin_url = std::env::var("DATABASE_ADMIN_URL").unwrap_or_else(|_| database_url());
-    let admin = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(&admin_url)
+    job_step(master, job, "provisioning_server").await;
+    let slug: String = sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
+        .bind(tenant_id)
+        .fetch_one(master)
         .await
-        .map_err(|e| {
-            mark_failed(master, tenant_id, &e.to_string());
-            e.to_string()
-        })?;
-
-    // CREATE DATABASE cannot run inside a transaction; the identifier is validated.
-    let create_sql = format!("CREATE DATABASE \"{}\"", db_name.replace('"', ""));
-    if let Err(e) = sqlx::query(sqlx::AssertSqlSafe(create_sql))
-        .execute(&admin)
-        .await
-    {
-        let already_exists =
-            matches!(&e, sqlx::Error::Database(db) if db.code().as_deref() == Some("42P04"));
-        if !already_exists {
-            mark_failed(master, tenant_id, &e.to_string());
-            return Err(e.to_string());
-        }
-    }
-    admin.close().await;
+        .map_err(|e| e.to_string())?;
+    let (server_id, tenant_url) =
+        provisioning::provision_server(master, tenant_id, &slug, db_name).await?;
 
     job_step(master, job, "applying_migrations").await;
-    let tenant_url = replace_db_name(&admin_url, db_name);
-    let tenant_db = connect_and_migrate(&tenant_url).await.map_err(|e| {
-        mark_failed(master, tenant_id, &e.to_string());
-        e.to_string()
-    })?;
+    let tenant_db = connect_and_migrate(&tenant_url)
+        .await
+        .map_err(|e| e.to_string())?;
 
     job_step(master, job, "verifying").await;
     // Seed the organisation identity so tenant tables' foreign keys hold.
@@ -194,26 +187,49 @@ async fn provision_steps(
     .bind(slug)
     .execute(&tenant_db)
     .await;
-    let version = schema_version(&tenant_db).await.unwrap_or(0);
-    tenant_db.close().await;
-    seeded.map_err(|e| {
-        mark_failed(master, tenant_id, &e.to_string());
-        e.to_string()
-    })?;
-    if version == 0 {
-        mark_failed(master, tenant_id, "tenant schema is empty");
-        return Err("tenant schema is empty".into());
+    if let Err(error) = seeded {
+        tenant_db.close().await;
+        return Err(error.to_string());
     }
+    provisioning::verify_tenant_database(&tenant_db, tenant_id)
+        .await
+        .map_err(|e| format!("tenant verification failed: {e:?}"))?;
+    tenant_db.close().await;
+
+    let secret_ref = encrypt_secret(master, &tenant_url)
+        .await
+        .map_err(|e| format!("cannot store tenant credentials: {e:?}"))?;
+    let username = tenant_url
+        .parse::<sqlx::postgres::PgConnectOptions>()
+        .map(|options| options.get_username().to_string())
+        .map_err(|_| "invalid tenant connection url".to_string())?;
 
     sqlx::query(
-        "UPDATE shared.tenant_databases SET status='active', db_url=$2, last_error=NULL, updated_at=now()
+        "UPDATE shared.tenant_databases
+         SET status='active', db_url=NULL, username=$2, secret_ref=$3, server_id=$4,
+             last_error=NULL, updated_at=now()
          WHERE tenant_id=$1",
     )
     .bind(tenant_id)
-    .bind(&tenant_url)
+    .bind(&username)
+    .bind(&secret_ref)
+    .bind(server_id)
     .execute(master)
     .await
     .map_err(|e| e.to_string())?;
+    sqlx::query("UPDATE shared.database_servers SET status='active', updated_at=now() WHERE id=$1")
+        .bind(server_id)
+        .execute(master)
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = sqlx::query(
+        "INSERT INTO shared.tenant_infrastructure_events (tenant_id, server_id, event)
+         VALUES ($1, $2, 'server.active')",
+    )
+    .bind(tenant_id)
+    .bind(server_id)
+    .execute(master)
+    .await;
     Ok(tenant_url)
 }
 
@@ -241,32 +257,8 @@ async fn job_finish(master: &Db, job: Uuid, status: &str, step: &str, error: Opt
     .await;
 }
 
-fn mark_failed(master: &Db, tenant_id: Uuid, error: &str) {
-    let error = error.to_owned();
-    let pool = master.clone();
-    tokio::spawn(async move {
-        let _ = sqlx::query(
-            "UPDATE shared.tenant_databases
-             SET status='failed', last_error=$2, updated_at=now() WHERE tenant_id=$1",
-        )
-        .bind(tenant_id)
-        .bind(&error)
-        .execute(&pool)
-        .await;
-    });
-}
-
 /// Applies pending migrations to one active tenant database and records the run.
 pub async fn migrate_tenant_database(master: &Db, tenant_id: Uuid) -> Result<i64, ApiError> {
-    let db_name: String = sqlx::query_scalar(
-        "SELECT db_name FROM shared.tenant_databases WHERE tenant_id = $1 AND status = 'active'",
-    )
-    .bind(tenant_id)
-    .fetch_optional(master)
-    .await
-    .map_err(map_db_error)?
-    .ok_or_else(|| ApiError::Conflict("tenant database is not active".into()))?;
-
     let run: Uuid = sqlx::query_scalar(
         "INSERT INTO shared.tenant_migration_runs (tenant_id, status) VALUES ($1, 'running') RETURNING id",
     )
@@ -275,24 +267,17 @@ pub async fn migrate_tenant_database(master: &Db, tenant_id: Uuid) -> Result<i64
     .await
     .map_err(map_db_error)?;
 
-    let options = master.connect_options().as_ref().clone().database(&db_name);
-    let pool = match sqlx::postgres::PgPoolOptions::new()
-        .max_connections(2)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect_with(options)
-        .await
-    {
+    let pool = match pool_for_tenant(master, tenant_id, 2).await {
         Ok(pool) => pool,
-        Err(e) => {
-            let message = e.to_string();
+        Err(error) => {
             let _ = sqlx::query(
                 "UPDATE shared.tenant_migration_runs SET status='failed', error=$2, finished_at=now() WHERE id=$1",
             )
             .bind(run)
-            .bind(&message)
+            .bind(format!("{error:?}"))
             .execute(master)
             .await;
-            return Err(ApiError::Internal);
+            return Err(error);
         }
     };
     let from = schema_version(&pool).await.unwrap_or(0);
@@ -337,36 +322,44 @@ pub async fn pool_for_tenant(
     tenant_id: Uuid,
     max_connections: u32,
 ) -> Result<Db, ApiError> {
-    let row: Option<(String, Option<String>, String)> = sqlx::query_as(
-        "SELECT status, db_url, db_name FROM shared.tenant_databases WHERE tenant_id = $1",
+    let row: Option<(String, Option<String>, String, Option<String>)> = sqlx::query_as(
+        "SELECT status, db_url, db_name, secret_ref FROM shared.tenant_databases WHERE tenant_id = $1",
     )
     .bind(tenant_id)
     .fetch_optional(master)
     .await
     .map_err(map_db_error)?;
 
+    let invalid_url = |e: sqlx::Error| {
+        tracing::error!(error = %e, %tenant_id, "invalid tenant database url");
+        ApiError::Internal
+    };
     let options = match row {
-        Some((status, Some(url), _)) if status == "active" => url
+        Some((status, Some(url), _, _)) if status == "active" => url
             .parse::<sqlx::postgres::PgConnectOptions>()
-            .map_err(|e| {
-                tracing::error!(error = %e, %tenant_id, "invalid tenant database url");
-                ApiError::Internal
-            })?,
-        // Credentials stay in the environment: reuse the master connection
-        // options and only switch the database name.
-        Some((status, None, db_name)) if status == "active" => {
+            .map_err(invalid_url)?,
+        // Dedicated server credentials are stored encrypted in the registry.
+        Some((status, None, _, Some(secret_ref))) if status == "active" => {
+            resolve_secret(master, &secret_ref)
+                .await?
+                .parse::<sqlx::postgres::PgConnectOptions>()
+                .map_err(invalid_url)?
+        }
+        // Legacy rows keep credentials in the environment: reuse the master
+        // connection options and only switch the database name.
+        Some((status, None, db_name, None)) if status == "active" => {
             master.connect_options().as_ref().clone().database(&db_name)
         }
-        Some((status, _, _)) if status == "suspended" => return Err(ApiError::Forbidden),
-        Some((status, _, _)) if status == "provisioning" || status == "pending" => {
+        Some((status, _, _, _)) if status == "suspended" => return Err(ApiError::Forbidden),
+        Some((status, _, _, _)) if status == "provisioning" || status == "pending" => {
             return Err(ApiError::Conflict("tenant database is provisioning".into()));
         }
-        Some((status, _, _)) if status == "failed" => {
+        Some((status, _, _, _)) if status == "failed" => {
             return Err(ApiError::Conflict(
                 "tenant database provisioning failed".into(),
             ));
         }
-        Some((status, _, _)) => {
+        Some((status, _, _, _)) => {
             return Err(ApiError::Conflict(format!(
                 "tenant database unavailable: {status}"
             )));
@@ -388,14 +381,6 @@ pub async fn pool_for_tenant(
             tracing::error!(error = %e, %tenant_id, "tenant db connect failed");
             ApiError::Internal
         })
-}
-
-fn replace_db_name(url: &str, db_name: &str) -> String {
-    if let Some((base, _)) = url.rsplit_once('/') {
-        format!("{}/{}", base, db_name)
-    } else {
-        url.to_string()
-    }
 }
 
 /// Transactional outbox: call with the *same* executor used by the business write.

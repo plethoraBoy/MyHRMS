@@ -209,7 +209,19 @@ async fn platform_organisation_api_provisions_a_real_tenant_database(db: PgPool)
         "tenant HR is not platform admin"
     );
 
-    let platform = token(tenant, &["super_admin"], &["*"]);
+    // Platform authority belongs to the platform tenant, not a customer tenant.
+    let customer_super = token(tenant, &["super_admin"], &["*"]);
+    let (status, _) = send(
+        app(db.clone()),
+        "GET",
+        "/api/v1/platform/organizations",
+        &customer_super,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "customer super_admin is not platform staff");
+    let platform_tenant = seed_tenant(&db, "platform").await;
+    let platform = token(platform_tenant, &["super_admin"], &["*"]);
     let slug = format!("testorg-{}", &Uuid::new_v4().simple().to_string()[..8]);
     let (status, body) = send(
         app(db.clone()),
@@ -228,15 +240,13 @@ async fn platform_organisation_api_provisions_a_real_tenant_database(db: PgPool)
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let id: Uuid = body["data"]["id"].as_str().unwrap().parse().unwrap();
     let db_name = body["data"]["db_name"].as_str().unwrap().to_string();
-    assert_eq!(db_name, format!("hrms_{}", slug.replace('-', "_")));
+    assert_eq!(db_name, format!("{}_hrms", slug.replace('-', "_")));
     assert_eq!(body["data"]["db_status"], "active");
 
-    // The tenant database really received the schema and the initial administrator.
-    let base = std::env::var("DATABASE_URL").unwrap();
-    let (head, _) = base.rsplit_once('/').unwrap();
-    let tenant_pool = hrms_database::connect_and_migrate(&format!("{head}/{db_name}"))
-        .await
-        .expect("connect to provisioned tenant database");
+    // The tenant database really received the schema and the initial administrator,
+    // resolved through the same pool manager the services use.
+    let pools = hrms_database::TenantPools::new(db.clone(), 2);
+    let tenant_pool = pools.pool_for(id).await.expect("resolve provisioned tenant");
     let admins: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM auth.users u
          JOIN auth.user_roles ur ON ur.user_id = u.id
@@ -276,11 +286,8 @@ async fn platform_organisation_api_provisions_a_real_tenant_database(db: PgPool)
             .unwrap();
     assert_eq!(db_status, "suspended");
 
-    tenant_pool.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"
-    )))
-    .execute(&db)
-    .await
-    .unwrap();
+    pools.evict(id).await;
+    hrms_database::remove_local_server_container(&db_name)
+        .await
+        .expect("remove the test tenant container");
 }
