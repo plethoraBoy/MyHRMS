@@ -613,3 +613,9 @@ export interface AnnouncementRow {
   ends_at: string | null;
   created_at: string;
 }
+
+export interface ServiceHealthRow {
+  service: string;
+  port: number;
+  url: string;
+}

@@ -18,6 +18,7 @@ import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/
 import type {
   AnnouncementRow,
   DatabaseServerRow,
+  ServiceHealthRow,
   InvoiceRow,
   MigrationRunRow,
   PlatformAuditRow,
@@ -33,6 +34,7 @@ import { api, ApiError } from "@workspace/api-client/client";
 import {
   usePlatformAuditLogs,
   usePlatformDatabaseServers,
+  usePlatformServiceHealth,
   usePlatformInvoices,
   usePlatformMigrationRuns,
   usePlatformModuleAssignments,
@@ -68,6 +70,8 @@ export function PlatformView() {
   const migrations = usePlatformMigrationRuns();
   const servers = usePlatformDatabaseServers();
   const audit = usePlatformAuditLogs();
+  const serviceHealth = usePlatformServiceHealth();
+  const serviceRows: ServiceHealthRow[] = serviceHealth.data?.data ?? [];
   const subscriptions = usePlatformSubscriptions();
   const subscriptionRows: SubscriptionRow[] = subscriptions.data?.data ?? [];
   const [subscriptionEdit, setSubscriptionEdit] = useState<{
@@ -611,6 +615,25 @@ export function PlatformView() {
                 >
                   Manage
                 </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Microservices" description="Gateway and domain services on this platform.">
+        {serviceHealth.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : serviceHealth.isError ? (
+          <ErrorState message="Service registry is unavailable." />
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {serviceRows.map((service) => (
+              <li key={service.service} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
+                <StatusBadge tone="neutral">{service.service}</StatusBadge>
+                <p className="text-caption-1-regular text-text-tertiary">
+                  port {service.port} - {service.url}
+                </p>
               </li>
             ))}
           </ul>

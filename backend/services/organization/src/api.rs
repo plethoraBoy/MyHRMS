@@ -228,6 +228,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         )
         .route("/api/v1/platform/audit-logs", get(platform_audit_logs))
         .route(
+            "/api/v1/platform/service-health",
+            get(platform_service_health),
+        )
+        .route(
             "/api/v1/platform/invoices",
             get(list_invoices).post(create_invoice),
         )
@@ -277,6 +281,46 @@ async fn metrics(Extension(db): Extension<Db>) -> String {
     format!(
         "# TYPE hrms_db_pool_connections gauge\\nhrms_db_pool_connections {size}\\n# TYPE hrms_db_pool_idle gauge\\nhrms_db_pool_idle {idle}\\n"
     )
+}
+
+#[derive(Serialize)]
+struct ServiceHealthRow {
+    service: &'static str,
+    port: u16,
+    url: String,
+}
+
+const SERVICES: &[(&str, u16)] = &[
+    ("gateway", 8080),
+    ("auth", 8081),
+    ("organization", 8082),
+    ("employee", 8083),
+    ("leave", 8084),
+    ("notification", 8085),
+    ("attendance", 8086),
+    ("payroll", 8087),
+    ("recruitment", 8088),
+    ("performance", 8089),
+    ("learning", 8090),
+    ("expense", 8091),
+    ("servicedesk", 8092),
+    ("onboarding", 8093),
+];
+
+async fn platform_service_health(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<ServiceHealthRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = SERVICES
+        .iter()
+        .map(|(name, port)| ServiceHealthRow {
+            service: name,
+            port: *port,
+            url: format!("http://{name}:{port}"),
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(rows)))
 }
 
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {

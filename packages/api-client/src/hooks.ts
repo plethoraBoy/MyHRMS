@@ -421,3 +421,12 @@ export function usePlatformAnnouncements(enabled = true) {
 export function useSessions(enabled = true) {
   return useQuery({ queryKey: ["auth", "sessions"], queryFn: () => api.sessions(), enabled });
 }
+
+export function usePlatformServiceHealth(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "service-health"],
+    queryFn: () => api.platformServiceHealth(),
+    enabled,
+    refetchInterval: 15000,
+  });
+}

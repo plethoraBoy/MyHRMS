@@ -41,6 +41,7 @@
   PlatformAuditRow,
   PlatformOrganization,
   ProvisioningJobRow,
+  ServiceHealthRow,
   SessionRow,
   SubscriptionRow,
   SupportCommentRow,
@@ -746,6 +747,9 @@ export const api = {
     request<{ data: DatabaseServerRow[] }>("/api/v1/platform/database-servers"),
 
   platformAuditLogs: () => request<{ data: PlatformAuditRow[] }>("/api/v1/platform/audit-logs"),
+
+  platformServiceHealth: () =>
+    request<{ data: ServiceHealthRow[] }>("/api/v1/platform/service-health"),
 
   platformSubscriptions: () =>
     request<{ data: SubscriptionRow[] }>("/api/v1/platform/subscriptions"),
