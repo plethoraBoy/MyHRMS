@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -27,7 +27,7 @@ import { useUnreadNotificationCount } from "@workspace/api-client/hooks";
 import { api } from "@workspace/api-client/client";
 
 import { useAuth } from "@/lib/auth-store";
-import { type NavItem, titleFor, visibleSections } from "@/lib/navigation";
+import { type NavItem, isPlatformWorkspace, titleFor, visibleSectionsForWorkspace } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
 
 function ThemeToggle() {
@@ -65,7 +65,7 @@ function NavList({
   collapsed = false,
 }: {
   pathname: string;
-  sections: ReturnType<typeof visibleSections>;
+  sections: ReturnType<typeof visibleSectionsForWorkspace>;
   collapsed?: boolean;
 }) {
   const renderLink = ({ href, label, icon: Icon }: NavItem) => {
@@ -146,7 +146,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const clear = useAuth((state) => state.clear);
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const sections = visibleSections(
+  const sections = visibleSectionsForWorkspace(
     user?.permissions ?? [],
     user?.roles ?? [],
     user?.tenantSlug,
@@ -329,3 +329,4 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+

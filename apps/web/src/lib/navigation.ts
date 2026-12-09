@@ -4,7 +4,10 @@
   RiBuilding2Line,
   RiCalendarCheckLine,
   RiDashboardLine,
+  RiDatabase2Line,
+  RiHeartPulseLine,
   RiKey2Line,
+  RiRefreshLine,
   RiMoneyDollarCircleLine,
   RiMoneyRupeeCircleLine,
   RiPaletteLine,
@@ -72,7 +75,79 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
 ];
 
+/** Platform administration sidebar sections (control plane only). */
+export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
+  {
+    label: "Overview",
+    items: [
+      { href: "/platform", label: "Dashboard", icon: RiDashboardLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform#analytics", label: "Platform Analytics", icon: RiDashboardLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform#health", label: "System Health", icon: RiHeartPulseLine, roles: ["super_admin"], platformOnly: true },
+    ],
+  },
+  {
+    label: "Tenant Management",
+    items: [
+      { href: "/platform", label: "All Organizations", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/employees", label: "Tenant Administrators", icon: RiTeamLine, tenantOnly: true },
+      { href: "/access", label: "Tenant Support Access", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
+    ],
+  },
+  {
+    label: "Infrastructure",
+    items: [
+      { href: "/platform#servers", label: "Database Servers", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform#provisioning", label: "Server Provisioning", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform#health", label: "Database Health", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform#migrations", label: "Database Migrations", icon: RiRefreshLine, roles: ["super_admin"], platformOnly: true },
+    ],
+  },
+  {
+    label: "Subscriptions & Billing",
+    items: [
+      { href: "/platform#subscriptions", label: "Tenant Subscriptions", icon: RiMoneyDollarCircleLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform#invoices", label: "Invoices", icon: RiMoneyRupeeCircleLine, roles: ["super_admin"], platformOnly: true },
+    ],
+  },
+  {
+    label: "Security & Compliance",
+    items: [
+      { href: "/platform#audit", label: "Audit Logs", icon: RiKey2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/settings", label: "Platform Settings", icon: RiSettings3Line, platformOnly: true },
+    ],
+  },
+  {
+    label: "Support Management",
+    items: [
+      { href: "/platform#support", label: "Support Tickets", icon: RiQuestionAnswerLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform#announcements", label: "Announcements", icon: RiQuestionAnswerLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/servicedesk", label: "Service Requests", icon: RiQuestionAnswerLine, tenantOnly: true },
+    ],
+  },
+];
+
 export const NAV = NAV_SECTIONS.flatMap((section) => section.items);
+
+// The two workspaces use independent sidebars: the platform operator sees the
+// SaaS console; customer workspaces see their HR modules.
+export function visibleSectionsForWorkspace(
+  permissions: readonly string[],
+  roles: readonly string[],
+  tenantSlug: string | undefined,
+) {
+  return isPlatformWorkspace(tenantSlug)
+    ? PLATFORM_SECTIONS.map((section) => ({
+        ...section,
+        items: section.items.filter(
+          (item) =>
+            (!item.permission || hasPermission(permissions, item.permission)) &&
+            (!item.roles || item.roles.some((role) => roles.includes(role))) &&
+            (!item.platformOnly || isPlatformWorkspace(tenantSlug)) &&
+            (!item.tenantOnly || !isPlatformWorkspace(tenantSlug)),
+        ),
+      })).filter((section) => section.items.length > 0)
+    : visibleSections(permissions, roles, tenantSlug);
+}
 
 /** The SaaS operator's workspace. Everything platform-level is gated on it. */
 export const PLATFORM_TENANT_SLUG = "platform";
