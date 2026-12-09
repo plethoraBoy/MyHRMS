@@ -618,4 +618,11 @@ export interface ServiceHealthRow {
   service: string;
   port: number;
   url: string;
+  status: string;
+}
+
+export interface PlatformSettingRow {
+  key: string;
+  value: string;
+  updated_at: string;
 }

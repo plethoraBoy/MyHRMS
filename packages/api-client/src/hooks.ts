@@ -430,3 +430,11 @@ export function usePlatformServiceHealth(enabled = true) {
     refetchInterval: 15000,
   });
 }
+
+export function usePlatformSettings(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "settings"],
+    queryFn: () => api.platformSettings(),
+    enabled,
+  });
+}

@@ -231,6 +231,11 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/platform/service-health",
             get(platform_service_health),
         )
+        .route("/api/v1/platform/settings", get(list_platform_settings))
+        .route(
+            "/api/v1/platform/settings/{key}",
+            axum::routing::put(upsert_platform_setting),
+        )
         .route(
             "/api/v1/platform/invoices",
             get(list_invoices).post(create_invoice),
@@ -288,6 +293,7 @@ struct ServiceHealthRow {
     service: &'static str,
     port: u16,
     url: String,
+    status: String,
 }
 
 const SERVICES: &[(&str, u16)] = &[
@@ -312,15 +318,104 @@ async fn platform_service_health(
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<Vec<ServiceHealthRow>>>> {
     require_platform(&user, &db).await?;
-    let rows = SERVICES
-        .iter()
-        .map(|(name, port)| ServiceHealthRow {
+    let mut rows = Vec::with_capacity(SERVICES.len());
+    for (name, port) in SERVICES {
+        // Local dev and docker-compose both expose services on localhost.
+        let url = format!("http://localhost:{port}/health/live");
+        let probe =
+            tokio::time::timeout(std::time::Duration::from_millis(800), reqwest::get(&url)).await;
+        let status = match probe {
+            Ok(Ok(response)) => {
+                if response.status().is_success() {
+                    "healthy".to_string()
+                } else {
+                    format!("unhealthy ({})", response.status())
+                }
+            }
+            Ok(Err(_)) => "unreachable".to_string(),
+            Err(_) => "timeout".to_string(),
+        };
+        rows.push(ServiceHealthRow {
             service: name,
             port: *port,
-            url: format!("http://{name}:{port}"),
-        })
-        .collect();
+            url: format!("http://localhost:{port}"),
+            status,
+        });
+    }
     Ok(Json(ApiResponse::new(rows)))
+}
+
+#[derive(Serialize, FromRow)]
+struct PlatformSettingRow {
+    key: String,
+    value: String,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SettingBody {
+    value: String,
+}
+
+/// Secret-looking keys are refused outright so this endpoint can never become
+/// a credential store; secrets belong in deployment environment variables.
+fn is_secret_key(key: &str) -> bool {
+    let key = key.to_lowercase();
+    key.contains("password")
+        || key.contains("secret")
+        || key.contains("token")
+        || key.contains("api_key")
+        || key.contains("apikey")
+}
+
+async fn list_platform_settings(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<PlatformSettingRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, PlatformSettingRow>(
+        "SELECT key, value, updated_at FROM shared.platform_settings ORDER BY key",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn upsert_platform_setting(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(key): Path<String>,
+    Json(body): Json<SettingBody>,
+) -> ApiResult<StatusCode> {
+    require_platform(&user, &db).await?;
+    let key = non_empty(&key, "key")?.to_owned();
+    if is_secret_key(&key) {
+        return Err(ApiError::Validation(
+            "secret settings belong in deployment configuration, not this API".into(),
+        ));
+    }
+    sqlx::query(
+        r#"INSERT INTO shared.platform_settings (key, value, updated_by)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (key) DO UPDATE
+           SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()"#,
+    )
+    .bind(&key)
+    .bind(body.value.trim())
+    .bind(user.user_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.setting.updated",
+        user.tenant_id(),
+        serde_json::json!({ "key": key }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {

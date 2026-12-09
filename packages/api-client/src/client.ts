@@ -40,6 +40,7 @@
   ProductModuleRow,
   PlatformAuditRow,
   PlatformOrganization,
+  PlatformSettingRow,
   ProvisioningJobRow,
   ServiceHealthRow,
   SessionRow,
@@ -750,6 +751,14 @@ export const api = {
 
   platformServiceHealth: () =>
     request<{ data: ServiceHealthRow[] }>("/api/v1/platform/service-health"),
+
+  platformSettings: () => request<{ data: PlatformSettingRow[] }>("/api/v1/platform/settings"),
+
+  setPlatformSetting: (key: string, value: string) =>
+    request<void>(`/api/v1/platform/settings/${encodeURIComponent(key)}`, {
+      method: "PUT",
+      body: { value },
+    }),
 
   platformSubscriptions: () =>
     request<{ data: SubscriptionRow[] }>("/api/v1/platform/subscriptions"),

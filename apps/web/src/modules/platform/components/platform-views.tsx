@@ -20,6 +20,7 @@ import type {
   DatabaseServerRow,
   InvoiceRow,
   PlatformOrganization,
+  PlatformSettingRow,
   ProductModuleRow,
   ServiceHealthRow,
   ProvisioningJobRow,
@@ -37,6 +38,7 @@ import {
   usePlatformModules,
   usePlatformOrganizations,
   usePlatformProvisioningJobs,
+  usePlatformSettings,
   usePlatformServiceHealth,
   usePlatformSubscriptions,
   useSupportTicketComments,
@@ -654,30 +656,53 @@ export function SupportView() {
 }
 
 export function SettingsPlatformView() {
+  const queryClient = useQueryClient();
+  const settings = usePlatformSettings();
+  const rows: PlatformSettingRow[] = settings.data?.data ?? [];
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
-  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: () => api.setPlatformSetting(key.trim(), value),
+    onSuccess: () => {
+      setKey("");
+      setValue("");
+      setError(null);
+      toast("Setting saved");
+      queryClient.invalidateQueries({ queryKey: ["platform", "settings"] });
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to save setting"),
+  });
+
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Platform settings" description="Platform configuration is stored in the control plane database." />
-      <SectionCard title="Configuration" description="Environment-driven settings such as provider, branding and SMTP are read at service startup.">
+      <PageHeader title="Platform settings" description="Key/value configuration stored in the control plane database." />
+      <SectionCard title="Stored settings" description="Secret-looking keys are refused; credentials stay in deployment configuration.">
         <div className="flex flex-col gap-3 p-5">
-          <p className="text-body-2-regular text-text-secondary">
-            Secrets and credentials are never returned to the browser. Update them through deployment configuration and restart the affected service.
-          </p>
-          <Input label="Setting key" value={key} onChange={setKey} placeholder="e.g. provider" />
+          {settings.isLoading ? (
+            <Skeleton shape="text" className="h-10 w-full" />
+          ) : rows.length === 0 ? (
+            <EmptyState icon={RiInboxLine} title="No settings stored yet" />
+          ) : (
+            <ul className="divide-y divide-separator-border rounded-xl border border-border-button-default">
+              {rows.map((row) => (
+                <li key={row.key} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <span className="text-body-2-medium text-text-primary">{row.key}</span>
+                  <span className="min-w-0 flex-1 truncate text-body-2-regular text-text-secondary">{row.value}</span>
+                  <span className="text-caption-1-regular text-text-tertiary">{new Date(row.updated_at).toLocaleString()}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+          <Input label="Setting key" value={key} onChange={setKey} placeholder="e.g. support.email" />
           <Input label="Value" value={value} onChange={setValue} />
           <div>
-            <Button
-              variant="primary"
-              size="small"
-              disabled={!key.trim() || !value.trim()}
-              onClick={() => setNote(`"${key.trim()}" is documented here for operators; apply it via deployment configuration and restart.`)}
-            >
-              Record guidance
+            <Button variant="primary" size="small" disabled={!key.trim() || save.isPending} onClick={() => save.mutate()}>
+              {save.isPending ? "Saving..." : "Save setting"}
             </Button>
           </div>
-          {note && <p className="text-body-2-regular text-text-secondary">{note}</p>}
         </div>
       </SectionCard>
     </div>
