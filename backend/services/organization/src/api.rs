@@ -4,9 +4,7 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
-use hrms_database::{
-    Db, health, map_db_error, migrate_tenant_database, provision_tenant_database,
-};
+use hrms_database::{Db, health, map_db_error, migrate_tenant_database, provision_tenant_database};
 use hrms_security::{AuthUser, InternalAuth, InternalToken, JwtConfig, hash_password, require};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -99,6 +97,18 @@ fn require_platform(user: &AuthUser) -> ApiResult<()> {
     }
 }
 
+/// The platform tenant (the SaaS operator's own identity) always uses the
+/// master database; mapping it to a tenant database would lock out platform
+/// sign-in.
+fn ensure_provisionable(slug: &str) -> ApiResult<()> {
+    if slug == "platform" {
+        return Err(ApiError::Validation(
+            "the platform tenant always uses the master database".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_slug(slug: &str) -> ApiResult<String> {
     let slug = slug.trim().to_lowercase();
     if slug.len() < 2
@@ -164,18 +174,12 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/platform/tenants/{id}/verify-database",
             post(verify_tenant_database),
         )
-        .route(
-            "/api/v1/platform/migrations",
-            get(list_migration_runs),
-        )
+        .route("/api/v1/platform/migrations", get(list_migration_runs))
         .route(
             "/api/v1/platform/migrations/tenants/{id}",
             post(migrate_one_tenant),
         )
-        .route(
-            "/api/v1/platform/migrations/all",
-            post(migrate_all_tenants),
-        )
+        .route("/api/v1/platform/migrations/all", post(migrate_all_tenants))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
@@ -537,6 +541,7 @@ async fn provision_platform_organization(
         .await
         .map_err(map_db_error)?
         .ok_or(ApiError::NotFound)?;
+    ensure_provisionable(&slug)?;
     provision_tenant_database(&db, id, &slug).await?;
     platform_audit(
         &db,
@@ -568,6 +573,22 @@ async fn set_platform_organization_status(
         return Err(ApiError::Validation(
             "status must be active or suspended".into(),
         ));
+    }
+    // Protect the default/platform organization from being suspended.
+    if status == "suspended" {
+        let slug: Option<String> = sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
+        if let Some(slug) = slug {
+            let s = slug.to_lowercase();
+            if s == "platform" || s == "default" {
+                return Err(ApiError::Validation(
+                    "Cannot suspend the default/platform organization.".into(),
+                ));
+            }
+        }
     }
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let updated = sqlx::query("UPDATE org.tenants SET status = $2 WHERE id = $1")
@@ -712,17 +733,19 @@ async fn retry_provisioning_job(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<ProvisioningJobRow>>> {
     require_platform(&user)?;
-    let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM shared.provisioning_jobs WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&db)
-        .await
-        .map_err(map_db_error)?
-        .ok_or(ApiError::NotFound)?;
+    let tenant_id: Uuid =
+        sqlx::query_scalar("SELECT tenant_id FROM shared.provisioning_jobs WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
     let slug: String = sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
         .bind(tenant_id)
         .fetch_one(&db)
         .await
         .map_err(map_db_error)?;
+    ensure_provisionable(&slug)?;
     provision_tenant_database(&db, tenant_id, &slug).await?;
     let row = sqlx::query_as::<_, ProvisioningJobRow>(sqlx::AssertSqlSafe(format!(
         "{JOB_SELECT} WHERE j.tenant_id = $1 ORDER BY j.created_at DESC LIMIT 1"
@@ -820,7 +843,9 @@ async fn migrate_all_tenants(
     let mut failed = Vec::new();
     for tenant in tenants {
         match migrate_tenant_database(&db, tenant).await {
-            Ok(version) => migrated.push(serde_json::json!({ "tenant_id": tenant, "schema_version": version })),
+            Ok(version) => {
+                migrated.push(serde_json::json!({ "tenant_id": tenant, "schema_version": version }))
+            }
             Err(_) => failed.push(tenant),
         }
     }
