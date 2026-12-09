@@ -438,3 +438,11 @@ export function usePlatformSettings(enabled = true) {
     enabled,
   });
 }
+
+export function useSupportAccessGrants(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "support-access-grants"],
+    queryFn: () => api.platformSupportAccessGrants(),
+    enabled,
+  });
+}

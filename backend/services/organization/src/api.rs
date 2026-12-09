@@ -237,6 +237,14 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             axum::routing::put(upsert_platform_setting),
         )
         .route(
+            "/api/v1/platform/support/access-grants",
+            get(list_support_access_grants).post(create_support_access_grant),
+        )
+        .route(
+            "/api/v1/platform/support/access-grants/{id}",
+            axum::routing::delete(revoke_support_access_grant),
+        )
+        .route(
             "/api/v1/platform/invoices",
             get(list_invoices).post(create_invoice),
         )
@@ -343,6 +351,117 @@ async fn platform_service_health(
         });
     }
     Ok(Json(ApiResponse::new(rows)))
+}
+
+#[derive(Serialize, FromRow)]
+struct SupportAccessGrantRow {
+    id: Uuid,
+    tenant_id: Uuid,
+    organisation: String,
+    granted_to: Uuid,
+    scopes: serde_json::Value,
+    reason: String,
+    expires_at: DateTime<Utc>,
+    revoked_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SupportAccessGrantBody {
+    tenant_id: Uuid,
+    #[serde(default)]
+    scopes: Vec<String>,
+    reason: String,
+    expires_in_minutes: i64,
+}
+
+async fn list_support_access_grants(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<SupportAccessGrantRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, SupportAccessGrantRow>(
+        r#"SELECT g.id, g.tenant_id, t.name AS organisation, g.granted_to, g.scopes,
+                  g.reason, g.expires_at, g.revoked_at, g.created_at
+           FROM shared.support_access_grants g
+           JOIN org.tenants t ON t.id = g.tenant_id
+           ORDER BY g.created_at DESC LIMIT 200"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_support_access_grant(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<SupportAccessGrantBody>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<SupportAccessGrantRow>>)> {
+    require_platform(&user, &db).await?;
+    let reason = non_empty(&body.reason, "reason")?.to_owned();
+    if !(5..=1440).contains(&body.expires_in_minutes) {
+        return Err(ApiError::Validation(
+            "expires_in_minutes must be between 5 and 1440".into(),
+        ));
+    }
+    let scopes = if body.scopes.is_empty() {
+        vec!["tickets.view".to_string()]
+    } else {
+        body.scopes.clone()
+    };
+    let row = sqlx::query_as::<_, SupportAccessGrantRow>(
+        r#"INSERT INTO shared.support_access_grants (tenant_id, granted_to, scopes, reason, expires_at)
+           VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))
+           RETURNING id, tenant_id,
+                     (SELECT name FROM org.tenants WHERE id = $1) AS organisation,
+                     granted_to, scopes, reason, expires_at, revoked_at, created_at"#,
+    )
+    .bind(body.tenant_id)
+    .bind(user.user_id())
+    .bind(serde_json::json!(scopes))
+    .bind(&reason)
+    .bind(body.expires_in_minutes)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.support.access_granted",
+        body.tenant_id,
+        serde_json::json!({ "reason": reason, "scopes": scopes, "expires_in_minutes": body.expires_in_minutes }),
+    )
+    .await;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+async fn revoke_support_access_grant(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    require_platform(&user, &db).await?;
+    let affected = sqlx::query(
+        "UPDATE shared.support_access_grants SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL",
+    )
+    .bind(id)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?
+    .rows_affected();
+    if affected == 0 {
+        return Err(ApiError::NotFound);
+    }
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.support.access_revoked",
+        user.tenant_id(),
+        serde_json::json!({ "grant": id }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize, FromRow)]

@@ -45,6 +45,7 @@
   ServiceHealthRow,
   SessionRow,
   SubscriptionRow,
+  SupportAccessGrantRow,
   SupportCommentRow,
   SupportTicketRow,
   TenantModuleAssignmentRow,
@@ -753,6 +754,23 @@ export const api = {
     request<{ data: ServiceHealthRow[] }>("/api/v1/platform/service-health"),
 
   platformSettings: () => request<{ data: PlatformSettingRow[] }>("/api/v1/platform/settings"),
+
+  platformSupportAccessGrants: () =>
+    request<{ data: SupportAccessGrantRow[] }>("/api/v1/platform/support/access-grants"),
+
+  createSupportAccessGrant: (body: {
+    tenant_id: string;
+    scopes?: string[];
+    reason: string;
+    expires_in_minutes: number;
+  }) =>
+    request<{ data: SupportAccessGrantRow }>("/api/v1/platform/support/access-grants", {
+      method: "POST",
+      body,
+    }),
+
+  revokeSupportAccessGrant: (id: string) =>
+    request<void>(`/api/v1/platform/support/access-grants/${id}`, { method: "DELETE" }),
 
   setPlatformSetting: (key: string, value: string) =>
     request<void>(`/api/v1/platform/settings/${encodeURIComponent(key)}`, {

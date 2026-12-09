@@ -25,6 +25,7 @@ import type {
   ServiceHealthRow,
   ProvisioningJobRow,
   SubscriptionRow,
+  SupportAccessGrantRow,
   SupportTicketRow,
   TenantModuleAssignmentRow,
 } from "@workspace/shared/types";
@@ -39,6 +40,7 @@ import {
   usePlatformOrganizations,
   usePlatformProvisioningJobs,
   usePlatformSettings,
+  useSupportAccessGrants,
   usePlatformServiceHealth,
   usePlatformSubscriptions,
   useSupportTicketComments,
@@ -649,6 +651,92 @@ export function SupportView() {
           <Input label="New ticket title" value={title} onChange={setTitle} />
           <Input label="Description" value={description} onChange={setDescription} />
           <div><Button variant="primary" size="small" disabled={!title.trim() || create.isPending} onClick={() => create.mutate()}>{create.isPending ? "Creating..." : "Create ticket"}</Button></div>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
+
+export function SupportAccessGrantsView() {
+  const queryClient = useQueryClient();
+  const grants = useSupportAccessGrants();
+  const rows: SupportAccessGrantRow[] = grants.data?.data ?? [];
+  const [tenantId, setTenantId] = useState("");
+  const [reason, setReason] = useState("");
+  const [minutes, setMinutes] = useState("60");
+  const [error, setError] = useState<string | null>(null);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
+  const fail = (err: unknown) => toast(err instanceof ApiError ? err.message : "Support access request failed");
+
+  const create = useMutation({
+    mutationFn: () =>
+      api.createSupportAccessGrant({
+        tenant_id: tenantId.trim(),
+        reason: reason.trim(),
+        expires_in_minutes: Number(minutes),
+      }),
+    onSuccess: () => {
+      setTenantId("");
+      setReason("");
+      setError(null);
+      toast("Support access granted");
+      refresh();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create grant"),
+  });
+
+  const revoke = useMutation({
+    mutationFn: (id: string) => api.revokeSupportAccessGrant(id),
+    onSuccess: () => {
+      toast("Support access revoked");
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const active = (grant: SupportAccessGrantRow) =>
+    !grant.revoked_at && new Date(grant.expires_at).getTime() > Date.now();
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Support access grants" description="Time-limited, reason-based access to a tenant for support work." />
+      <SectionCard title="Grants" description="Expired or revoked grants are dead immediately; there is no implicit tenant access for platform users.">
+        {grants.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : rows.length === 0 ? (
+          <EmptyState icon={RiInboxLine} title="No support access grants yet" />
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {rows.map((grant) => (
+              <li key={grant.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
+                <StatusBadge tone={active(grant) ? "success" : "neutral"}>
+                  {grant.revoked_at ? "revoked" : active(grant) ? "active" : "expired"}
+                </StatusBadge>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-2-medium text-text-primary">{grant.organisation} - {grant.reason}</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    scopes: {grant.scopes.join(", ") || "tickets.view"} - until {new Date(grant.expires_at).toLocaleString()}
+                  </p>
+                </div>
+                {active(grant) && (
+                  <Button variant="ghost" size="xs" disabled={revoke.isPending} onClick={() => revoke.mutate(grant.id)}>
+                    Revoke
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-col gap-3 border-t border-separator-border p-5">
+          {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+          <Input label="Tenant id" value={tenantId} onChange={setTenantId} placeholder="Tenant UUID" />
+          <Input label="Reason (required)" value={reason} onChange={setReason} placeholder="Investigating payroll approval failure" />
+          <Input label="Duration (minutes, 5-1440)" inputMode="numeric" value={minutes} onChange={setMinutes} />
+          <div>
+            <Button variant="primary" size="small" disabled={!tenantId.trim() || !reason.trim() || create.isPending} onClick={() => create.mutate()}>
+              {create.isPending ? "Granting..." : "Grant support access"}
+            </Button>
+          </div>
         </div>
       </SectionCard>
     </div>

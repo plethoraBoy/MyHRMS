@@ -626,3 +626,15 @@ export interface PlatformSettingRow {
   value: string;
   updated_at: string;
 }
+
+export interface SupportAccessGrantRow {
+  id: string;
+  tenant_id: string;
+  organisation: string;
+  granted_to: string;
+  scopes: string[];
+  reason: string;
+  expires_at: string;
+  revoked_at: string | null;
+  created_at: string;
+}
