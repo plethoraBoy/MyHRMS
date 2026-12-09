@@ -1,6 +1,7 @@
 import {
   RiBookOpenLine,
   RiBriefcaseLine,
+  RiBuilding2Line,
   RiCalendarCheckLine,
   RiDashboardLine,
   RiKey2Line,
@@ -23,6 +24,8 @@ export interface NavItem {
   icon: typeof RiDashboardLine;
   /** Omitted = every signed-in user. Server enforces the same code on the API. */
   permission?: string;
+  /** Omitted = every role. Used for platform-only pages the API also guards. */
+  roles?: string[];
 }
 
 // Hick's Law / Miller's Law: navigable in chunks of <=4, most-used first
@@ -60,23 +63,35 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
       { href: "/theme", label: "Theme", icon: RiPaletteLine, permission: PERMISSIONS.accessManage },
       { href: "/settings", label: "Security", icon: RiSettings3Line },
       { href: "/access", label: "Users", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
+      { href: "/platform", label: "Platform", icon: RiBuilding2Line, roles: ["super_admin"] },
     ],
   },
 ];
 
 export const NAV = NAV_SECTIONS.flatMap((section) => section.items);
 
-export function visibleSections(permissions: readonly string[]) {
+export function visibleSections(permissions: readonly string[], roles: readonly string[]) {
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => !item.permission || hasPermission(permissions, item.permission)),
+    items: section.items.filter(
+      (item) =>
+        (!item.permission || hasPermission(permissions, item.permission)) &&
+        (!item.roles || item.roles.some((role) => roles.includes(role))),
+    ),
   })).filter((section) => section.items.length > 0);
 }
 
 /** Pages the signed-in user may open; everything else redirects to the overview. */
 export function requiredPermission(pathname: string): string | undefined {
   if (pathname.startsWith("/users")) return PERMISSIONS.accessManage;
+  if (pathname.startsWith("/platform")) return undefined;
   return NAV.find((item) => item.href !== "/" && pathname.startsWith(item.href))?.permission;
+}
+
+/** Role-gated pages (platform administration). The API checks the same role. */
+export function requiredRole(pathname: string): string | undefined {
+  if (pathname.startsWith("/platform")) return "super_admin";
+  return undefined;
 }
 
 export function titleFor(pathname: string): string {
@@ -92,6 +107,7 @@ export function titleFor(pathname: string): string {
   if (pathname.startsWith("/servicedesk")) return "Service desk";
   if (pathname.startsWith("/notifications")) return "Notifications";
   if (pathname.startsWith("/access")) return "Users";
+  if (pathname.startsWith("/platform")) return "Platform";
   if (pathname.startsWith("/theme")) return "Theme";
   if (pathname.startsWith("/settings")) return "Security";
   return "Overview";

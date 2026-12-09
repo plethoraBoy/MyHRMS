@@ -150,7 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const user = useAuth((state) => state.user);
   const clear = useAuth((state) => state.clear);
   const [collapsed, setCollapsed] = useState(false);
-  const sections = visibleSections(user?.permissions ?? []);
+  const sections = visibleSections(user?.permissions ?? [], user?.roles ?? []);
 
   useEffect(() => {
     setCollapsed(localStorage.getItem("dorcos-sidebar") === "collapsed");

@@ -36,6 +36,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "organization",
                 env_or("ORG_URL", "http://organization:8082"),
             ),
+            // Platform control-plane endpoints are served by the organization service.
+            ("platform", env_or("ORG_URL", "http://organization:8082")),
             ("employees", env_or("EMPLOYEE_URL", "http://employee:8083")),
             ("leave", env_or("LEAVE_URL", "http://leave:8084")),
             (

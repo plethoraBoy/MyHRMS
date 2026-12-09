@@ -1,0 +1,308 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { RiAddLine, RiBuilding2Line, RiDatabase2Line, RiRefreshLine } from "@remixicon/react";
+
+import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Input } from "@workspace/ui/components/base/input/input";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
+import { toast } from "@workspace/ui/components/base/toast/toast";
+import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
+import type { PlatformOrganization } from "@workspace/shared/types";
+import { api, ApiError } from "@workspace/api-client/client";
+import { usePlatformOrganizations } from "@workspace/api-client/hooks";
+
+const DB_TONE: Record<string, StatusTone> = {
+  active: "success",
+  provisioning: "warning",
+  pending: "warning",
+  suspended: "danger",
+  failed: "danger",
+};
+
+const EMPTY_FORM = {
+  name: "",
+  slug: "",
+  admin_full_name: "",
+  admin_email: "",
+  admin_password: "",
+};
+
+export function PlatformView() {
+  const queryClient = useQueryClient();
+  const organizations = usePlatformOrganizations();
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
+  const fail = (err: unknown) =>
+    toast(err instanceof ApiError ? err.message : "Platform request failed");
+
+  const createMutation = useMutation({
+    mutationFn: () => api.createPlatformOrganization(form),
+    onSuccess: () => {
+      setCreateOpen(false);
+      setForm(EMPTY_FORM);
+      setFormError(null);
+      toast("Organisation created and database provisioned");
+      refresh();
+    },
+    onError: (err) =>
+      setFormError(err instanceof ApiError ? err.message : "Unable to create organisation"),
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: "active" | "suspended" }) =>
+      api.setPlatformOrganizationStatus(id, status),
+    onSuccess: (_data, vars) => {
+      toast(vars.status === "suspended" ? "Organisation suspended" : "Organisation activated");
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const provisionMutation = useMutation({
+    mutationFn: (id: string) => api.provisionPlatformOrganization(id),
+    onSuccess: () => {
+      toast("Provisioning completed");
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const rows = organizations.data?.data ?? [];
+  const active = rows.filter((row) => row.status === "active").length;
+  const suspended = rows.filter((row) => row.status === "suspended").length;
+  const pending = rows.filter(
+    (row) => row.db_status === "provisioning" || row.db_status === "pending",
+  ).length;
+  const failed = rows.filter((row) => row.db_status === "failed").length;
+
+  const checkHealth = async (id: string) => {
+    try {
+      const result = await api.platformOrganizationHealth(id);
+      toast(
+        result.data.healthy
+          ? `${result.data.database} is healthy`
+          : `${result.data.database} is unreachable`,
+      );
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const columns: DataTableColumn<PlatformOrganization>[] = [
+    {
+      id: "name",
+      header: "Organisation",
+      isRowHeader: true,
+      cell: (row) => (
+        <div className="flex flex-col">
+          <span className="text-body-2-medium text-text-primary">{row.name}</span>
+          <span className="text-caption-1-regular text-text-tertiary">{row.slug}</span>
+        </div>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (row) => (
+        <StatusBadge tone={row.status === "active" ? "success" : "danger"}>{row.status}</StatusBadge>
+      ),
+    },
+    {
+      id: "database",
+      header: "Database",
+      cell: (row) => (
+        <div className="flex flex-col">
+          <span className="text-body-2-regular text-text-primary">{row.db_name ?? "not provisioned"}</span>
+          {row.last_error && (
+            <span className="max-w-64 truncate text-caption-1-regular text-text-error-primary">
+              {row.last_error}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: "db_status",
+      header: "DB status",
+      cell: (row) =>
+        row.db_status ? (
+          <StatusBadge tone={DB_TONE[row.db_status] ?? "neutral"}>{row.db_status}</StatusBadge>
+        ) : (
+          <span className="text-text-tertiary">-</span>
+        ),
+    },
+    {
+      id: "actions",
+      header: "",
+      cell: (row) => (
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          {row.db_status === "failed" || row.db_status === null ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              leadingIcon={RiRefreshLine}
+              disabled={provisionMutation.isPending}
+              onClick={() => provisionMutation.mutate(row.id)}
+            >
+              Provision
+            </Button>
+          ) : (
+            <Button variant="ghost" size="xs" onClick={() => checkHealth(row.id)}>
+              Health
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={statusMutation.isPending}
+            onClick={() =>
+              statusMutation.mutate({
+                id: row.id,
+                status: row.status === "active" ? "suspended" : "active",
+              })
+            }
+          >
+            {row.status === "active" ? "Suspend" : "Activate"}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Platform"
+        description="Manage customer organisations, their independent databases and lifecycles."
+        actions={
+          <Button
+            variant="primary"
+            size="small"
+            leadingIcon={RiAddLine}
+            onClick={() => setCreateOpen(true)}
+          >
+            Create organisation
+          </Button>
+        }
+      />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          { label: "Organisations", value: rows.length },
+          { label: "Active", value: active },
+          { label: "Suspended", value: suspended },
+          { label: "Provisioning / failed", value: `${pending} / ${failed}` },
+        ].map((stat) => (
+          <div
+            key={stat.label}
+            className="rounded-2xl border border-border-button-default bg-background-primary-default p-4 shadow-card"
+          >
+            <p className="text-caption-1-regular text-text-tertiary">{stat.label}</p>
+            <p className="text-title-2-semibold text-text-primary">{stat.value}</p>
+          </div>
+        ))}
+      </div>
+
+      <SectionCard
+        title="Organisations"
+        description="Each organisation runs in its own PostgreSQL database."
+      >
+        {organizations.isLoading ? (
+          <div className="flex flex-col gap-3 p-5">
+            <Skeleton shape="text" className="h-10 w-full" />
+            <Skeleton shape="text" className="h-10 w-full" />
+          </div>
+        ) : organizations.isError ? (
+          <ErrorState message="Platform administration requires the super admin role." />
+        ) : (
+          <DataTable<PlatformOrganization>
+            aria-label="Organisations"
+            columns={columns}
+            rows={rows}
+            rowId={(row) => row.id}
+            empty={
+              <EmptyState
+                icon={RiBuilding2Line}
+                title="No organisations yet"
+                body="Create one to provision its database automatically."
+              />
+            }
+          />
+        )}
+      </SectionCard>
+
+      <Modal size="md" isOpen={createOpen} onOpenChange={setCreateOpen}>
+        <ModalHeader
+          title="Create organisation"
+          description="A dedicated database is provisioned automatically with the shared schema."
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          {formError && <p className="text-body-2-regular text-text-error-primary">{formError}</p>}
+          <Input
+            label="Organisation name"
+            value={form.name}
+            onChange={(value) => setForm((state) => ({ ...state, name: value }))}
+            placeholder="Dorcas Technologies"
+          />
+          <Input
+            label="Slug"
+            value={form.slug}
+            onChange={(value) => setForm((state) => ({ ...state, slug: value }))}
+            hint="Lowercase letters, digits and hyphens. Used to derive the database name."
+            placeholder="dorcas"
+          />
+          <Input
+            label="Administrator name"
+            value={form.admin_full_name}
+            onChange={(value) => setForm((state) => ({ ...state, admin_full_name: value }))}
+          />
+          <Input
+            label="Administrator email"
+            type="email"
+            value={form.admin_email}
+            onChange={(value) => setForm((state) => ({ ...state, admin_email: value }))}
+            placeholder="admin@dorcas.com"
+          />
+          <Input
+            label="Administrator password"
+            type="password"
+            value={form.admin_password}
+            onChange={(value) => setForm((state) => ({ ...state, admin_password: value }))}
+            hint="At least 12 characters."
+          />
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="secondary" size="small" onClick={() => setCreateOpen(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="small"
+            leadingIcon={RiDatabase2Line}
+            disabled={
+              createMutation.isPending ||
+              !form.name.trim() ||
+              !form.slug.trim() ||
+              !form.admin_email.trim() ||
+              form.admin_password.length < 12
+            }
+            onClick={() => createMutation.mutate()}
+          >
+            {createMutation.isPending ? "Provisioning..." : "Create and provision"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+    </div>
+  );
+}

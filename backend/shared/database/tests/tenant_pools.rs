@@ -1,8 +1,10 @@
-﻿//! Provisions two real PostgreSQL databases and verifies TenantPools isolation.
+//! Provisions two real PostgreSQL databases and verifies TenantPools isolation.
 //! Requires DATABASE_URL with CREATEDB privilege (the local dev role qualifies).
 
 use hrms_common::ApiError;
-use hrms_database::{TenantPools, connect_and_migrate, run_migrations, schema_version, tenant_db_name};
+use hrms_database::{
+    TenantPools, connect_and_migrate, run_migrations, schema_version, tenant_db_name,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -71,16 +73,20 @@ async fn tenant_pools_resolve_isolated_databases(master: PgPool) {
         .execute(&pool_b)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1, 'Alpha Co', 'IN')")
-        .bind(tenant_a)
-        .execute(&pool_a)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1, 'Beta Co', 'IN')")
-        .bind(tenant_b)
-        .execute(&pool_b)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1, 'Alpha Co', 'IN')",
+    )
+    .bind(tenant_a)
+    .execute(&pool_a)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1, 'Beta Co', 'IN')",
+    )
+    .bind(tenant_b)
+    .execute(&pool_b)
+    .await
+    .unwrap();
 
     // Registry rows live in the master database only.
     sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Master A', $2), ($3, 'Master B', $4)")
@@ -132,7 +138,10 @@ async fn tenant_pools_resolve_isolated_databases(master: PgPool) {
         .await
         .unwrap();
     let fresh = TenantPools::new(master.clone(), 4);
-    assert!(matches!(fresh.pool_for(tenant_b).await, Err(ApiError::Forbidden)));
+    assert!(matches!(
+        fresh.pool_for(tenant_b).await,
+        Err(ApiError::Forbidden)
+    ));
 
     // A failed provisioning state is an explicit error, not a silent fallback.
     sqlx::query("UPDATE shared.tenant_databases SET status = 'failed' WHERE tenant_id = $1")
@@ -147,7 +156,10 @@ async fn tenant_pools_resolve_isolated_databases(master: PgPool) {
 
     // Unmapped tenants keep the legacy master-database behaviour (DATABASE_URL),
     // never another tenant's database.
-    let unmapped = fresh.pool_for(Uuid::new_v4()).await.expect("legacy fallback");
+    let unmapped = fresh
+        .pool_for(Uuid::new_v4())
+        .await
+        .expect("legacy fallback");
     let leaked: i64 =
         sqlx::query_scalar("SELECT count(*) FROM org.companies WHERE name = 'Alpha Co'")
             .fetch_one(&unmapped)
@@ -165,4 +177,3 @@ async fn tenant_pools_resolve_isolated_databases(master: PgPool) {
     drop_database(&master, &db_a).await;
     drop_database(&master, &db_b).await;
 }
-
