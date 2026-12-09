@@ -1,3 +1,8 @@
+use axum::extract::{Request, State};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use hrms_security::JwtConfig;
+
 use std::time::Duration;
 
 use hrms_common::ApiError;
@@ -222,10 +227,16 @@ pub struct TenantPools {
 
 impl TenantPools {
     pub fn new(master: Db, max_connections: u32) -> Self {
-        Self { master, pools: std::sync::Arc::new(RwLock::new(HashMap::new())), max_connections }
+        Self {
+            master,
+            pools: std::sync::Arc::new(RwLock::new(HashMap::new())),
+            max_connections,
+        }
     }
 
-    pub fn master(&self) -> &Db { &self.master }
+    pub fn master(&self) -> &Db {
+        &self.master
+    }
 
     /// Returns a pool for the tenant's physical database.
     /// - active mapping => tenant DB pool
@@ -243,35 +254,47 @@ impl TenantPools {
         .await
         .map_err(map_db_error)?;
 
-        let url = match row {
-            Some((status, Some(url), _)) if status == "active" => url,
-            // Credentials stay in the environment: derive the tenant URL from DATABASE_URL.
-            Some((status, None, db_name)) if status == "active" => match database_url().rsplit_once('/')
-            {
-                Some((head, _)) => format!("{head}/{db_name}"),
-                None => return Err(ApiError::Internal),
-            },
+        let options = match row {
+            Some((status, Some(url), _)) if status == "active" => url
+                .parse::<sqlx::postgres::PgConnectOptions>()
+                .map_err(|e| {
+                    tracing::error!(error = %e, %tenant_id, "invalid tenant database url");
+                    ApiError::Internal
+                })?,
+            // Credentials stay in the environment: reuse the master connection
+            // options and only switch the database name.
+            Some((status, None, db_name)) if status == "active" => self
+                .master
+                .connect_options()
+                .as_ref()
+                .clone()
+                .database(&db_name),
             Some((status, _, _)) if status == "suspended" => return Err(ApiError::Forbidden),
             Some((status, _, _)) if status == "provisioning" || status == "pending" => {
                 return Err(ApiError::Conflict("tenant database is provisioning".into()));
             }
             Some((status, _, _)) if status == "failed" => {
-                return Err(ApiError::Conflict("tenant database provisioning failed".into()));
+                return Err(ApiError::Conflict(
+                    "tenant database provisioning failed".into(),
+                ));
             }
             Some((status, _, _)) => {
-                return Err(ApiError::Conflict(format!("tenant database unavailable: {status}")));
+                return Err(ApiError::Conflict(format!(
+                    "tenant database unavailable: {status}"
+                )));
             }
             None => {
-                // Legacy single-database mode: no mapping row means use master DB.
+                // Legacy single-database mode: no mapping row means use the
+                // service's own master pool.
                 tracing::warn!(%tenant_id, "no tenant database mapping; using master database (legacy mode)");
-                database_url()
+                return Ok(self.master.clone());
             }
         };
 
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(self.max_connections)
             .acquire_timeout(Duration::from_secs(5))
-            .connect(&url)
+            .connect_with(options)
             .await
             .map_err(|e| {
                 tracing::error!(error = %e, %tenant_id, "tenant db connect failed");
@@ -289,4 +312,35 @@ impl TenantPools {
             pool.close().await;
         }
     }
+}
+
+/// Axum middleware that swaps the request's `Db` extension for the authenticated
+/// tenant's database pool. Runs after the service's Extension layers (add it
+/// before them), so tenant handlers never touch another tenant's database.
+/// Requests without a bearer token (login, health, internal calls) keep the
+/// master database.
+pub async fn tenant_db_middleware(
+    State(pools): State<TenantPools>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let claims = request.extensions().get::<JwtConfig>().and_then(|cfg| {
+        let header = request
+            .headers()
+            .get(axum::http::header::AUTHORIZATION)?
+            .to_str()
+            .ok()?;
+        let token = header.strip_prefix("Bearer ")?;
+        hrms_security::verify(cfg, token).ok()
+    });
+
+    if let Some(claims) = claims {
+        match pools.pool_for(claims.tid).await {
+            Ok(pool) => {
+                request.extensions_mut().insert(pool);
+            }
+            Err(error) => return error.into_response(),
+        }
+    }
+    next.run(request).await
 }

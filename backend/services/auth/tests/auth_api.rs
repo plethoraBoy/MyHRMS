@@ -23,7 +23,8 @@ fn jwt_config() -> JwtConfig {
 }
 
 fn app(db: PgPool) -> Router {
-    api::router(db, jwt_config(), INTERNAL_TOKEN.into())
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    api::router(db, jwt_config(), INTERNAL_TOKEN.into(), pools)
 }
 
 async fn seed_tenant(db: &PgPool, slug: &str) -> Uuid {
@@ -498,4 +499,95 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
     let (roles, perms) = login_permissions(&db, "acme", "employee@acme.test").await;
     assert!(!roles.contains(&"manager".to_string()));
     assert!(!perms.contains(&"reports.export".to_string()));
+}
+
+fn tenant_url(name: &str) -> String {
+    let base = std::env::var("DATABASE_URL").expect("DATABASE_URL for the test server");
+    let (head, _) = base.rsplit_once('/').expect("url path");
+    format!("{head}/{name}")
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn authenticated_requests_are_routed_to_the_tenant_database(db: PgPool) {
+    let tenant = seed_tenant(&db, "acme").await;
+    let db_name = format!("hrms_auth_route_{}", Uuid::new_v4().simple());
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE DATABASE \"{db_name}\""
+    )))
+    .execute(&db)
+    .await
+    .unwrap();
+    let tenant_pool = hrms_database::connect_and_migrate(&tenant_url(&db_name))
+        .await
+        .expect("tenant database migrates with the shared schema");
+
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Acme', $2)")
+        .bind(tenant)
+        .bind(format!("acme-{}", Uuid::new_v4().simple()))
+        .execute(&tenant_pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
+         VALUES ($1, 'tenant.only@acme.test', 'Tenant Only', 'unused')",
+    )
+    .bind(tenant)
+    .execute(&tenant_pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO shared.tenant_databases (tenant_id, db_name, status) VALUES ($1, $2, 'active')",
+    )
+    .bind(tenant)
+    .bind(&db_name)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let token = token_for(
+        tenant,
+        Uuid::new_v4(),
+        &["employee"],
+        &["auth.access.manage"],
+    );
+    let (status, body) = send_json(
+        app(db.clone()),
+        "GET",
+        "/api/v1/auth/access/users",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let emails: Vec<String> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["email"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(emails, vec!["tenant.only@acme.test".to_string()]);
+
+    // A suspended mapping is refused; it never falls back to the master database.
+    sqlx::query("UPDATE shared.tenant_databases SET status = 'suspended' WHERE tenant_id = $1")
+        .bind(tenant)
+        .execute(&db)
+        .await
+        .unwrap();
+    let (status, _) = send_json(
+        app(db.clone()),
+        "GET",
+        "/api/v1/auth/access/users",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    tenant_pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"
+    )))
+    .execute(&db)
+    .await
+    .unwrap();
 }

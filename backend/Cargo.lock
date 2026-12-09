@@ -1016,8 +1016,10 @@ dependencies = [
 name = "hrms-database"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "chrono",
  "hrms-common",
+ "hrms-security",
  "serde_json",
  "sqlx",
  "tokio",
