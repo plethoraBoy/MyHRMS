@@ -38,6 +38,7 @@ import type {
   PlatformAuditRow,
   PlatformOrganization,
   ProvisioningJobRow,
+  SubscriptionRow,
   PayslipRow,
   PerformanceCycleRow,
   RequisitionRow,
@@ -87,7 +88,7 @@ export class ApiError extends Error {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
   idempotencyKey?: string;
   /** Set on the refresh call itself so a 401 cannot trigger another refresh. */
@@ -733,6 +734,18 @@ export const api = {
     request<{ data: DatabaseServerRow[] }>("/api/v1/platform/database-servers"),
 
   platformAuditLogs: () => request<{ data: PlatformAuditRow[] }>("/api/v1/platform/audit-logs"),
+
+  platformSubscriptions: () =>
+    request<{ data: SubscriptionRow[] }>("/api/v1/platform/subscriptions"),
+
+  setPlatformSubscription: (
+    id: string,
+    body: { plan: string; status: string; limits?: Record<string, unknown> },
+  ) =>
+    request<{ data: SubscriptionRow }>(`/api/v1/platform/subscriptions/${id}`, {
+      method: "PUT",
+      body,
+    }),
 
   retryPlatformProvisioningJob: (id: string) =>
     request<{ data: ProvisioningJobRow }>(`/api/v1/platform/provisioning/jobs/${id}/retry`, {

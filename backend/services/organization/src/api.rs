@@ -224,6 +224,11 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             get(platform_database_servers),
         )
         .route("/api/v1/platform/audit-logs", get(platform_audit_logs))
+        .route("/api/v1/platform/subscriptions", get(list_subscriptions))
+        .route(
+            "/api/v1/platform/subscriptions/{id}",
+            axum::routing::put(upsert_subscription),
+        )
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
@@ -942,6 +947,90 @@ struct PlatformAuditRow {
     target_id: Option<Uuid>,
     metadata: serde_json::Value,
     created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, FromRow)]
+struct SubscriptionRow {
+    tenant_id: Uuid,
+    organisation: String,
+    plan: String,
+    status: String,
+    limits: serde_json::Value,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SubscriptionBody {
+    plan: String,
+    status: String,
+    #[serde(default)]
+    limits: serde_json::Value,
+}
+
+async fn list_subscriptions(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<SubscriptionRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, SubscriptionRow>(
+        r#"SELECT s.tenant_id, t.name AS organisation, s.plan, s.status, s.limits, s.updated_at
+           FROM shared.tenant_subscription_plans s
+           JOIN org.tenants t ON t.id = s.tenant_id
+           ORDER BY t.name"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn upsert_subscription(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SubscriptionBody>,
+) -> ApiResult<Json<ApiResponse<SubscriptionRow>>> {
+    require_platform(&user, &db).await?;
+    let plan = non_empty(&body.plan, "plan")?.to_owned();
+    let status = body.status.to_lowercase();
+    if !["active", "trial", "suspended", "expired"].contains(&status.as_str()) {
+        return Err(ApiError::Validation(
+            "status must be active, trial, suspended or expired".into(),
+        ));
+    }
+    sqlx::query(
+        r#"INSERT INTO shared.tenant_subscription_plans (tenant_id, plan, status, limits)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (tenant_id) DO UPDATE
+           SET plan = EXCLUDED.plan, status = EXCLUDED.status,
+               limits = EXCLUDED.limits, updated_at = now()"#,
+    )
+    .bind(id)
+    .bind(&plan)
+    .bind(&status)
+    .bind(&body.limits)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.subscription.updated",
+        id,
+        serde_json::json!({ "plan": plan, "status": status }),
+    )
+    .await;
+    let row = sqlx::query_as::<_, SubscriptionRow>(
+        r#"SELECT s.tenant_id, t.name AS organisation, s.plan, s.status, s.limits, s.updated_at
+           FROM shared.tenant_subscription_plans s
+           JOIN org.tenants t ON t.id = s.tenant_id
+           WHERE s.tenant_id = $1"#,
+    )
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
 }
 
 async fn platform_database_servers(

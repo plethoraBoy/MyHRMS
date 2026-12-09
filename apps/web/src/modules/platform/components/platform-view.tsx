@@ -7,6 +7,7 @@ import { RiAddLine, RiBuilding2Line, RiDatabase2Line, RiInboxLine, RiRefreshLine
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -20,6 +21,7 @@ import type {
   PlatformAuditRow,
   PlatformOrganization,
   ProvisioningJobRow,
+  SubscriptionRow,
 } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import {
@@ -28,6 +30,7 @@ import {
   usePlatformMigrationRuns,
   usePlatformOrganizations,
   usePlatformProvisioningJobs,
+  usePlatformSubscriptions,
 } from "@workspace/api-client/hooks";
 
 const DB_TONE: Record<string, StatusTone> = {
@@ -53,6 +56,14 @@ export function PlatformView() {
   const migrations = usePlatformMigrationRuns();
   const servers = usePlatformDatabaseServers();
   const audit = usePlatformAuditLogs();
+  const subscriptions = usePlatformSubscriptions();
+  const subscriptionRows: SubscriptionRow[] = subscriptions.data?.data ?? [];
+  const [subscriptionEdit, setSubscriptionEdit] = useState<{
+    tenantId: string;
+    organisation: string;
+    plan: string;
+    status: string;
+  } | null>(null);
   const serverRows: DatabaseServerRow[] = servers.data?.data ?? [];
   const migrationRows: MigrationRunRow[] = migrations.data?.data ?? [];
   const auditRows: PlatformAuditRow[] = audit.data?.data ?? [];
@@ -146,6 +157,20 @@ export function PlatformView() {
         `Migrated ${result.data.migrated.length} tenant(s)` +
           (result.data.failed.length > 0 ? `, ${result.data.failed.length} failed` : ""),
       );
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const subscriptionMutation = useMutation({
+    mutationFn: () =>
+      api.setPlatformSubscription(subscriptionEdit!.tenantId, {
+        plan: subscriptionEdit!.plan,
+        status: subscriptionEdit!.status,
+      }),
+    onSuccess: () => {
+      toast("Subscription updated");
+      setSubscriptionEdit(null);
       refresh();
     },
     onError: fail,
@@ -456,6 +481,50 @@ export function PlatformView() {
         )}
       </SectionCard>
 
+      <SectionCard title="Subscriptions" description="Plan and lifecycle status per organisation.">
+        {subscriptions.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : subscriptionRows.length === 0 ? (
+          <EmptyState icon={RiBuilding2Line} title="No subscriptions assigned" />
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {subscriptionRows.map((subscription) => (
+              <li key={subscription.tenant_id} className="flex items-center gap-3 px-5 py-2.5">
+                <StatusBadge
+                  tone={
+                    subscription.status === "active"
+                      ? "success"
+                      : subscription.status === "trial"
+                        ? "info"
+                        : "warning"
+                  }
+                >
+                  {subscription.status}
+                </StatusBadge>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-2-medium text-text-primary">{subscription.organisation}</p>
+                  <p className="text-caption-1-regular text-text-tertiary">Plan: {subscription.plan}</p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() =>
+                    setSubscriptionEdit({
+                      tenantId: subscription.tenant_id,
+                      organisation: subscription.organisation,
+                      plan: subscription.plan,
+                      status: subscription.status,
+                    })
+                  }
+                >
+                  Manage
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+
       <SectionCard title="Database servers" description="Dedicated PostgreSQL server per organisation.">
         {servers.isLoading ? (
           <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
@@ -525,6 +594,48 @@ export function PlatformView() {
           </ul>
         )}
       </SectionCard>
+
+      <Modal size="sm" isOpen={subscriptionEdit !== null} onOpenChange={(open) => !open && setSubscriptionEdit(null)}>
+        <ModalHeader
+          title={subscriptionEdit?.organisation ?? "Subscription"}
+          description="Plan and lifecycle status for this organisation."
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          <Input
+            label="Plan"
+            value={subscriptionEdit?.plan ?? ""}
+            onChange={(value) =>
+              setSubscriptionEdit((state) => (state ? { ...state, plan: value } : state))
+            }
+          />
+          <Select
+            label="Status"
+            selectedKey={subscriptionEdit?.status ?? "active"}
+            onSelectionChange={(key) =>
+              setSubscriptionEdit((state) => (state ? { ...state, status: String(key) } : state))
+            }
+          >
+            {["active", "trial", "suspended", "expired"].map((status) => (
+              <SelectItem key={status} id={status} textValue={status}>
+                {status}
+              </SelectItem>
+            ))}
+          </Select>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="secondary" size="small" onClick={() => setSubscriptionEdit(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={subscriptionMutation.isPending || !subscriptionEdit?.plan.trim()}
+            onClick={() => subscriptionMutation.mutate()}
+          >
+            {subscriptionMutation.isPending ? "Saving..." : "Save"}
+          </Button>
+        </ModalFooter>
+      </Modal>
 
       <Modal size="md" isOpen={createOpen} onOpenChange={setCreateOpen}>
         <ModalHeader

@@ -361,3 +361,11 @@ export function usePlatformAuditLogs(enabled = true) {
     enabled,
   });
 }
+
+export function usePlatformSubscriptions(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "subscriptions"],
+    queryFn: () => api.platformSubscriptions(),
+    enabled,
+  });
+}

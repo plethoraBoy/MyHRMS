@@ -533,3 +533,12 @@ export interface MigrationRunRow {
   created_at: string;
   finished_at: string | null;
 }
+
+export interface SubscriptionRow {
+  tenant_id: string;
+  organisation: string;
+  plan: string;
+  status: string;
+  limits: Record<string, unknown>;
+  updated_at: string;
+}
