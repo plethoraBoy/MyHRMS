@@ -395,6 +395,8 @@ async fn internal_create_user(
     Extension(db): Extension<Db>,
     Json(body): Json<CreateUserRequest>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    // The account is created in the target tenant's database.
+    let db = hrms_database::pool_for_tenant(&db, body.tenant_id, 5).await?;
     let email = non_empty(&body.email, "email")?.to_lowercase();
     let full_name = non_empty(&body.full_name, "full_name")?;
     if !email.contains('@') || body.password.len() < 12 {

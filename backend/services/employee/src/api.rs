@@ -651,6 +651,8 @@ async fn internal_employee(
     Path(id): Path<Uuid>,
     Query(tenant): Query<InternalTenant>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    // Internal callers pass the tenant explicitly; resolve that tenant's database.
+    let db = hrms_database::pool_for_tenant(&db, tenant.tenant_id, 5).await?;
     let row = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
                   last_name, date_of_birth, joining_date, employment_type, status,
@@ -676,6 +678,8 @@ async fn internal_by_user(
     Path(user_id): Path<Uuid>,
     Query(tenant): Query<InternalTenant>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    // Internal callers pass the tenant explicitly; resolve that tenant's database.
+    let db = hrms_database::pool_for_tenant(&db, tenant.tenant_id, 5).await?;
     let row = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
                   last_name, date_of_birth, joining_date, employment_type, status,
@@ -700,6 +704,8 @@ async fn internal_manager(
     Path(id): Path<Uuid>,
     Query(tenant): Query<InternalTenant>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    // Internal callers pass the tenant explicitly; resolve that tenant's database.
+    let db = hrms_database::pool_for_tenant(&db, tenant.tenant_id, 5).await?;
     let result: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
         r#"SELECT m.id, m.user_id FROM emp.employees e
            JOIN emp.employees m ON m.id = e.manager_id
@@ -722,6 +728,8 @@ async fn internal_list(
     Extension(db): Extension<Db>,
     Query(tenant): Query<InternalTenant>,
 ) -> ApiResult<Json<ApiResponse<Vec<serde_json::Value>>>> {
+    // Internal callers pass the tenant explicitly; resolve that tenant's database.
+    let db = hrms_database::pool_for_tenant(&db, tenant.tenant_id, 5).await?;
     let rows: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT id, status FROM emp.employees WHERE tenant_id = $1")
             .bind(tenant.tenant_id)
@@ -743,6 +751,8 @@ async fn internal_reports(
     Path(id): Path<Uuid>,
     Query(tenant): Query<InternalTenant>,
 ) -> ApiResult<Json<ApiResponse<Vec<Uuid>>>> {
+    // Internal callers pass the tenant explicitly; resolve that tenant's database.
+    let db = hrms_database::pool_for_tenant(&db, tenant.tenant_id, 5).await?;
     let ids: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM emp.employees WHERE manager_id = $1 AND tenant_id = $2")
             .bind(id)

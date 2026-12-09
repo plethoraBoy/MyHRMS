@@ -290,6 +290,8 @@ async fn internal_company(
     Path(id): Path<Uuid>,
     Query(tenant): Query<InternalTenant>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    // Internal callers pass the tenant explicitly; resolve that tenant's database.
+    let db = hrms_database::pool_for_tenant(&db, tenant.tenant_id, 5).await?;
     let exists = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM org.companies WHERE id = $1 AND tenant_id = $2)",
     )
