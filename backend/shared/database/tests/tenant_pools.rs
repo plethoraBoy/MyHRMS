@@ -35,8 +35,8 @@ async fn drop_database(master: &PgPool, name: &str) {
 
 #[test]
 fn tenant_db_names_are_safe_and_deterministic() {
-    assert_eq!(tenant_db_name("Dorcas").unwrap(), "hrms_dorcas");
-    assert_eq!(tenant_db_name("company-b").unwrap(), "hrms_company_b");
+    assert_eq!(tenant_db_name("Skyview").unwrap(), "skyview_hrms");
+    assert_eq!(tenant_db_name("company-b").unwrap(), "company_b_hrms");
     assert!(tenant_db_name("---").is_err());
 }
 

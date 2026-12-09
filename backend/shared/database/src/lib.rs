@@ -1,4 +1,4 @@
-﻿use axum::extract::Request;
+use axum::extract::Request;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use hrms_security::JwtConfig;
@@ -73,8 +73,10 @@ pub async fn connect_and_migrate(url: &str) -> Result<Db, sqlx::Error> {
     Ok(db)
 }
 
+/// Physical database name for a tenant: `<slug>_hrms` (e.g. skyview_hrms).
+/// Generated server-side only; never accepted from a request.
 pub fn tenant_db_name(slug: &str) -> Result<String, ApiError> {
-    let mut out = String::from("hrms_");
+    let mut out = String::new();
     let mut has_identity = false;
     for c in slug.chars() {
         if c.is_ascii_alphanumeric() {
@@ -84,6 +86,7 @@ pub fn tenant_db_name(slug: &str) -> Result<String, ApiError> {
             out.push('_');
         }
     }
+    out.push_str("_hrms");
     if !has_identity || out.len() > 63 {
         return Err(ApiError::Validation(
             "invalid tenant slug for database name".into(),
@@ -176,11 +179,12 @@ async fn provision_steps(
 
     job_step(master, job, "verifying").await;
     // Seed the organisation identity so tenant tables' foreign keys hold.
-    let (name, slug): (String, String) = sqlx::query_as("SELECT name, slug FROM org.tenants WHERE id = $1")
-        .bind(tenant_id)
-        .fetch_one(master)
-        .await
-        .map_err(|e| e.to_string())?;
+    let (name, slug): (String, String) =
+        sqlx::query_as("SELECT name, slug FROM org.tenants WHERE id = $1")
+            .bind(tenant_id)
+            .fetch_one(master)
+            .await
+            .map_err(|e| e.to_string())?;
     let seeded = sqlx::query(
         "INSERT INTO org.tenants (id, name, slug) VALUES ($1, $2, $3)
          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, slug = EXCLUDED.slug",
@@ -214,11 +218,13 @@ async fn provision_steps(
 }
 
 async fn job_step(master: &Db, job: Uuid, step: &str) {
-    let _ = sqlx::query("UPDATE shared.provisioning_jobs SET step = $2, updated_at = now() WHERE id = $1")
-        .bind(job)
-        .bind(step)
-        .execute(master)
-        .await;
+    let _ = sqlx::query(
+        "UPDATE shared.provisioning_jobs SET step = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(job)
+    .bind(step)
+    .execute(master)
+    .await;
 }
 
 async fn job_finish(master: &Db, job: Uuid, status: &str, step: &str, error: Option<&str>) {
@@ -546,4 +552,3 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
     }
     next.run(request).await
 }
-
