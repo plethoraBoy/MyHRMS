@@ -8,7 +8,13 @@ import { hasPermission } from "@workspace/shared/permissions";
 
 import { AppShell } from "@/components/app-shell";
 import { useAuth } from "@/lib/auth-store";
-import { requiredPermission } from "@/lib/navigation";
+import {
+  isPlatformWorkspace,
+  requiredPermission,
+  requiredRole,
+  requiresPlatformWorkspace,
+  requiresTenantWorkspace,
+} from "@/lib/navigation";
 
 export default function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -24,12 +30,18 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   }, [mounted, token, router]);
 
   // UI-first redirect; the API rejects the request anyway. No page flicker.
+  const permission = requiredPermission(pathname);
+  const role = requiredRole(pathname);
+  const platformOnly = requiresPlatformWorkspace(pathname);
+  const tenantOnly = requiresTenantWorkspace(pathname);
   const blocked = Boolean(
     mounted &&
       token &&
       user &&
-      requiredPermission(pathname) &&
-      !hasPermission(user.permissions, requiredPermission(pathname) as string),
+      ((permission && !hasPermission(user.permissions, permission)) ||
+        (role && !user.roles.includes(role)) ||
+        (platformOnly && !isPlatformWorkspace(user.tenantSlug)) ||
+        (tenantOnly && isPlatformWorkspace(user.tenantSlug))),
   );
 
   useEffect(() => {

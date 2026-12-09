@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -33,7 +33,7 @@ export interface LoginViewProps {
 }
 
 export function LoginView({
-  defaultWorkspace = "default",
+  defaultWorkspace = "dorcas",
   redirectTo = "/",
   variant = "tenant",
 }: LoginViewProps = {}) {
@@ -66,6 +66,7 @@ export function LoginView({
       setSession(data.access_token, data.refresh_token, {
         userId: data.user_id,
         tenantId: data.tenant_id,
+        tenantSlug: data.tenant_slug,
         email: data.email,
         fullName: data.full_name,
         roles: data.roles,
@@ -95,7 +96,7 @@ export function LoginView({
           <span className="flex size-10 items-center justify-center rounded-xl bg-accent-950 text-headline-semibold text-text-white">
             D
           </span>
-          <span className="text-title-3-semibold text-text-primary">Dorcos HR</span>
+          <span className="text-title-3-semibold text-text-primary">MyHRMSAdmin</span>
         </div>
 
         <div className="max-w-xl">
@@ -122,7 +123,7 @@ export function LoginView({
         </div>
 
         <p className="text-caption-1-regular text-text-tertiary">
-          Dorcos HR · Enterprise Human Resource Management
+          MyHRMSAdmin Â· Enterprise Human Resource Management
         </p>
       </section>
 
@@ -132,7 +133,7 @@ export function LoginView({
             <span className="flex size-10 items-center justify-center rounded-xl bg-accent-950 text-headline-semibold text-text-white">
               D
             </span>
-            <span className="text-title-3-semibold text-text-primary">Dorcos HR</span>
+            <span className="text-title-3-semibold text-text-primary">MyHRMSAdmin</span>
           </div>
 
           <h2 className="text-title-2-medium text-text-primary">
@@ -154,7 +155,7 @@ export function LoginView({
               </p>
             )}
 
-            <FormField control={control} name="tenant_slug" label="Workspace" placeholder="default" isRequired />
+            <FormField control={control} name="tenant_slug" label="Workspace" placeholder="your-workspace" isRequired />
             <FormField
               control={control}
               name="email"
@@ -193,7 +194,7 @@ export function LoginView({
               disabled={isSubmitting}
               trailingIcon={RiArrowRightLine}
             >
-              {isSubmitting ? "Signing in…" : "Sign in"}
+              {isSubmitting ? "Signing inâ€¦" : "Sign in"}
             </Button>
           </form>
 
@@ -220,3 +221,4 @@ export function LoginView({
     </div>
   );
 }
+

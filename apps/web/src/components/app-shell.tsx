@@ -146,7 +146,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const clear = useAuth((state) => state.clear);
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const sections = visibleSections(user?.permissions ?? [], user?.roles ?? []);
+  const sections = visibleSections(
+    user?.permissions ?? [],
+    user?.roles ?? [],
+    user?.tenantSlug,
+  );
   const allItems = sections.flatMap((section) => section.items);
   // Bottom bar holds the four most-used destinations; everything else lives in
   // the sheet, so the bar never needs to scroll sideways.
@@ -206,7 +210,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </span>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="truncate text-title-3-semibold text-text-primary">Dorcos HR</p>
+              <p className="truncate text-title-3-semibold text-text-primary">MyHRMSAdmin</p>
               <p className="truncate text-caption-1-regular text-text-tertiary">Workforce platform</p>
             </div>
           )}
