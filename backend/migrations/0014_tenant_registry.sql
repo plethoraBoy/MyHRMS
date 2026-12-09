@@ -1,4 +1,4 @@
-﻿-- Platform control-plane registry for tenant database mappings.
+-- Platform control-plane registry for tenant database mappings.
 -- Default deployment stays on the single shared DATABASE_URL unless a mapping exists.
 CREATE TABLE IF NOT EXISTS shared.tenant_databases (
     tenant_id      uuid PRIMARY KEY REFERENCES org.tenants(id) ON DELETE CASCADE,

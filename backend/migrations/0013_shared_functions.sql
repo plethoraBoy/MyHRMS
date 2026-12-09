@@ -1,4 +1,4 @@
-﻿-- Reusable database functions for tenant-safe operations.
+-- Reusable database functions for tenant-safe operations.
 -- These centralise repeated SQL patterns; services can call them instead of duplicating checks.
 -- Existing inline queries remain valid (backward compatible).
 

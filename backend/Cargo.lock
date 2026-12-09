@@ -1020,6 +1020,7 @@ dependencies = [
  "hrms-common",
  "serde_json",
  "sqlx",
+ "tokio",
  "tracing",
  "uuid",
 ]

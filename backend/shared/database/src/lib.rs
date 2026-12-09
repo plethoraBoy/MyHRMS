@@ -22,8 +22,22 @@ pub async fn connect_with_migrations() -> Result<Db, sqlx::Error> {
         .acquire_timeout(Duration::from_secs(5))
         .connect(&database_url())
         .await?;
-    sqlx::migrate!("../../migrations").run(&db).await?;
+    run_migrations(&db).await?;
     Ok(db)
+}
+
+/// Applies the versioned migration set to any database (master or tenant).
+/// sqlx records applied versions in `_sqlx_migrations`, so re-runs are no-ops.
+pub async fn run_migrations(db: &Db) -> Result<(), sqlx::Error> {
+    sqlx::migrate!("../../migrations").run(db).await?;
+    Ok(())
+}
+
+/// Highest applied migration version, for schema compatibility checks.
+pub async fn schema_version(db: &Db) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT COALESCE(max(version), 0) FROM _sqlx_migrations WHERE success")
+        .fetch_one(db)
+        .await
 }
 
 /// Resolve the database URL for a tenant.
@@ -56,14 +70,16 @@ pub async fn connect_and_migrate(url: &str) -> Result<Db, sqlx::Error> {
 
 pub fn tenant_db_name(slug: &str) -> Result<String, ApiError> {
     let mut out = String::from("hrms_");
+    let mut has_identity = false;
     for c in slug.chars() {
         if c.is_ascii_alphanumeric() {
+            has_identity = true;
             out.push(c.to_ascii_lowercase());
         } else if c == '-' || c == '_' {
             out.push('_');
         }
     }
-    if out == "hrms_" || out.len() > 63 {
+    if !has_identity || out.len() > 63 {
         return Err(ApiError::Validation(
             "invalid tenant slug for database name".into(),
         ));
@@ -219,8 +235,8 @@ impl TenantPools {
         if let Some(pool) = self.pools.read().await.get(&tenant_id).cloned() {
             return Ok(pool);
         }
-        let row: Option<(String, Option<String>)> = sqlx::query_as(
-            "SELECT status, db_url FROM shared.tenant_databases WHERE tenant_id = $1",
+        let row: Option<(String, Option<String>, String)> = sqlx::query_as(
+            "SELECT status, db_url, db_name FROM shared.tenant_databases WHERE tenant_id = $1",
         )
         .bind(tenant_id)
         .fetch_optional(&self.master)
@@ -228,15 +244,21 @@ impl TenantPools {
         .map_err(map_db_error)?;
 
         let url = match row {
-            Some((status, Some(url))) if status == "active" => url,
-            Some((status, _)) if status == "suspended" => return Err(ApiError::Forbidden),
-            Some((status, _)) if status == "provisioning" || status == "pending" => {
+            Some((status, Some(url), _)) if status == "active" => url,
+            // Credentials stay in the environment: derive the tenant URL from DATABASE_URL.
+            Some((status, None, db_name)) if status == "active" => match database_url().rsplit_once('/')
+            {
+                Some((head, _)) => format!("{head}/{db_name}"),
+                None => return Err(ApiError::Internal),
+            },
+            Some((status, _, _)) if status == "suspended" => return Err(ApiError::Forbidden),
+            Some((status, _, _)) if status == "provisioning" || status == "pending" => {
                 return Err(ApiError::Conflict("tenant database is provisioning".into()));
             }
-            Some((status, _)) if status == "failed" => {
+            Some((status, _, _)) if status == "failed" => {
                 return Err(ApiError::Conflict("tenant database provisioning failed".into()));
             }
-            Some((status, _)) => {
+            Some((status, _, _)) => {
                 return Err(ApiError::Conflict(format!("tenant database unavailable: {status}")));
             }
             None => {
