@@ -193,3 +193,78 @@ pub async fn health(db: &Db) -> bool {
         .await
         .is_ok()
 }
+
+use std::collections::HashMap;
+use tokio::sync::RwLock;
+
+#[derive(Clone)]
+pub struct TenantPools {
+    master: Db,
+    pools: std::sync::Arc<RwLock<HashMap<Uuid, Db>>>,
+    max_connections: u32,
+}
+
+impl TenantPools {
+    pub fn new(master: Db, max_connections: u32) -> Self {
+        Self { master, pools: std::sync::Arc::new(RwLock::new(HashMap::new())), max_connections }
+    }
+
+    pub fn master(&self) -> &Db { &self.master }
+
+    /// Returns a pool for the tenant's physical database.
+    /// - active mapping => tenant DB pool
+    /// - no mapping => master/default DB (legacy single-db mode, preserves existing deploys)
+    /// - suspended/failed/provisioning mapping => explicit error (no silent fallback)
+    pub async fn pool_for(&self, tenant_id: Uuid) -> Result<Db, ApiError> {
+        if let Some(pool) = self.pools.read().await.get(&tenant_id).cloned() {
+            return Ok(pool);
+        }
+        let row: Option<(String, Option<String>)> = sqlx::query_as(
+            "SELECT status, db_url FROM shared.tenant_databases WHERE tenant_id = $1",
+        )
+        .bind(tenant_id)
+        .fetch_optional(&self.master)
+        .await
+        .map_err(map_db_error)?;
+
+        let url = match row {
+            Some((status, Some(url))) if status == "active" => url,
+            Some((status, _)) if status == "suspended" => return Err(ApiError::Forbidden),
+            Some((status, _)) if status == "provisioning" || status == "pending" => {
+                return Err(ApiError::Conflict("tenant database is provisioning".into()));
+            }
+            Some((status, _)) if status == "failed" => {
+                return Err(ApiError::Conflict("tenant database provisioning failed".into()));
+            }
+            Some((status, _)) => {
+                return Err(ApiError::Conflict(format!("tenant database unavailable: {status}")));
+            }
+            None => {
+                // Legacy single-database mode: no mapping row means use master DB.
+                tracing::warn!(%tenant_id, "no tenant database mapping; using master database (legacy mode)");
+                database_url()
+            }
+        };
+
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(self.max_connections)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect(&url)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, %tenant_id, "tenant db connect failed");
+                ApiError::Internal
+            })?;
+
+        let mut guard = self.pools.write().await;
+        let entry = guard.entry(tenant_id).or_insert(pool).clone();
+        Ok(entry)
+    }
+
+    /// Drop a cached pool (used after mapping change/suspension).
+    pub async fn evict(&self, tenant_id: Uuid) {
+        if let Some(pool) = self.pools.write().await.remove(&tenant_id) {
+            pool.close().await;
+        }
+    }
+}
