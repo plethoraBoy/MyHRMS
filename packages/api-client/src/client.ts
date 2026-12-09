@@ -33,6 +33,7 @@
   OfferRow,
   Page,
   PayrollRunRow,
+  AnnouncementRow,
   DatabaseServerRow,
   InvoiceRow,
   MigrationRunRow,
@@ -42,6 +43,8 @@
   ProvisioningJobRow,
   SessionRow,
   SubscriptionRow,
+  SupportCommentRow,
+  SupportTicketRow,
   TenantModuleAssignmentRow,
   PayslipRow,
   PerformanceCycleRow,
@@ -784,6 +787,50 @@ export const api = {
       `/api/v1/platform/module-assignments/${tenantId}/${encodeURIComponent(code)}`,
       { method: "PUT", body: { enabled } },
     ),
+
+  platformSupportTickets: () =>
+    request<{ data: SupportTicketRow[] }>("/api/v1/platform/support/tickets"),
+
+  createSupportTicket: (body: {
+    tenant_id?: string | null;
+    title: string;
+    description?: string;
+    category?: string;
+    priority?: string;
+    assignee?: string | null;
+    sla_due_at?: string | null;
+  }) =>
+    request<{ data: SupportTicketRow }>("/api/v1/platform/support/tickets", { method: "POST", body }),
+
+  updateSupportTicket: (
+    id: string,
+    body: { status?: string; priority?: string; assignee?: string | null },
+  ) =>
+    request<{ data: SupportTicketRow }>(`/api/v1/platform/support/tickets/${id}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  supportTicketComments: (id: string) =>
+    request<{ data: SupportCommentRow[] }>(`/api/v1/platform/support/tickets/${id}/comments`),
+
+  addSupportComment: (id: string, body: { body: string; internal?: boolean; attachment_url?: string | null }) =>
+    request<{ data: SupportCommentRow }>(`/api/v1/platform/support/tickets/${id}/comments`, {
+      method: "POST",
+      body,
+    }),
+
+  platformAnnouncements: () =>
+    request<{ data: AnnouncementRow[] }>("/api/v1/platform/announcements"),
+
+  createPlatformAnnouncement: (body: {
+    title: string;
+    body?: string;
+    kind?: string;
+    starts_at?: string | null;
+    ends_at?: string | null;
+  }) =>
+    request<{ data: AnnouncementRow }>("/api/v1/platform/announcements", { method: "POST", body }),
 
   retryPlatformProvisioningJob: (id: string) =>
     request<{ data: ProvisioningJobRow }>(`/api/v1/platform/provisioning/jobs/${id}/retry`, {

@@ -244,6 +244,22 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/platform/module-assignments/{tenant_id}/{code}",
             axum::routing::put(set_tenant_module_assignment),
         )
+        .route(
+            "/api/v1/platform/support/tickets",
+            get(list_support_tickets).post(create_support_ticket),
+        )
+        .route(
+            "/api/v1/platform/support/tickets/{id}",
+            axum::routing::patch(update_support_ticket),
+        )
+        .route(
+            "/api/v1/platform/support/tickets/{id}/comments",
+            get(list_ticket_comments).post(add_ticket_comment),
+        )
+        .route(
+            "/api/v1/platform/announcements",
+            get(list_announcements).post(create_announcement),
+        )
         .route("/api/v1/platform/subscriptions", get(list_subscriptions))
         .route(
             "/api/v1/platform/subscriptions/{id}",
@@ -976,6 +992,327 @@ struct PlatformAuditRow {
     target_id: Option<Uuid>,
     metadata: serde_json::Value,
     created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, FromRow)]
+struct SupportTicketRow {
+    id: Uuid,
+    tenant_id: Option<Uuid>,
+    organisation: Option<String>,
+    title: String,
+    category: String,
+    priority: String,
+    status: String,
+    assignee: Option<String>,
+    sla_due_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SupportTicketBody {
+    #[serde(default)]
+    tenant_id: Option<Uuid>,
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "default_category")]
+    category: String,
+    #[serde(default = "default_priority")]
+    priority: String,
+    #[serde(default)]
+    assignee: Option<String>,
+    #[serde(default)]
+    sla_due_at: Option<DateTime<Utc>>,
+}
+
+fn default_category() -> String {
+    "general".into()
+}
+
+fn default_priority() -> String {
+    "normal".into()
+}
+
+#[derive(Debug, Deserialize)]
+struct SupportTicketPatch {
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    priority: Option<String>,
+    #[serde(default)]
+    assignee: Option<String>,
+}
+
+#[derive(Serialize, FromRow)]
+struct SupportCommentRow {
+    id: Uuid,
+    ticket_id: Uuid,
+    author: String,
+    body: String,
+    internal: bool,
+    attachment_url: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SupportCommentBody {
+    body: String,
+    #[serde(default)]
+    internal: bool,
+    #[serde(default)]
+    attachment_url: Option<String>,
+}
+
+#[derive(Serialize, FromRow)]
+struct AnnouncementRow {
+    id: Uuid,
+    kind: String,
+    title: String,
+    body: String,
+    starts_at: Option<DateTime<Utc>>,
+    ends_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AnnouncementBody {
+    title: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default = "default_kind")]
+    kind: String,
+    #[serde(default)]
+    starts_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    ends_at: Option<DateTime<Utc>>,
+}
+
+fn default_kind() -> String {
+    "announcement".into()
+}
+
+const TICKET_SELECT: &str = r#"
+    SELECT s.id, s.tenant_id, t.name AS organisation, s.title, s.category,
+           s.priority, s.status, s.assignee, s.sla_due_at, s.created_at, s.updated_at
+    FROM shared.support_tickets s
+    LEFT JOIN org.tenants t ON t.id = s.tenant_id
+"#;
+
+async fn list_support_tickets(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<SupportTicketRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, SupportTicketRow>(sqlx::AssertSqlSafe(format!(
+        "{TICKET_SELECT} ORDER BY s.created_at DESC LIMIT 200"
+    )))
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_support_ticket(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<SupportTicketBody>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<SupportTicketRow>>)> {
+    require_platform(&user, &db).await?;
+    let title = non_empty(&body.title, "title")?.to_owned();
+    let priority = body.priority.to_lowercase();
+    if !["low", "normal", "high", "urgent"].contains(&priority.as_str()) {
+        return Err(ApiError::Validation("invalid priority".into()));
+    }
+    let id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO shared.support_tickets
+           (tenant_id, title, category, priority, assignee, sla_due_at, description, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id"#,
+    )
+    .bind(body.tenant_id)
+    .bind(&title)
+    .bind(body.category.trim())
+    .bind(&priority)
+    .bind(&body.assignee)
+    .bind(body.sla_due_at)
+    .bind(body.description.trim())
+    .bind(user.user_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.support.ticket_created",
+        body.tenant_id.unwrap_or(user.tenant_id()),
+        serde_json::json!({ "ticket": id, "title": title }),
+    )
+    .await;
+    let row = sqlx::query_as::<_, SupportTicketRow>(sqlx::AssertSqlSafe(format!(
+        "{TICKET_SELECT} WHERE s.id = $1"
+    )))
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+async fn update_support_ticket(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SupportTicketPatch>,
+) -> ApiResult<Json<ApiResponse<SupportTicketRow>>> {
+    require_platform(&user, &db).await?;
+    if let Some(status) = &body.status {
+        if !["open", "in_progress", "waiting", "resolved", "closed"]
+            .contains(&status.to_lowercase().as_str())
+        {
+            return Err(ApiError::Validation("invalid status".into()));
+        }
+    }
+    if let Some(priority) = &body.priority {
+        if !["low", "normal", "high", "urgent"].contains(&priority.to_lowercase().as_str()) {
+            return Err(ApiError::Validation("invalid priority".into()));
+        }
+    }
+    let affected = sqlx::query(
+        r#"UPDATE shared.support_tickets
+           SET status = COALESCE($2, status),
+               priority = COALESCE($3, priority),
+               assignee = COALESCE($4, assignee),
+               updated_at = now()
+           WHERE id = $1"#,
+    )
+    .bind(id)
+    .bind(body.status.as_deref().map(|s| s.to_lowercase()))
+    .bind(body.priority.as_deref().map(|s| s.to_lowercase()))
+    .bind(&body.assignee)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?
+    .rows_affected();
+    if affected == 0 {
+        return Err(ApiError::NotFound);
+    }
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.support.ticket_updated",
+        user.tenant_id(),
+        serde_json::json!({ "ticket": id, "status": body.status }),
+    )
+    .await;
+    let row = sqlx::query_as::<_, SupportTicketRow>(sqlx::AssertSqlSafe(format!(
+        "{TICKET_SELECT} WHERE s.id = $1"
+    )))
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn list_ticket_comments(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<SupportCommentRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, SupportCommentRow>(
+        r#"SELECT id, ticket_id, author, body, internal, attachment_url, created_at
+           FROM shared.support_ticket_comments
+           WHERE ticket_id = $1 ORDER BY created_at"#,
+    )
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn add_ticket_comment(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SupportCommentBody>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<SupportCommentRow>>)> {
+    require_platform(&user, &db).await?;
+    let text = non_empty(&body.body, "body")?.to_owned();
+    let author = user
+        .0
+        .roles
+        .first()
+        .map(|role| format!("platform ({role})"))
+        .unwrap_or_else(|| "platform".into());
+    let row = sqlx::query_as::<_, SupportCommentRow>(
+        r#"INSERT INTO shared.support_ticket_comments (ticket_id, author, body, internal, attachment_url)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, ticket_id, author, body, internal, attachment_url, created_at"#,
+    )
+    .bind(id)
+    .bind(&author)
+    .bind(&text)
+    .bind(body.internal)
+    .bind(&body.attachment_url)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+async fn list_announcements(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<AnnouncementRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, AnnouncementRow>(
+        r#"SELECT id, kind, title, body, starts_at, ends_at, created_at
+           FROM shared.platform_announcements ORDER BY created_at DESC LIMIT 200"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_announcement(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<AnnouncementBody>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<AnnouncementRow>>)> {
+    require_platform(&user, &db).await?;
+    let title = non_empty(&body.title, "title")?.to_owned();
+    let kind = body.kind.to_lowercase();
+    if kind != "announcement" && kind != "maintenance" {
+        return Err(ApiError::Validation(
+            "kind must be announcement or maintenance".into(),
+        ));
+    }
+    let row = sqlx::query_as::<_, AnnouncementRow>(
+        r#"INSERT INTO shared.platform_announcements (kind, title, body, starts_at, ends_at, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, kind, title, body, starts_at, ends_at, created_at"#,
+    )
+    .bind(&kind)
+    .bind(&title)
+    .bind(body.body.trim())
+    .bind(body.starts_at)
+    .bind(body.ends_at)
+    .bind(user.user_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.announcement.created",
+        user.tenant_id(),
+        serde_json::json!({ "title": title, "kind": kind }),
+    )
+    .await;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }
 
 #[derive(Serialize, FromRow)]

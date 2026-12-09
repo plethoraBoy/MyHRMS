@@ -394,6 +394,30 @@ export function usePlatformModuleAssignments(enabled = true) {
   });
 }
 
+export function useSupportTickets(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "support-tickets"],
+    queryFn: () => api.platformSupportTickets(),
+    enabled,
+  });
+}
+
+export function useSupportTicketComments(id: string | null) {
+  return useQuery({
+    queryKey: ["platform", "support-comments", id],
+    queryFn: () => api.supportTicketComments(id as string),
+    enabled: id !== null,
+  });
+}
+
+export function usePlatformAnnouncements(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "announcements"],
+    queryFn: () => api.platformAnnouncements(),
+    enabled,
+  });
+}
+
 export function useSessions(enabled = true) {
   return useQuery({ queryKey: ["auth", "sessions"], queryFn: () => api.sessions(), enabled });
 }

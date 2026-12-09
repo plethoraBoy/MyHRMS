@@ -16,6 +16,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import type {
+  AnnouncementRow,
   DatabaseServerRow,
   InvoiceRow,
   MigrationRunRow,
@@ -24,6 +25,8 @@ import type {
   ProductModuleRow,
   ProvisioningJobRow,
   SubscriptionRow,
+  SupportCommentRow,
+  SupportTicketRow,
   TenantModuleAssignmentRow,
 } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
@@ -36,7 +39,10 @@ import {
   usePlatformModules,
   usePlatformOrganizations,
   usePlatformProvisioningJobs,
+  usePlatformAnnouncements,
   usePlatformSubscriptions,
+  useSupportTicketComments,
+  useSupportTickets,
 } from "@workspace/api-client/hooks";
 
 const DB_TONE: Record<string, StatusTone> = {
@@ -190,6 +196,59 @@ export function PlatformView() {
       api.setPlatformModuleAssignment(tenantId, code, enabled),
     onSuccess: () => {
       toast("Tenant module assignment updated");
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const tickets = useSupportTickets();
+  const ticketRows: SupportTicketRow[] = tickets.data?.data ?? [];
+  const [ticketForm, setTicketForm] = useState({ title: "", description: "", priority: "normal", category: "general" });
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const comments = useSupportTicketComments(selectedTicketId);
+  const commentRows: SupportCommentRow[] = comments.data?.data ?? [];
+  const [commentText, setCommentText] = useState("");
+  const [announcementForm, setAnnouncementForm] = useState({ title: "", body: "", kind: "announcement" });
+  const announcements = usePlatformAnnouncements();
+  const announcementRows: AnnouncementRow[] = announcements.data?.data ?? [];
+
+  const createTicketMutation = useMutation({
+    mutationFn: () => api.createSupportTicket(ticketForm),
+    onSuccess: () => {
+      setTicketForm({ title: "", description: "", priority: "normal", category: "general" });
+      setTicketError(null);
+      toast("Ticket created");
+      refresh();
+    },
+    onError: (err) => setTicketError(err instanceof ApiError ? err.message : "Unable to create ticket"),
+  });
+
+  const updateTicketMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api.updateSupportTicket(id, { status }),
+    onSuccess: () => {
+      toast("Ticket updated");
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const addCommentMutation = useMutation({
+    mutationFn: () =>
+      api.addSupportComment(selectedTicketId as string, { body: commentText, internal: false }),
+    onSuccess: () => {
+      setCommentText("");
+      queryClient.invalidateQueries({ queryKey: ["platform", "support-comments", selectedTicketId] });
+    },
+    onError: fail,
+  });
+
+  const announcementMutation = useMutation({
+    mutationFn: () => api.createPlatformAnnouncement(announcementForm),
+    onSuccess: () => {
+      setAnnouncementForm({ title: "", body: "", kind: "announcement" });
+      toast("Announcement published");
       refresh();
     },
     onError: fail,
@@ -716,6 +775,166 @@ export function PlatformView() {
               ))}
             </ul>
           )}
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Support tickets" description="Tenant issues tracked by the platform team.">
+        {tickets.isLoading ? (
+          <div className="flex flex-col gap-3 p-5">
+            <Skeleton shape="text" className="h-10 w-full" />
+            <Skeleton shape="text" className="h-10 w-full" />
+          </div>
+        ) : ticketRows.length === 0 ? (
+          <EmptyState icon={RiInboxLine} title="No support tickets yet" />
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {ticketRows.map((ticket) => (
+              <li key={ticket.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
+                <StatusBadge
+                  tone={
+                    ticket.status === "closed" || ticket.status === "resolved"
+                      ? "success"
+                      : ticket.priority === "urgent"
+                        ? "danger"
+                        : "warning"
+                  }
+                >
+                  {ticket.status}
+                </StatusBadge>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-2-medium text-text-primary">{ticket.title}</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    {ticket.organisation ?? "Platform"} - {ticket.category} - {ticket.priority}
+                    {ticket.assignee ? ` - ${ticket.assignee}` : ""}
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setSelectedTicketId(selectedTicketId === ticket.id ? null : ticket.id)}
+                >
+                  {selectedTicketId === ticket.id ? "Hide" : "Comments"}
+                </Button>
+                {ticket.status !== "closed" && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={updateTicketMutation.isPending}
+                    onClick={() => updateTicketMutation.mutate({ id: ticket.id, status: "resolved" })}
+                  >
+                    Resolve
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {selectedTicketId && (
+          <div className="flex flex-col gap-3 border-t border-separator-border p-5">
+            <p className="text-body-2-medium text-text-primary">Comments</p>
+            {comments.isLoading ? (
+              <Skeleton shape="text" className="w-2/3" />
+            ) : commentRows.length === 0 ? (
+              <p className="text-body-2-regular text-text-secondary">No comments yet.</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {commentRows.map((comment) => (
+                  <li key={comment.id} className="rounded-xl border border-border-button-default p-3">
+                    <p className="text-body-2-regular text-text-primary">{comment.body}</p>
+                    <p className="text-caption-1-regular text-text-tertiary">
+                      {comment.author} - {new Date(comment.created_at).toLocaleString()}
+                      {comment.internal ? " - internal" : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-wrap items-end gap-2">
+              <Input
+                label="Add a comment"
+                value={commentText}
+                onChange={setCommentText}
+                className="min-w-64 flex-1"
+              />
+              <Button
+                variant="secondary"
+                size="small"
+                disabled={!commentText.trim() || addCommentMutation.isPending}
+                onClick={() => addCommentMutation.mutate()}
+              >
+                Post
+              </Button>
+            </div>
+          </div>
+        )}
+        <div className="flex flex-col gap-3 border-t border-separator-border p-5">
+          {ticketError && <p role="alert" className="text-body-2-medium text-text-error-primary">{ticketError}</p>}
+          <Input label="New ticket title" value={ticketForm.title} onChange={(value) => setTicketForm((state) => ({ ...state, title: value }))} />
+          <Input
+            label="Description"
+            value={ticketForm.description}
+            onChange={(value) => setTicketForm((state) => ({ ...state, description: value }))}
+          />
+          <div className="flex flex-wrap items-end gap-2">
+            <Button
+              variant="primary"
+              size="small"
+              disabled={!ticketForm.title.trim() || createTicketMutation.isPending}
+              onClick={() => createTicketMutation.mutate()}
+            >
+              {createTicketMutation.isPending ? "Creating..." : "Create ticket"}
+            </Button>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Announcements & maintenance" description="Platform-wide notices for every tenant.">
+        {announcements.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : announcementRows.length === 0 ? (
+          <EmptyState icon={RiInboxLine} title="No announcements yet" />
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {announcementRows.slice(0, 10).map((notice) => (
+              <li key={notice.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
+                <StatusBadge tone={notice.kind === "maintenance" ? "warning" : "info"}>{notice.kind}</StatusBadge>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-2-medium text-text-primary">{notice.title}</p>
+                  {notice.body && <p className="text-caption-1-regular text-text-tertiary">{notice.body}</p>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-col gap-3 border-t border-separator-border p-5">
+          <Input
+            label="Announcement title"
+            value={announcementForm.title}
+            onChange={(value) => setAnnouncementForm((state) => ({ ...state, title: value }))}
+          />
+          <Input
+            label="Body"
+            value={announcementForm.body}
+            onChange={(value) => setAnnouncementForm((state) => ({ ...state, body: value }))}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              size="small"
+              disabled={!announcementForm.title.trim() || announcementMutation.isPending}
+              onClick={() => announcementMutation.mutate()}
+            >
+              Publish
+            </Button>
+            <Button
+              variant="ghost"
+              size="small"
+              disabled={announcementMutation.isPending}
+              onClick={() => setAnnouncementForm((state) => ({ ...state, kind: "maintenance", title: state.title }))}
+            >
+              Mark as maintenance
+            </Button>
+          </div>
         </div>
       </SectionCard>
 

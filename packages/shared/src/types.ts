@@ -579,3 +579,37 @@ export interface TenantModuleAssignmentRow {
   limits: Record<string, unknown>;
   updated_at: string;
 }
+
+export interface SupportTicketRow {
+  id: string;
+  tenant_id: string | null;
+  organisation: string | null;
+  title: string;
+  category: string;
+  priority: string;
+  status: string;
+  assignee: string | null;
+  sla_due_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupportCommentRow {
+  id: string;
+  ticket_id: string;
+  author: string;
+  body: string;
+  internal: boolean;
+  attachment_url: string | null;
+  created_at: string;
+}
+
+export interface AnnouncementRow {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  starts_at: string | null;
+  ends_at: string | null;
+  created_at: string;
+}
