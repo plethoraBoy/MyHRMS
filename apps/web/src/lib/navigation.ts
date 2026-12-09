@@ -80,48 +80,60 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
   {
     label: "Overview",
     items: [
-      { href: "/platform", label: "Dashboard", icon: RiDashboardLine, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform#analytics", label: "Platform Analytics", icon: RiDashboardLine, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform#health", label: "System Health", icon: RiHeartPulseLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/dashboard", label: "Dashboard", icon: RiDashboardLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/monitoring", label: "System Health", icon: RiHeartPulseLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Tenant Management",
     items: [
-      { href: "/platform", label: "All Organizations", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/employees", label: "Tenant Administrators", icon: RiTeamLine, tenantOnly: true },
-      { href: "/access", label: "Tenant Support Access", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
+      { href: "/platform/organizations", label: "All Organizations", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/organizations/new", label: "Create Organization", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/security", label: "Security & Activity", icon: RiKey2Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Infrastructure",
     items: [
-      { href: "/platform#servers", label: "Database Servers", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform#provisioning", label: "Server Provisioning", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform#health", label: "Database Health", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform#migrations", label: "Database Migrations", icon: RiRefreshLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/infrastructure", label: "Database Servers", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/infrastructure/jobs", label: "Provisioning Jobs", icon: RiRefreshLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/infrastructure/migrations", label: "Database Migrations", icon: RiRefreshLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Subscriptions & Billing",
     items: [
-      { href: "/platform#subscriptions", label: "Tenant Subscriptions", icon: RiMoneyDollarCircleLine, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform#invoices", label: "Invoices", icon: RiMoneyRupeeCircleLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/billing", label: "Billing & Subscriptions", icon: RiMoneyDollarCircleLine, roles: ["super_admin"], platformOnly: true },
+    ],
+  },
+  {
+    label: "Product & Modules",
+    items: [
+      { href: "/platform/modules", label: "Modules & Assignments", icon: RiMoneyRupeeCircleLine, roles: ["super_admin"], platformOnly: true },
+    ],
+  },
+  {
+    label: "Monitoring & Operations",
+    items: [
+      { href: "/platform/monitoring", label: "Service Health", icon: RiHeartPulseLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Security & Compliance",
     items: [
-      { href: "/platform#audit", label: "Audit Logs", icon: RiKey2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/settings", label: "Platform Settings", icon: RiSettings3Line, platformOnly: true },
+      { href: "/platform/security", label: "Audit Logs", icon: RiKey2Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Support Management",
     items: [
-      { href: "/platform#support", label: "Support Tickets", icon: RiQuestionAnswerLine, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform#announcements", label: "Announcements", icon: RiQuestionAnswerLine, roles: ["super_admin"], platformOnly: true },
-      { href: "/servicedesk", label: "Service Requests", icon: RiQuestionAnswerLine, tenantOnly: true },
+      { href: "/platform/support", label: "Support Tickets", icon: RiQuestionAnswerLine, roles: ["super_admin"], platformOnly: true },
+    ],
+  },
+  {
+    label: "Platform Settings",
+    items: [
+      { href: "/platform/settings", label: "Settings", icon: RiSettings3Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
 ];
