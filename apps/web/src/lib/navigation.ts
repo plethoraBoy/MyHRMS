@@ -1,4 +1,4 @@
-import {
+﻿import {
   RiBookOpenLine,
   RiBriefcaseLine,
   RiBuilding2Line,
@@ -61,7 +61,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/servicedesk", label: "Service desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView },
       { href: "/theme", label: "Theme", icon: RiPaletteLine, permission: PERMISSIONS.accessManage },
-      { href: "/settings", label: "Security", icon: RiSettings3Line },
+      { href: "/settings", label: "Settings", icon: RiSettings3Line },
       { href: "/access", label: "Users", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
       { href: "/platform", label: "Platform", icon: RiBuilding2Line, roles: ["super_admin"] },
     ],
@@ -109,6 +109,7 @@ export function titleFor(pathname: string): string {
   if (pathname.startsWith("/access")) return "Users";
   if (pathname.startsWith("/platform")) return "Platform";
   if (pathname.startsWith("/theme")) return "Theme";
-  if (pathname.startsWith("/settings")) return "Security";
+  if (pathname.startsWith("/settings")) return "Settings";
   return "Overview";
 }
+

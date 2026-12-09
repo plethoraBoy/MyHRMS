@@ -1,5 +1,5 @@
-import { SecurityView } from "@/modules/settings/components/security-view";
+import { SettingsView } from "@/modules/settings/components/settings-view";
 
 export default function SettingsPage() {
-  return <SecurityView />;
+  return <SettingsView />;
 }

@@ -10,6 +10,7 @@ import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
+import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
@@ -312,42 +313,51 @@ export function AccessView() {
         }
       />
 
-      <SectionCard title="Users" description="Assign roles or grant extra permissions per person.">
-        {users.isLoading ? (
-          <div className="flex flex-col gap-3 p-5">
-            <Skeleton shape="text" className="h-10 w-full" />
-            <Skeleton shape="text" className="h-10 w-full" />
-            <Skeleton shape="text" className="h-10 w-full" />
-          </div>
-        ) : users.isError ? (
-          <ErrorState message="Access management requires the auth.access.manage permission." />
-        ) : (
-          <DataTable<AccessUserRow>
-            aria-label="Users and access"
-            columns={columns}
-            rows={rows}
-            rowId={(row) => row.id}
-            empty={<EmptyState icon={RiKey2Line} title="No users" body="Create a user to get started." />}
-          />
-        )}
-      </SectionCard>
-
-      <SectionCard title="Roles" description="Platform and tenant roles with their default permission sets.">
-        {roles.isLoading ? (
-          <div className="flex flex-col gap-3 p-5">
-            <Skeleton shape="text" className="h-10 w-full" />
-            <Skeleton shape="text" className="h-10 w-full" />
-          </div>
-        ) : (
-          <DataTable<AccessRoleRow>
-            aria-label="Roles"
-            columns={roleColumns}
-            rows={roleList}
-            rowId={(row) => row.name}
-            empty={<EmptyState icon={RiShieldUserLine} title="No roles" body="Create a role to define a permission set." />}
-          />
-        )}
-      </SectionCard>
+      <Tabs aria-label="Access views">
+        <TabList>
+          <Tab id="users" count={rows.length}>Users</Tab>
+          <Tab id="roles" count={roleList.length}>Roles</Tab>
+        </TabList>
+        <TabPanel id="users" className="mt-4">
+          <SectionCard title="Users" description="Assign roles or grant extra permissions per person.">
+            {users.isLoading ? (
+              <div className="flex flex-col gap-3 p-5">
+                <Skeleton shape="text" className="h-10 w-full" />
+                <Skeleton shape="text" className="h-10 w-full" />
+                <Skeleton shape="text" className="h-10 w-full" />
+              </div>
+            ) : users.isError ? (
+              <ErrorState message="Access management requires the auth.access.manage permission." />
+            ) : (
+              <DataTable<AccessUserRow>
+                aria-label="Users and access"
+                columns={columns}
+                rows={rows}
+                rowId={(row) => row.id}
+                empty={<EmptyState icon={RiKey2Line} title="No users" body="Create a user to get started." />}
+              />
+            )}
+          </SectionCard>
+        </TabPanel>
+        <TabPanel id="roles" className="mt-4">
+          <SectionCard title="Roles" description="Platform and tenant roles with their default permission sets.">
+            {roles.isLoading ? (
+              <div className="flex flex-col gap-3 p-5">
+                <Skeleton shape="text" className="h-10 w-full" />
+                <Skeleton shape="text" className="h-10 w-full" />
+              </div>
+            ) : (
+              <DataTable<AccessRoleRow>
+                aria-label="Roles"
+                columns={roleColumns}
+                rows={roleList}
+                rowId={(row) => row.name}
+                empty={<EmptyState icon={RiShieldUserLine} title="No roles" body="Create a role to define a permission set." />}
+              />
+            )}
+          </SectionCard>
+        </TabPanel>
+      </Tabs>
 
       <Modal size="lg" isOpen={selected !== null} onOpenChange={(open) => !open && setSelectedId(null)}>
         <ModalHeader title={selected ? selected.full_name : "Manage access"} description={selected?.email ?? ""} />
