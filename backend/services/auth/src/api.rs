@@ -169,7 +169,10 @@ struct UpdateRoleRequest {
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/health/live", get(healthz))
         .route("/readyz", get(readyz))
+        .route("/health/ready", get(readyz))
+        .route("/metrics", get(metrics))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/refresh", post(refresh))
         .route("/api/v1/auth/sessions", get(list_sessions))
@@ -233,6 +236,15 @@ async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     }
+}
+
+/// Prometheus-style pool/database metrics for observability dashboards.
+async fn metrics(Extension(db): Extension<Db>) -> String {
+    let size = db.size();
+    let idle = db.num_idle();
+    format!(
+        "# TYPE hrms_db_pool_connections gauge\nhrms_db_pool_connections {size}\n# TYPE hrms_db_pool_idle gauge\nhrms_db_pool_idle {idle}\n"
+    )
 }
 
 async fn login(

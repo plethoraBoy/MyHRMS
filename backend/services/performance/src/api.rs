@@ -172,7 +172,10 @@ pub fn router_with_employee_url(
     };
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/health/live", get(healthz))
         .route("/readyz", get(readyz))
+        .route("/health/ready", get(readyz))
+        .route("/metrics", get(metrics))
         .route(
             "/api/v1/performance/cycles",
             get(list_cycles).post(create_cycle),
@@ -215,6 +218,15 @@ pub fn router_with_employee_url(
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))
+}
+
+/// Prometheus-style pool/database metrics for observability dashboards.
+async fn metrics(Extension(db): Extension<Db>) -> String {
+    let size = db.size();
+    let idle = db.num_idle();
+    format!(
+        "# TYPE hrms_db_pool_connections gauge\\nhrms_db_pool_connections {size}\\n# TYPE hrms_db_pool_idle gauge\\nhrms_db_pool_idle {idle}\\n"
+    )
 }
 
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {

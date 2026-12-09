@@ -32,7 +32,10 @@ struct Notification {
 pub fn router(db: Db, jwt: JwtConfig) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/health/live", get(healthz))
         .route("/readyz", get(readyz))
+        .route("/health/ready", get(readyz))
+        .route("/metrics", get(metrics))
         .route("/api/v1/notifications", get(list))
         .route("/api/v1/notifications/unread-count", get(unread_count))
         .route("/api/v1/notifications/read-all", post(mark_all_read))
@@ -42,6 +45,15 @@ pub fn router(db: Db, jwt: JwtConfig) -> Router {
         ))
         .layer(Extension(db))
         .layer(Extension(jwt))
+}
+
+/// Prometheus-style pool/database metrics for observability dashboards.
+async fn metrics(Extension(db): Extension<Db>) -> String {
+    let size = db.size();
+    let idle = db.num_idle();
+    format!(
+        "# TYPE hrms_db_pool_connections gauge\\nhrms_db_pool_connections {size}\\n# TYPE hrms_db_pool_idle gauge\\nhrms_db_pool_idle {idle}\\n"
+    )
 }
 
 async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
