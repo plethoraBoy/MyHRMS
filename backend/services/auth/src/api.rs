@@ -42,6 +42,7 @@ pub struct LoginRequest {
 #[derive(Serialize)]
 pub struct LoginResponse {
     pub access_token: String,
+    pub refresh_token: String,
     pub token_type: &'static str,
     pub expires_in: i64,
     pub user_id: Uuid,
@@ -101,6 +102,47 @@ struct PermissionBody {
 }
 
 #[derive(Debug, Deserialize)]
+struct RefreshRequest {
+    refresh_token: String,
+}
+
+/// Opaque, single-use refresh token. The tenant id prefix lets the server find
+/// the right tenant database without scanning every tenant; the random part is
+/// the actual secret and only its SHA-256 hash is stored.
+fn new_refresh_token(tenant_id: Uuid) -> String {
+    format!(
+        "{tenant_id}.{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    )
+}
+
+fn refresh_hash(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(token.as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+async fn issue_refresh(db: &Db, tenant_id: Uuid, user_id: Uuid) -> ApiResult<String> {
+    let token = new_refresh_token(tenant_id);
+    sqlx::query(
+        "INSERT INTO auth.refresh_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, now() + interval '30 days')",
+    )
+    .bind(user_id)
+    .bind(refresh_hash(&token))
+    .execute(db)
+    .await
+    .map_err(db_error)?;
+    Ok(token)
+}
+
+#[derive(Debug, Deserialize)]
 pub struct AdminCreateUserRequest {
     pub email: String,
     pub full_name: String,
@@ -127,6 +169,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/refresh", post(refresh))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/audit", get(audit))
@@ -330,8 +373,124 @@ async fn login(
     )
     .await;
 
+    let refresh_token = issue_refresh(&login_db, row.tenant_id, row.id).await?;
+
     Ok(Json(ApiResponse::new(LoginResponse {
         access_token: token,
+        refresh_token,
+        token_type: "Bearer",
+        expires_in,
+        user_id: row.id,
+        tenant_id: row.tenant_id,
+        email: row.email,
+        full_name: row.full_name,
+        roles,
+        permissions,
+    })))
+}
+
+/// Exchanges a single-use refresh token for a new access + refresh pair.
+/// Reusing an already-rotated token revokes the whole token family.
+async fn refresh(
+    Extension(db): Extension<Db>,
+    Extension(jwt): Extension<JwtConfig>,
+    Json(body): Json<RefreshRequest>,
+) -> ApiResult<Json<ApiResponse<LoginResponse>>> {
+    let (tenant_part, _) = body
+        .refresh_token
+        .split_once('.')
+        .ok_or(ApiError::Unauthorized)?;
+    let tenant_id: Uuid = tenant_part.parse().map_err(|_| ApiError::Unauthorized)?;
+    let tenant_db = hrms_database::pool_for_tenant(&db, tenant_id, 5).await?;
+    let hash = refresh_hash(&body.refresh_token);
+
+    let mut tx = tenant_db.begin().await.map_err(db_error)?;
+    let found: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
+        r#"SELECT id, user_id, revoked_at IS NOT NULL
+           FROM auth.refresh_tokens
+           WHERE token_hash = $1 AND expires_at > now()
+           FOR UPDATE"#,
+    )
+    .bind(&hash)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    let Some((token_id, user_id, revoked)) = found else {
+        tx.rollback().await.ok();
+        return Err(ApiError::Unauthorized);
+    };
+    if revoked {
+        sqlx::query(
+            "UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.ok();
+        return Err(ApiError::Unauthorized);
+    }
+    let row = sqlx::query_as::<_, UserRow>(
+        r#"SELECT id, tenant_id, email, full_name, password_hash, status,
+                  failed_attempts, locked_until, mfa_enabled, mfa_secret, mfa_recovery_codes
+           FROM auth.users WHERE id = $1"#,
+    )
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    if row.status != "active" {
+        tx.rollback().await.ok();
+        return Err(ApiError::Forbidden);
+    }
+    let roles: Vec<String> = sqlx::query_scalar(
+        r#"SELECT r.name FROM auth.roles r
+           JOIN auth.user_roles ur ON ur.role_id = r.id
+           WHERE ur.user_id = $1"#,
+    )
+    .bind(user_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    let permissions: Vec<String> =
+        sqlx::query_scalar("SELECT * FROM auth.effective_permissions($1)")
+            .bind(user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    let new_refresh = new_refresh_token(tenant_id);
+    let new_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO auth.refresh_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, now() + interval '30 days') RETURNING id",
+    )
+    .bind(user_id)
+    .bind(refresh_hash(&new_refresh))
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    sqlx::query("UPDATE auth.refresh_tokens SET revoked_at = now(), replaced_by = $2 WHERE id = $1")
+        .bind(token_id)
+        .bind(new_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+
+    let expires_in: i64 = std::env::var("ACCESS_TOKEN_TTL_SECONDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(900);
+    let token = hrms_security::issue(
+        &jwt,
+        row.id,
+        row.tenant_id,
+        roles.clone(),
+        permissions.clone(),
+        expires_in,
+    )?;
+    Ok(Json(ApiResponse::new(LoginResponse {
+        access_token: token,
+        refresh_token: new_refresh,
         token_type: "Bearer",
         expires_in,
         user_id: row.id,
@@ -352,10 +511,22 @@ async fn me(user: AuthUser) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
     }))))
 }
 
-async fn logout(user: AuthUser) -> StatusCode {
-    // Nothing to invalidate server-side in the stateless slice; the client discards it.
+async fn logout(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<StatusCode> {
+    // The access token stays valid until expiry (stateless JWT), but the
+    // refresh token family is revoked so the session cannot be renewed.
+    sqlx::query(
+        "UPDATE auth.refresh_tokens SET revoked_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user.user_id())
+    .execute(&db)
+    .await
+    .map_err(db_error)?;
     tracing::info!(user_id = %user.user_id(), "logout");
-    StatusCode::NO_CONTENT
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn audit(

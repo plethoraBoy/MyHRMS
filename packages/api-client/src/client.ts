@@ -33,6 +33,7 @@ import type {
   OfferRow,
   Page,
   PayrollRunRow,
+  PlatformOrganization,
   PayslipRow,
   PerformanceCycleRow,
   RequisitionRow,
@@ -52,6 +53,11 @@ export interface ApiClientConfig {
   getToken: () => string | null;
   /** Called on 401 so the host app can clear its session. */
   onUnauthorized?: () => void;
+  /**
+   * Called once on 401 to obtain a fresh access token (refresh-token rotation).
+   * Return null when the session cannot be renewed.
+   */
+  onRefresh?: () => Promise<string | null>;
 }
 
 let config: ApiClientConfig = { baseUrl: "", getToken: () => null };
@@ -79,6 +85,8 @@ interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   idempotencyKey?: string;
+  /** Set on the refresh call itself so a 401 cannot trigger another refresh. */
+  skipRefresh?: boolean;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -99,7 +107,13 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (!response.ok) {
     const code = payload?.error?.code ?? "HTTP_ERROR";
     const message = payload?.error?.message ?? `Request failed (${response.status})`;
-    if (response.status === 401 && token) config.onUnauthorized?.();
+    if (response.status === 401 && token) {
+      if (!options.skipRefresh && config.onRefresh) {
+        const renewed = await config.onRefresh();
+        if (renewed) return request<T>(path, { ...options, skipRefresh: true });
+      }
+      config.onUnauthorized?.();
+    }
     throw new ApiError(response.status, code, message);
   }
   return payload as T;
@@ -116,6 +130,7 @@ function query(params: Record<string, string | number | boolean | undefined>): s
 
 export interface LoginResponse {
   access_token: string;
+  refresh_token: string;
   expires_in: number;
   user_id: string;
   tenant_id: string;
@@ -129,7 +144,16 @@ export const api = {
   login: (body: { tenant_slug: string; email: string; password: string; totp_code?: string }) =>
     request<{ data: LoginResponse }>("/api/v1/auth/login", { method: "POST", body }),
 
+  refresh: (refresh_token: string) =>
+    request<{ data: LoginResponse }>("/api/v1/auth/refresh", {
+      method: "POST",
+      body: { refresh_token },
+      skipRefresh: true,
+    }),
+
   me: () => request<{ data: SessionUser }>("/api/v1/auth/me"),
+
+  logout: () => request<void>("/api/v1/auth/logout", { method: "POST" }),
 
   mfaStatus: () => request<{ data: { enabled: boolean } }>("/api/v1/auth/mfa/status"),
 
@@ -620,6 +644,33 @@ export const api = {
 
   deleteAccessRole: (name: string) =>
     request<void>(`/api/v1/auth/access/roles/${encodeURIComponent(name)}`, { method: "DELETE" }),
+
+  platformOrganizations: () => request<{ data: PlatformOrganization[] }>("/api/v1/platform/organizations"),
+
+  createPlatformOrganization: (body: {
+    name: string;
+    slug: string;
+    admin_email: string;
+    admin_full_name: string;
+    admin_password: string;
+  }) =>
+    request<{ data: PlatformOrganization }>("/api/v1/platform/organizations", { method: "POST", body }),
+
+  provisionPlatformOrganization: (id: string) =>
+    request<{ data: PlatformOrganization }>(`/api/v1/platform/organizations/${id}/provision`, {
+      method: "POST",
+    }),
+
+  setPlatformOrganizationStatus: (id: string, status: "active" | "suspended") =>
+    request<{ data: PlatformOrganization }>(`/api/v1/platform/organizations/${id}/status`, {
+      method: "PATCH",
+      body: { status },
+    }),
+
+  platformOrganizationHealth: (id: string) =>
+    request<{ data: { database: string; status: string; healthy: boolean } }>(
+      `/api/v1/platform/organizations/${id}/database-health`,
+    ),
 };
 
 export type { AuditEntry };

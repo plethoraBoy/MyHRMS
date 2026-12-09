@@ -310,10 +310,19 @@ pub async fn health(db: &Db) -> bool {
 use std::collections::HashMap;
 use tokio::sync::RwLock;
 
+/// How long a cached tenant pool is trusted before the registry is re-checked.
+/// Bounds how long a suspended tenant keeps working with an existing session.
+const MAPPING_TTL: Duration = Duration::from_secs(30);
+
+struct CachedPool {
+    pool: Db,
+    checked_at: std::time::Instant,
+}
+
 #[derive(Clone)]
 pub struct TenantPools {
     master: Db,
-    pools: std::sync::Arc<RwLock<HashMap<Uuid, Db>>>,
+    pools: std::sync::Arc<RwLock<HashMap<Uuid, CachedPool>>>,
     max_connections: u32,
 }
 
@@ -334,20 +343,41 @@ impl TenantPools {
     /// - active mapping => tenant DB pool
     /// - no mapping => master/default DB (legacy single-db mode, preserves existing deploys)
     /// - suspended/failed/provisioning mapping => explicit error (no silent fallback)
+    ///
+    /// Cached pools are re-validated against the registry every `MAPPING_TTL`,
+    /// so suspending a tenant takes effect for open sessions too.
     pub async fn pool_for(&self, tenant_id: Uuid) -> Result<Db, ApiError> {
-        if let Some(pool) = self.pools.read().await.get(&tenant_id).cloned() {
+        let cached = {
+            let guard = self.pools.read().await;
+            guard
+                .get(&tenant_id)
+                .filter(|entry| entry.checked_at.elapsed() < MAPPING_TTL)
+                .map(|entry| entry.pool.clone())
+        };
+        if let Some(pool) = cached {
             return Ok(pool);
         }
-        let pool = pool_for_tenant(&self.master, tenant_id, self.max_connections).await?;
+        let pool = match pool_for_tenant(&self.master, tenant_id, self.max_connections).await {
+            Ok(pool) => pool,
+            Err(error) => {
+                // Drop a stale pool so a later recovery reconnects cleanly.
+                self.evict(tenant_id).await;
+                return Err(error);
+            }
+        };
         let mut guard = self.pools.write().await;
-        let entry = guard.entry(tenant_id).or_insert(pool).clone();
-        Ok(entry)
+        let entry = guard.entry(tenant_id).or_insert(CachedPool {
+            pool,
+            checked_at: std::time::Instant::now(),
+        });
+        entry.checked_at = std::time::Instant::now();
+        Ok(entry.pool.clone())
     }
 
     /// Drop a cached pool (used after mapping change/suspension).
     pub async fn evict(&self, tenant_id: Uuid) {
-        if let Some(pool) = self.pools.write().await.remove(&tenant_id) {
-            pool.close().await;
+        if let Some(entry) = self.pools.write().await.remove(&tenant_id) {
+            entry.pool.close().await;
         }
     }
 }

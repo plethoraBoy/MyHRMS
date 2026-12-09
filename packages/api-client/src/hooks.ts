@@ -298,3 +298,19 @@ export function useAccessRoles(enabled = true) {
 export function useAccessPermissions(enabled = true) {
   return useQuery({ queryKey: ["access", "permissions"], queryFn: () => api.accessPermissions(), enabled });
 }
+
+export function usePlatformOrganizations(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "organizations"],
+    queryFn: () => api.platformOrganizations(),
+    enabled,
+  });
+}
+
+export function usePlatformOrganizationHealth(id: string | null) {
+  return useQuery({
+    queryKey: ["platform", "organizations", id, "health"],
+    queryFn: () => api.platformOrganizationHealth(id as string),
+    enabled: id !== null,
+  });
+}

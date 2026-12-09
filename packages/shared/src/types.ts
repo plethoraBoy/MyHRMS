@@ -462,3 +462,23 @@ export interface Page<T> {
   data: T;
   meta?: { total?: number; page?: number; per_page?: number };
 }
+
+/** Server-side workforce aggregation from the employee service. */
+export interface WorkforceAnalyticsResponse {
+  total: number;
+  new_joiners: number;
+  by_status: Array<{ status: string; count: number }>;
+  by_department: Array<{ department_id: string | null; count: number }>;
+  monthly: Array<{ month: string; joiners: number; headcount: number }>;
+}
+
+export interface PlatformOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  db_name: string | null;
+  db_status: string | null;
+  last_error: string | null;
+  created_at: string;
+}

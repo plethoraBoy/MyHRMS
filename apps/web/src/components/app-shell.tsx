@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   RiLogoutBoxRLine,
   RiMenuFoldLine,
+  RiMenuLine,
   RiMenuUnfoldLine,
   RiMoonLine,
   RiNotification3Line,
@@ -14,12 +15,16 @@ import {
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
+import { Breadcrumb, BreadcrumbItem } from "@workspace/ui/components/base/breadcrumb/breadcrumb";
+import { Drawer, DrawerBody, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Popover, PopoverTrigger } from "@workspace/ui/components/base/popover/popover";
 import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
 import { Toaster } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
 import { initials } from "@workspace/shared/format";
 import { useUnreadNotificationCount } from "@workspace/api-client/hooks";
+
+import { api } from "@workspace/api-client/client";
 
 import { useAuth } from "@/lib/auth-store";
 import { type NavItem, titleFor, visibleSections } from "@/lib/navigation";
@@ -58,12 +63,10 @@ function NavList({
   pathname,
   sections,
   collapsed = false,
-  horizontal = false,
 }: {
   pathname: string;
   sections: ReturnType<typeof visibleSections>;
   collapsed?: boolean;
-  horizontal?: boolean;
 }) {
   const renderLink = ({ href, label, icon: Icon }: NavItem) => {
     const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -94,14 +97,6 @@ function NavList({
       </TooltipTrigger>
     );
   };
-
-  if (horizontal) {
-    return (
-      <nav aria-label="Main navigation" className="flex flex-row items-center gap-1">
-        {sections.flatMap((section) => section.items).map(renderLink)}
-      </nav>
-    );
-  }
 
   return (
     <nav aria-label="Main navigation" className="flex flex-col gap-4">
@@ -150,11 +145,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const user = useAuth((state) => state.user);
   const clear = useAuth((state) => state.clear);
   const [collapsed, setCollapsed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const sections = visibleSections(user?.permissions ?? [], user?.roles ?? []);
+  const allItems = sections.flatMap((section) => section.items);
+  // Bottom bar holds the four most-used destinations; everything else lives in
+  // the sheet, so the bar never needs to scroll sideways.
+  const quickItems = ["/", "/employees", "/attendance", "/leave"]
+    .map((href) => allItems.find((item) => item.href === href))
+    .filter((item): item is NavItem => item !== undefined);
+  const currentIsQuick = quickItems.some(({ href }) =>
+    href === "/" ? pathname === "/" : pathname.startsWith(href),
+  );
 
   useEffect(() => {
     setCollapsed(localStorage.getItem("dorcos-sidebar") === "collapsed");
   }, []);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
 
   const toggleSidebar = () => {
     const next = !collapsed;
@@ -163,6 +172,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = () => {
+    // Best effort: revoke the refresh-token family server-side, then clear locally.
+    api.logout().catch(() => undefined);
     clear();
     router.replace("/login");
   };
@@ -208,16 +219,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 border-b border-separator-border bg-background-primary-default/95 backdrop-blur">
-          <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-8 items-center justify-center rounded-lg bg-accent-950 text-body-2-medium text-text-white lg:hidden">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-950 text-body-2-medium text-text-white lg:hidden">
                 D
               </span>
               <div className="min-w-0">
-                <p className="truncate text-caption-1-regular text-text-tertiary">Dorcos HR</p>
-                <h1 className="truncate text-title-3-semibold text-text-primary">
-                  {titleFor(pathname)}
-                </h1>
+                <Breadcrumb aria-label="Breadcrumb" className="-ms-1">
+                  {pathname !== "/" && <BreadcrumbItem href="/">Home</BreadcrumbItem>}
+                  <BreadcrumbItem current>{titleFor(pathname)}</BreadcrumbItem>
+                </Breadcrumb>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -252,16 +263,64 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </PopoverTrigger>
             </div>
           </div>
-          <div className="border-t border-separator-border px-2 py-2 lg:hidden">
-            <div className="flex items-center gap-1 overflow-x-auto">
-              <NavList pathname={pathname} sections={sections} horizontal />
-            </div>
-          </div>
         </header>
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+        <main className={cx("flex-1 p-4 sm:p-6 lg:p-8", "pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8")}>
           <div className="mx-auto w-full max-w-7xl">{children}</div>
         </main>
       </div>
+
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-20 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden"
+      >
+        <div className="mx-auto flex w-full max-w-md items-stretch gap-0.5 rounded-2xl border border-border-button-default bg-background-primary-default/85 p-1.5 shadow-lg backdrop-blur-xl">
+          {quickItems.map(({ href, label, icon: Icon }) => {
+            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={cx(
+                  "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-caption-2-medium outline-none transition-colors duration-150",
+                  "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                  active
+                    ? "bg-button-primary text-text-white shadow-xs"
+                    : "text-text-tertiary hover:bg-background-secondary-default hover:text-text-secondary",
+                )}
+              >
+                <Icon className="size-5 shrink-0" aria-hidden />
+                <span className="w-full truncate text-center">{label}</span>
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Open navigation menu"
+            aria-haspopup="dialog"
+            aria-expanded={menuOpen}
+            className={cx(
+              "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-caption-2-medium outline-none transition-colors duration-150",
+              "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+              currentIsQuick
+                ? "text-text-tertiary hover:bg-background-secondary-default hover:text-text-secondary"
+                : "bg-button-primary text-text-white shadow-xs",
+            )}
+          >
+            <RiMenuLine className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate text-center">Menu</span>
+          </button>
+        </div>
+      </nav>
+
+      <Drawer placement="bottom" isOpen={menuOpen} onOpenChange={setMenuOpen} aria-label="Navigation menu">
+        <DrawerHeader title="Menu" />
+        <DrawerBody>
+          <NavList pathname={pathname} sections={sections} />
+        </DrawerBody>
+      </Drawer>
+
       <Toaster />
     </div>
   );

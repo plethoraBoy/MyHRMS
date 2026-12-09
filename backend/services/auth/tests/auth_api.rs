@@ -650,3 +650,46 @@ async fn login_resolves_the_tenant_database(db: PgPool) {
     .await
     .unwrap();
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn refresh_tokens_rotate_and_reuse_revokes_the_family(db: PgPool) {
+    let tenant = seed_tenant(&db, "acme").await;
+    seed_user(&db, tenant, "employee@acme.test", &["employee"]).await;
+
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("acme", "employee@acme.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let original = body["data"]["refresh_token"].as_str().unwrap().to_string();
+
+    let (status, rotated_body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/refresh",
+        serde_json::json!({ "refresh_token": original }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rotated_body}");
+    let rotated = rotated_body["data"]["refresh_token"].as_str().unwrap().to_string();
+    assert_ne!(rotated, original);
+    assert!(!rotated_body["data"]["access_token"].as_str().unwrap().is_empty());
+
+    // Replaying the consumed token is treated as theft and kills the family.
+    let (status, _) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/refresh",
+        serde_json::json!({ "refresh_token": original }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, _) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/refresh",
+        serde_json::json!({ "refresh_token": rotated }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "rotated token is revoked too");
+}

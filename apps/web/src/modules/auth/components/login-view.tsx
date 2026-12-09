@@ -63,7 +63,7 @@ export function LoginView({
     }
     try {
       const { data } = await api.login(values);
-      setSession(data.access_token, {
+      setSession(data.access_token, data.refresh_token, {
         userId: data.user_id,
         tenantId: data.tenant_id,
         email: data.email,

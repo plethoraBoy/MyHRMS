@@ -1,10 +1,12 @@
 "use client";
 
-import { configureApiClient } from "@workspace/api-client/client";
+import { api, configureApiClient } from "@workspace/api-client/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { useAuth } from "@/lib/auth-store";
+
+let inFlightRefresh: Promise<string | null> | null = null;
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [client] = useState(() => {
@@ -13,6 +15,29 @@ export function Providers({ children }: { children: React.ReactNode }) {
       baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080",
       getToken: () => useAuth.getState().accessToken,
       onUnauthorized: () => useAuth.getState().clear(),
+      // Rotate the refresh token once per 401; concurrent failures share it
+      // through the in-flight promise so the single-use token is not replayed.
+      onRefresh: () => {
+        inFlightRefresh ??= (async () => {
+          const { refreshToken, user } = useAuth.getState();
+          if (!refreshToken || !user) return null;
+          try {
+            const { data } = await api.refresh(refreshToken);
+            useAuth.getState().setSession(data.access_token, data.refresh_token, {
+              ...user,
+              roles: data.roles,
+              permissions: data.permissions,
+            });
+            return data.access_token;
+          } catch {
+            useAuth.getState().clear();
+            return null;
+          } finally {
+            inFlightRefresh = null;
+          }
+        })();
+        return inFlightRefresh;
+      },
     });
     return new QueryClient({
       defaultOptions: {
