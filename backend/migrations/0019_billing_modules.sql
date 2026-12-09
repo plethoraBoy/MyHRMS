@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS shared.product_modules (
     enabled     boolean NOT NULL DEFAULT true,
     created_at  timestamptz NOT NULL DEFAULT now()
 );
+-- A parallel migration may have created these tables with an id primary key.
+ALTER TABLE shared.product_modules ADD COLUMN IF NOT EXISTS version text NOT NULL DEFAULT '1.0.0';
+ALTER TABLE shared.product_modules ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT true;
 
 CREATE TABLE IF NOT EXISTS shared.tenant_module_assignments (
     tenant_id  uuid NOT NULL REFERENCES org.tenants(id) ON DELETE CASCADE,
@@ -33,6 +36,7 @@ CREATE TABLE IF NOT EXISTS shared.tenant_module_assignments (
     updated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, module_code)
 );
+ALTER TABLE shared.tenant_module_assignments ADD COLUMN IF NOT EXISTS limits jsonb NOT NULL DEFAULT '{}';
 
 INSERT INTO shared.product_modules (code, name, description) VALUES
   ('employees', 'Employees', 'Employee directory and lifecycle'),

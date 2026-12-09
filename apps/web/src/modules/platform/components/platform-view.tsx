@@ -17,17 +17,23 @@ import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import type {
   DatabaseServerRow,
+  InvoiceRow,
   MigrationRunRow,
   PlatformAuditRow,
   PlatformOrganization,
+  ProductModuleRow,
   ProvisioningJobRow,
   SubscriptionRow,
+  TenantModuleAssignmentRow,
 } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import {
   usePlatformAuditLogs,
   usePlatformDatabaseServers,
+  usePlatformInvoices,
   usePlatformMigrationRuns,
+  usePlatformModuleAssignments,
+  usePlatformModules,
   usePlatformOrganizations,
   usePlatformProvisioningJobs,
   usePlatformSubscriptions,
@@ -157,6 +163,33 @@ export function PlatformView() {
         `Migrated ${result.data.migrated.length} tenant(s)` +
           (result.data.failed.length > 0 ? `, ${result.data.failed.length} failed` : ""),
       );
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const invoices = usePlatformInvoices();
+  const modules = usePlatformModules();
+  const assignments = usePlatformModuleAssignments();
+  const invoiceRows: InvoiceRow[] = invoices.data?.data ?? [];
+  const moduleRows: ProductModuleRow[] = modules.data?.data ?? [];
+  const assignmentRows: TenantModuleAssignmentRow[] = assignments.data?.data ?? [];
+
+  const moduleMutation = useMutation({
+    mutationFn: ({ code, enabled }: { code: string; enabled: boolean }) =>
+      api.setPlatformModuleEnabled(code, enabled),
+    onSuccess: () => {
+      toast("Module availability updated");
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const assignmentMutation = useMutation({
+    mutationFn: ({ tenantId, code, enabled }: { tenantId: string; code: string; enabled: boolean }) =>
+      api.setPlatformModuleAssignment(tenantId, code, enabled),
+    onSuccess: () => {
+      toast("Tenant module assignment updated");
       refresh();
     },
     onError: fail,
@@ -593,6 +626,97 @@ export function PlatformView() {
             ))}
           </ul>
         )}
+      </SectionCard>
+
+      <SectionCard
+        title="Invoices"
+        description="Manual billing ledger until a payment provider is configured. Amounts stay in exact decimals."
+      >
+        {invoices.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : invoiceRows.length === 0 ? (
+          <EmptyState icon={RiInboxLine} title="No invoices yet" />
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {invoiceRows.map((invoice) => (
+              <li key={invoice.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
+                <StatusBadge tone={invoice.status === "paid" ? "success" : invoice.status === "failed" ? "danger" : "warning"}>
+                  {invoice.status}
+                </StatusBadge>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-2-medium text-text-primary">{invoice.organisation}</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    {invoice.plan} - {invoice.currency} {invoice.amount} - {invoice.provider}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Product modules" description="Global availability and per-tenant assignments.">
+        {modules.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {moduleRows.map((module) => (
+              <li key={module.code} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
+                <StatusBadge tone={module.enabled ? "success" : "neutral"}>
+                  {module.enabled ? "enabled" : "disabled"}
+                </StatusBadge>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-2-medium text-text-primary">{module.name}</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    {module.code} - v{module.version} - {module.description}
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={moduleMutation.isPending}
+                  onClick={() => moduleMutation.mutate({ code: module.code, enabled: !module.enabled })}
+                >
+                  {module.enabled ? "Disable" : "Enable"}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="border-t border-separator-border">
+          {assignmentRows.length === 0 ? (
+            <p className="px-5 py-3 text-body-2-regular text-text-secondary">No tenant assignments yet.</p>
+          ) : (
+            <ul className="divide-y divide-separator-border">
+              {assignmentRows.map((assignment) => (
+                <li key={`${assignment.tenant_id}-${assignment.module_code}`} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
+                  <StatusBadge tone={assignment.enabled ? "success" : "neutral"}>
+                    {assignment.enabled ? "assigned" : "revoked"}
+                  </StatusBadge>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-body-2-medium text-text-primary">
+                      {assignment.organisation} - {assignment.module_code}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={assignmentMutation.isPending}
+                    onClick={() =>
+                      assignmentMutation.mutate({
+                        tenantId: assignment.tenant_id,
+                        code: assignment.module_code,
+                        enabled: !assignment.enabled,
+                      })
+                    }
+                  >
+                    {assignment.enabled ? "Revoke" : "Assign"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </SectionCard>
 
       <Modal size="sm" isOpen={subscriptionEdit !== null} onOpenChange={(open) => !open && setSubscriptionEdit(null)}>
