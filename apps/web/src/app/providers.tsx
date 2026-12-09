@@ -2,7 +2,7 @@
 
 import { configureApiClient } from "@workspace/api-client/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useAuth } from "@/lib/auth-store";
 
@@ -20,6 +20,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
       },
     });
   });
+
+  // Never reuse one user's cached data for another session.
+  useEffect(() => {
+    let previousUserId = useAuth.getState().user?.userId ?? null;
+    return useAuth.subscribe((state) => {
+      const nextUserId = state.user?.userId ?? null;
+      if (nextUserId !== previousUserId) {
+        client.clear();
+        previousUserId = nextUserId;
+      }
+    });
+  }, [client]);
 
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
