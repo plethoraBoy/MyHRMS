@@ -170,6 +170,9 @@ pub fn router_with_employee_url(
             "/api/v1/learning/certifications",
             get(list_certifications).post(create_certification),
         )
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))

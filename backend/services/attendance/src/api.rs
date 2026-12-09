@@ -151,6 +151,9 @@ pub fn router_with_employee_url(
             post(create_correction_for),
         )
         .route("/api/v1/attendance", get(list_records))
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))

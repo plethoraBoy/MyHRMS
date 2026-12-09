@@ -109,6 +109,9 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(apply).get(list_applications),
         )
         .route("/api/v1/leave/applications/{id}/decision", post(decide))
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))

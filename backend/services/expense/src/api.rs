@@ -125,6 +125,9 @@ pub fn router_with_employee_url(
         )
         .route("/api/v1/expenses/claims/{id}", get(get_claim))
         .route("/api/v1/expenses/claims/{id}/status", post(set_status))
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))

@@ -19,7 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let internal_token = std::env::var("INTERNAL_SERVICE_TOKEN")
         .expect("INTERNAL_SERVICE_TOKEN must be set (see .env.example)");
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
-    let app = api::router(db, jwt, internal_token, pools);
+    let app = api::router(db, jwt, internal_token).layer(axum::Extension(pools));
 
     let addr = bind_addr("0.0.0.0:8081");
     let listener = tokio::net::TcpListener::bind(&addr).await?;

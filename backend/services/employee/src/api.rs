@@ -53,6 +53,34 @@ struct EmployeeQuery {
     page: PageRequest,
 }
 
+#[derive(Debug, Serialize, FromRow)]
+struct StatusBucket {
+    status: String,
+    count: i64,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+struct DepartmentBucket {
+    department_id: Option<Uuid>,
+    count: i64,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+struct MonthBucket {
+    month: String,
+    joiners: i64,
+    headcount: i64,
+}
+
+#[derive(Debug, Serialize)]
+struct WorkforceAnalytics {
+    total: i64,
+    new_joiners: i64,
+    by_status: Vec<StatusBucket>,
+    by_department: Vec<DepartmentBucket>,
+    monthly: Vec<MonthBucket>,
+}
+
 #[derive(Debug, Deserialize)]
 struct InternalTenant {
     tenant_id: Uuid,
@@ -98,6 +126,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/employees",
             post(create_employee).get(list_employees),
         )
+        .route("/api/v1/employees/analytics", get(workforce_analytics))
         .route("/api/v1/employees/{id}", get(get_employee))
         .route("/api/v1/employees/{id}/status", patch(update_status))
         .route("/api/v1/employees/{id}/transfer", patch(transfer))
@@ -109,6 +138,9 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         )
         .route("/internal/employees/{id}/manager", get(internal_manager))
         .route("/internal/employees/{id}/reports", get(internal_reports))
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(clients.internal_token.clone())))
@@ -331,6 +363,105 @@ async fn list_employees(
     .await
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn workforce_analytics(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<WorkforceAnalytics>>> {
+    require(&user, "employee.view")?;
+    let scoped = is_manager_only(&user.0.roles);
+    let my_id: Uuid = if scoped {
+        sqlx::query_scalar("SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2")
+            .bind(user.user_id())
+            .bind(user.tenant_id())
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .unwrap_or(Uuid::nil())
+    } else {
+        Uuid::nil()
+    };
+    let tenant = user.tenant_id();
+
+    // Same row scope as the list endpoint: managers see their reports only.
+    let by_status = sqlx::query_as::<_, StatusBucket>(
+        r#"SELECT status, count(*)::bigint AS count
+           FROM emp.employees
+           WHERE tenant_id = $1 AND ($2::boolean = false OR manager_id = $3)
+           GROUP BY status ORDER BY count DESC"#,
+    )
+    .bind(tenant)
+    .bind(scoped)
+    .bind(my_id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    let by_department = sqlx::query_as::<_, DepartmentBucket>(
+        r#"SELECT department_id, count(*)::bigint AS count
+           FROM emp.employees
+           WHERE tenant_id = $1 AND ($2::boolean = false OR manager_id = $3)
+           GROUP BY department_id ORDER BY count DESC"#,
+    )
+    .bind(tenant)
+    .bind(scoped)
+    .bind(my_id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    let monthly = sqlx::query_as::<_, MonthBucket>(
+        r#"WITH scoped AS (
+               SELECT joining_date FROM emp.employees
+               WHERE tenant_id = $1 AND ($2::boolean = false OR manager_id = $3)
+           ),
+           bounds AS (
+               SELECT (date_trunc('month', current_date) - interval '11 months')::date AS start
+           ),
+           months AS (
+               SELECT generate_series((SELECT start FROM bounds), date_trunc('month', current_date)::date, interval '1 month')::date AS m
+           ),
+           joined AS (
+               SELECT date_trunc('month', joining_date)::date AS m, count(*)::bigint AS joiners
+               FROM scoped GROUP BY 1
+           ),
+           base AS (
+               SELECT count(*)::bigint AS count FROM scoped, bounds WHERE joining_date < bounds.start
+           )
+           SELECT to_char(months.m, 'YYYY-MM') AS month,
+                  coalesce(joined.joiners, 0)::bigint AS joiners,
+                  ((SELECT count FROM base) + sum(coalesce(joined.joiners, 0)) OVER (ORDER BY months.m))::bigint AS headcount
+           FROM months LEFT JOIN joined ON joined.m = months.m
+           ORDER BY months.m"#,
+    )
+    .bind(tenant)
+    .bind(scoped)
+    .bind(my_id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    let total = by_status.iter().map(|bucket| bucket.count).sum();
+    let new_joiners: i64 = sqlx::query_scalar(
+        r#"SELECT count(*)::bigint FROM emp.employees
+           WHERE tenant_id = $1 AND ($2::boolean = false OR manager_id = $3)
+             AND joining_date >= current_date - 30"#,
+    )
+    .bind(tenant)
+    .bind(scoped)
+    .bind(my_id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    Ok(Json(ApiResponse::new(WorkforceAnalytics {
+        total,
+        new_joiners,
+        by_status,
+        by_department,
+        monthly,
+    })))
 }
 
 async fn get_employee(

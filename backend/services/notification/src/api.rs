@@ -37,6 +37,9 @@ pub fn router(db: Db, jwt: JwtConfig) -> Router {
         .route("/api/v1/notifications/unread-count", get(unread_count))
         .route("/api/v1/notifications/read-all", post(mark_all_read))
         .route("/api/v1/notifications/{id}/read", post(mark_read))
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
         .layer(Extension(db))
         .layer(Extension(jwt))
 }

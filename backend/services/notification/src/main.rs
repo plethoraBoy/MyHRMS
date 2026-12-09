@@ -12,7 +12,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     tokio::spawn(worker::run(db.clone()));
 
-    let app = api::router(db, jwt);
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    let app = api::router(db.clone(), jwt).layer(axum::Extension(pools));
     let addr = bind_addr("0.0.0.0:8085");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(%addr, "notification service listening");

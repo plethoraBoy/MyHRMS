@@ -131,6 +131,9 @@ pub fn router_with_employee_url(
             "/api/v1/servicedesk/tickets/{id}/comments",
             post(add_comment),
         )
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))

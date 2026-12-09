@@ -9,7 +9,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let db = hrms_database::connect_with_migrations().await?;
     let jwt = JwtConfig::from_env();
-    let app = api::router(db, jwt);
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    let app = api::router(db.clone(), jwt).layer(axum::Extension(pools));
     let addr = bind_addr("0.0.0.0:8088");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(%addr, "recruitment service listening");

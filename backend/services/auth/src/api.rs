@@ -4,7 +4,7 @@ use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
-use hrms_database::{Db, TenantPools, health};
+use hrms_database::{Db, health};
 use hrms_security::{
     AuthUser, InternalAuth, InternalToken, JwtConfig, hash_password, require, verify_password,
 };
@@ -122,7 +122,7 @@ struct UpdateRoleRequest {
     permissions: Vec<String>,
 }
 
-pub fn router(db: Db, jwt: JwtConfig, internal_token: String, pools: TenantPools) -> Router {
+pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -164,8 +164,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String, pools: TenantPools
         .route("/internal/users", post(internal_create_user))
         // Innermost layer: swaps Db for the authenticated tenant's pool after
         // the Extension layers below have inserted the master database.
-        .layer(axum::middleware::from_fn_with_state(
-            pools,
+        .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
         .layer(Extension(db))

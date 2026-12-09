@@ -191,6 +191,9 @@ pub fn router(db: Db, jwt: JwtConfig) -> Router {
             "/api/v1/recruitment/offers/{id}/status",
             post(set_offer_status),
         )
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
         .layer(Extension(db))
         .layer(Extension(jwt))
 }

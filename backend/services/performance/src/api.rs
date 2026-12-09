@@ -209,6 +209,9 @@ pub fn router_with_employee_url(
             "/api/v1/performance/reviews/{id}/competencies",
             post(rate_competency),
         )
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))

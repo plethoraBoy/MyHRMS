@@ -1,4 +1,4 @@
-use axum::extract::{Request, State};
+use axum::extract::Request;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use hrms_security::JwtConfig;
@@ -346,15 +346,14 @@ impl TenantPools {
 }
 
 /// Axum middleware that swaps the request's `Db` extension for the authenticated
-/// tenant's database pool. Runs after the service's Extension layers (add it
-/// before them), so tenant handlers never touch another tenant's database.
-/// Requests without a bearer token (login, health, internal calls) keep the
-/// master database.
-pub async fn tenant_db_middleware(
-    State(pools): State<TenantPools>,
-    mut request: Request,
-    next: Next,
-) -> Response {
+/// tenant's database pool. Add it as the innermost layer (before the service's
+/// Extension layers) and provide `TenantPools` as a request Extension. Without
+/// `TenantPools` (unit tests) it is a pass-through. Requests without a bearer
+/// token (login, health, internal calls) keep the master database.
+pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response {
+    let Some(pools) = request.extensions().get::<TenantPools>().cloned() else {
+        return next.run(request).await;
+    };
     let claims = request.extensions().get::<JwtConfig>().and_then(|cfg| {
         let header = request
             .headers()

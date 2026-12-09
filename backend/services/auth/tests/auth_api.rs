@@ -24,7 +24,7 @@ fn jwt_config() -> JwtConfig {
 
 fn app(db: PgPool) -> Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
-    api::router(db, jwt_config(), INTERNAL_TOKEN.into(), pools)
+    api::router(db, jwt_config(), INTERNAL_TOKEN.into()).layer(axum::Extension(pools))
 }
 
 async fn seed_tenant(db: &PgPool, slug: &str) -> Uuid {
