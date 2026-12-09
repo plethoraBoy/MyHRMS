@@ -27,6 +27,15 @@ export function useEmployees(params: {
   });
 }
 
+export function useWorkforceAnalytics(enabled = true) {
+  return useQuery({
+    queryKey: ["employees", "analytics"],
+    queryFn: () => api.workforceAnalytics(),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 export function useLeaveTypes() {
   return useQuery({ queryKey: ["leave-types"], queryFn: () => api.leaveTypes() });
 }
@@ -82,6 +91,10 @@ export function useAttendanceSummary(params: { month?: string; employee_id?: str
     queryKey: ["attendance", "summary", params],
     queryFn: () => api.attendanceSummary(params),
   });
+}
+
+export function useAttendancePolicy() {
+  return useQuery({ queryKey: ["attendance", "policy"], queryFn: () => api.attendancePolicy() });
 }
 
 export function useCorrections(params: { status?: string; page?: number; per_page?: number } = {}) {
@@ -304,6 +317,7 @@ export function usePlatformOrganizations(enabled = true) {
     queryKey: ["platform", "organizations"],
     queryFn: () => api.platformOrganizations(),
     enabled,
+    refetchInterval: 5000,
   });
 }
 
@@ -319,6 +333,31 @@ export function usePlatformProvisioningJobs(enabled = true) {
   return useQuery({
     queryKey: ["platform", "provisioning-jobs"],
     queryFn: () => api.platformProvisioningJobs(),
+    enabled,
+    refetchInterval: 5000,
+  });
+}
+
+export function usePlatformMigrationRuns(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "migration-runs"],
+    queryFn: () => api.platformMigrationRuns(),
+    enabled,
+  });
+}
+
+export function usePlatformDatabaseServers(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "database-servers"],
+    queryFn: () => api.platformDatabaseServers(),
+    enabled,
+  });
+}
+
+export function usePlatformAuditLogs(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "audit-logs"],
+    queryFn: () => api.platformAuditLogs(),
     enabled,
   });
 }

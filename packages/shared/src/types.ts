@@ -1,6 +1,8 @@
 export interface SessionUser {
   userId: string;
   tenantId: string;
+  /** Workspace slug; the platform operator's tenant is "platform". */
+  tenantSlug?: string;
   email: string;
   fullName: string;
   roles: string[];
@@ -480,6 +482,10 @@ export interface PlatformOrganization {
   db_name: string | null;
   db_status: string | null;
   last_error: string | null;
+  server_provider: string | null;
+  server_host: string | null;
+  server_port: number | null;
+  server_status: string | null;
   created_at: string;
 }
 
@@ -493,5 +499,37 @@ export interface ProvisioningJobRow {
   error: string | null;
   created_at: string;
   updated_at: string;
+  finished_at: string | null;
+}
+
+export interface DatabaseServerRow {
+  tenant_id: string;
+  organisation: string;
+  provider: string;
+  host: string;
+  port: number;
+  status: string;
+  updated_at: string;
+}
+
+export interface PlatformAuditRow {
+  id: number;
+  actor_id: string | null;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface MigrationRunRow {
+  id: string;
+  tenant_id: string;
+  organisation: string;
+  status: string;
+  from_version: number | null;
+  to_version: number | null;
+  error: string | null;
+  created_at: string;
   finished_at: string | null;
 }

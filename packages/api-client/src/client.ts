@@ -33,6 +33,9 @@ import type {
   OfferRow,
   Page,
   PayrollRunRow,
+  DatabaseServerRow,
+  MigrationRunRow,
+  PlatformAuditRow,
   PlatformOrganization,
   ProvisioningJobRow,
   PayslipRow,
@@ -46,6 +49,7 @@ import type {
   StageRow,
   ApplicationRow,
   CandidateRow,
+  WorkforceAnalyticsResponse,
 } from "@workspace/shared/types";
 
 export interface ApiClientConfig {
@@ -135,6 +139,7 @@ export interface LoginResponse {
   expires_in: number;
   user_id: string;
   tenant_id: string;
+  tenant_slug: string;
   email: string;
   full_name: string;
   roles: string[];
@@ -198,6 +203,9 @@ export const api = {
   }) => request<{ data: Employee[] }>(`/api/v1/employees${query({ ...params })}`),
 
   employee: (id: string) => request<{ data: Employee }>(`/api/v1/employees/${id}`),
+
+  workforceAnalytics: () =>
+    request<{ data: WorkforceAnalyticsResponse }>("/api/v1/employees/analytics"),
 
   createEmployee: (body: {
     employee_number: string;
@@ -673,6 +681,37 @@ export const api = {
       `/api/v1/platform/organizations/${id}/database-health`,
     ),
 
+  platformOrganizationUsage: (id: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/organizations/${id}/usage`),
+
+  platformOrganizationEvents: (id: string) =>
+    request<{ data: Array<{ id: number; event: string; created_at: string }> }>(
+      `/api/v1/platform/organizations/${id}/events`,
+    ),
+
+  listPlatformTenantBackups: (id: string) =>
+    request<{ data: Array<{ file: string; size: number }> }>(
+      `/api/v1/platform/organizations/${id}/backups`,
+    ),
+
+  backupPlatformTenant: (id: string) =>
+    request<{ data: { file: string; size: number } }>(
+      `/api/v1/platform/organizations/${id}/backups`,
+      { method: "POST" },
+    ),
+
+  restorePlatformTenant: (id: string, file: string) =>
+    request<{ data: { restored: string } }>(`/api/v1/platform/organizations/${id}/restore`, {
+      method: "POST",
+      body: { file },
+    }),
+
+  decommissionPlatformOrganization: (id: string, purge: boolean) =>
+    request<{ data: { decommissioned: boolean; purged: boolean } }>(
+      `/api/v1/platform/organizations/${id}/decommission`,
+      { method: "POST", body: { purge } },
+    ),
+
   migratePlatformTenant: (id: string) =>
     request<{ data: { tenant_id: string; schema_version: number } }>(
       `/api/v1/platform/migrations/tenants/${id}`,
@@ -687,6 +726,13 @@ export const api = {
 
   platformProvisioningJobs: () =>
     request<{ data: ProvisioningJobRow[] }>("/api/v1/platform/provisioning/jobs"),
+
+  platformMigrationRuns: () => request<{ data: MigrationRunRow[] }>("/api/v1/platform/migrations"),
+
+  platformDatabaseServers: () =>
+    request<{ data: DatabaseServerRow[] }>("/api/v1/platform/database-servers"),
+
+  platformAuditLogs: () => request<{ data: PlatformAuditRow[] }>("/api/v1/platform/audit-logs"),
 
   retryPlatformProvisioningJob: (id: string) =>
     request<{ data: ProvisioningJobRow }>(`/api/v1/platform/provisioning/jobs/${id}/retry`, {

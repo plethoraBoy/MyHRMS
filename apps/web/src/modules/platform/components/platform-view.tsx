@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiAddLine, RiBuilding2Line, RiDatabase2Line, RiRefreshLine } from "@remixicon/react";
+import { RiAddLine, RiBuilding2Line, RiDatabase2Line, RiInboxLine, RiRefreshLine } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -14,9 +14,21 @@ import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
-import type { PlatformOrganization, ProvisioningJobRow } from "@workspace/shared/types";
+import type {
+  DatabaseServerRow,
+  MigrationRunRow,
+  PlatformAuditRow,
+  PlatformOrganization,
+  ProvisioningJobRow,
+} from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
-import { usePlatformOrganizations, usePlatformProvisioningJobs } from "@workspace/api-client/hooks";
+import {
+  usePlatformAuditLogs,
+  usePlatformDatabaseServers,
+  usePlatformMigrationRuns,
+  usePlatformOrganizations,
+  usePlatformProvisioningJobs,
+} from "@workspace/api-client/hooks";
 
 const DB_TONE: Record<string, StatusTone> = {
   active: "success",
@@ -38,14 +50,53 @@ export function PlatformView() {
   const queryClient = useQueryClient();
   const organizations = usePlatformOrganizations();
   const jobs = usePlatformProvisioningJobs();
+  const migrations = usePlatformMigrationRuns();
+  const servers = usePlatformDatabaseServers();
+  const audit = usePlatformAuditLogs();
+  const serverRows: DatabaseServerRow[] = servers.data?.data ?? [];
+  const migrationRows: MigrationRunRow[] = migrations.data?.data ?? [];
+  const auditRows: PlatformAuditRow[] = audit.data?.data ?? [];
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [detailsName, setDetailsName] = useState("");
+  const [usage, setUsage] = useState<Record<string, unknown> | null>(null);
+  const [events, setEvents] = useState<Array<{ id: number; event: string; created_at: string }>>([]);
+  const [backups, setBackups] = useState<Array<{ file: string; size: number }>>([]);
+  const [detailsBusy, setDetailsBusy] = useState(false);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
   const fail = (err: unknown) =>
     toast(err instanceof ApiError ? err.message : "Platform request failed");
+
+  const loadDetails = async (id: string) => {
+    setDetailsBusy(true);
+    try {
+      const [u, e, b] = await Promise.all([
+        api.platformOrganizationUsage(id),
+        api.platformOrganizationEvents(id),
+        api.listPlatformTenantBackups(id),
+      ]);
+      setUsage(u.data);
+      setEvents(e.data);
+      setBackups(b.data);
+    } catch (err) {
+      fail(err);
+    } finally {
+      setDetailsBusy(false);
+    }
+  };
+
+  const openDetails = (row: PlatformOrganization) => {
+    setDetailsId(row.id);
+    setDetailsName(row.name);
+    setUsage(null);
+    setEvents([]);
+    setBackups([]);
+    void loadDetails(row.id);
+  };
 
   const createMutation = useMutation({
     mutationFn: () => api.createPlatformOrganization(form),
@@ -104,6 +155,33 @@ export function PlatformView() {
     mutationFn: (id: string) => api.retryPlatformProvisioningJob(id),
     onSuccess: () => {
       toast("Provisioning retried");
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const backupMutation = useMutation({
+    mutationFn: (id: string) => api.backupPlatformTenant(id),
+    onSuccess: () => {
+      toast("Backup created");
+      if (detailsId) void loadDetails(detailsId);
+    },
+    onError: fail,
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: ({ id, file }: { id: string; file: string }) =>
+      api.restorePlatformTenant(id, file),
+    onSuccess: () => toast("Backup restored"),
+    onError: fail,
+  });
+
+  const decommissionMutation = useMutation({
+    mutationFn: ({ id, purge }: { id: string; purge: boolean }) =>
+      api.decommissionPlatformOrganization(id, purge),
+    onSuccess: () => {
+      toast("Organisation server suspended");
+      setDetailsId(null);
       refresh();
     },
     onError: fail,
@@ -174,10 +252,28 @@ export function PlatformView() {
         ),
     },
     {
+      id: "server",
+      header: "Dedicated server",
+      cell: (row) => (
+        <div className="flex flex-col">
+          <span className="text-body-2-regular text-text-primary">
+            {row.server_host ? `${row.server_host}:${row.server_port}` : "not provisioned"}
+          </span>
+          <span className="text-caption-1-regular text-text-tertiary">
+            {row.server_provider ?? "-"}
+            {row.server_status ? ` · ${row.server_status}` : ""}
+          </span>
+        </div>
+      ),
+    },
+    {
       id: "actions",
       header: "",
       cell: (row) => (
         <div className="flex flex-wrap items-center justify-end gap-1">
+          <Button variant="ghost" size="xs" onClick={() => openDetails(row)}>
+            Details
+          </Button>
           {row.db_status === "failed" || row.db_status === null ? (
             <Button
               variant="ghost"
@@ -304,7 +400,7 @@ export function PlatformView() {
 
       <SectionCard
         title="Organisations"
-        description="Each organisation runs in its own PostgreSQL database."
+        description="Each organisation runs on its own PostgreSQL server and database."
         action={
           <Button
             variant="secondary"
@@ -360,13 +456,104 @@ export function PlatformView() {
         )}
       </SectionCard>
 
+      <SectionCard title="Database servers" description="Dedicated PostgreSQL server per organisation.">
+        {servers.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : serverRows.length === 0 ? (
+          <EmptyState icon={RiDatabase2Line} title="No database servers registered" />
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {serverRows.map((server) => (
+              <li key={server.tenant_id} className="flex items-center gap-3 px-5 py-2.5">
+                <StatusBadge tone={server.status === "active" ? "success" : server.status === "failed" ? "danger" : "warning"}>
+                  {server.status}
+                </StatusBadge>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-2-medium text-text-primary">{server.organisation}</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    {server.provider} - {server.host}:{server.port}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Tenant migrations" description="Schema version per tenant migration run.">
+        {migrations.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : migrationRows.length === 0 ? (
+          <EmptyState icon={RiRefreshLine} title="No migration runs yet" />
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {migrationRows.slice(0, 10).map((run) => (
+              <li key={run.id} className="flex items-center gap-3 px-5 py-2.5">
+                <StatusBadge tone={run.status === "succeeded" ? "success" : run.status === "failed" ? "danger" : "warning"}>
+                  {run.status}
+                </StatusBadge>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-2-medium text-text-primary">{run.organisation}</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    {run.from_version ?? "?"} to {run.to_version ?? "?"}
+                    {run.error ? ` - ${run.error}` : ""}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Platform audit" description="Privileged platform actions, newest first.">
+        {audit.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : auditRows.length === 0 ? (
+          <EmptyState icon={RiInboxLine} title="No platform activity yet" />
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {auditRows.slice(0, 10).map((entry) => (
+              <li key={entry.id} className="flex items-center gap-3 px-5 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-2-medium text-text-primary">{entry.action}</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    {entry.target_type} {entry.target_id ?? ""} - {new Date(entry.created_at).toLocaleString()}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+
       <Modal size="md" isOpen={createOpen} onOpenChange={setCreateOpen}>
         <ModalHeader
           title="Create organisation"
-          description="A dedicated database is provisioned automatically with the shared schema."
+          description="A dedicated PostgreSQL server and database are provisioned automatically for this organisation."
         />
         <ModalBody className="flex flex-col gap-4 py-2">
           {formError && <p className="text-body-2-regular text-text-error-primary">{formError}</p>}
+          <div className="rounded-xl border border-separator-border bg-background-secondary-default p-3">
+            <p className="text-caption-1-regular text-text-tertiary">Infrastructure configuration</p>
+            <dl className="mt-2 flex flex-col gap-1 text-body-2-regular text-text-primary">
+              <div className="flex justify-between gap-4">
+                <dt>Provision a new dedicated PostgreSQL server</dt>
+                <dd className="text-state-success-text">Enabled</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt>Database isolation</dt>
+                <dd>Dedicated server</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt>Provisioning status</dt>
+                <dd>
+                  {createMutation.isPending
+                    ? "Provisioning server, database and schema..."
+                    : "Idle"}
+                </dd>
+              </div>
+            </dl>
+          </div>
           <Input
             label="Organisation name"
             value={form.name}
@@ -418,6 +605,139 @@ export function PlatformView() {
             onClick={() => createMutation.mutate()}
           >
             {createMutation.isPending ? "Provisioning..." : "Create and provision"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+
+      <Modal size="lg" isOpen={detailsId !== null} onOpenChange={(open) => !open && setDetailsId(null)}>
+        <ModalHeader
+          title={`${detailsName} server`}
+          description="Dedicated PostgreSQL server: usage, events and lifecycle."
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          {detailsBusy && (
+            <p className="text-body-2-regular text-text-tertiary">Loading server details...</p>
+          )}
+          {usage && (
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+              {[
+                ["Provider", String(usage.provider ?? "-")],
+                ["Port", String(usage.port ?? "-")],
+                ["Server status", String(usage.server_status ?? "-")],
+                ["Healthy", usage.healthy === true ? "Yes" : "No"],
+                [
+                  "Database size",
+                  usage.database_size_bytes !== undefined
+                    ? `${Math.round(Number(usage.database_size_bytes) / 1048576)} MB`
+                    : "-",
+                ],
+                [
+                  "Connections",
+                  usage.connections !== undefined
+                    ? `${String(usage.connections)} / ${String(usage.max_connections)}`
+                    : "-",
+                ],
+                [
+                  "Schema version",
+                  usage.schema_version !== undefined ? String(usage.schema_version) : "-",
+                ],
+                ["Database", String(usage.database ?? "-")],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-lg border border-separator-border p-2">
+                  <p className="text-caption-1-regular text-text-tertiary">{label}</p>
+                  <p className="truncate text-body-2-regular text-text-primary">{value}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div>
+            <p className="mb-1 text-caption-1-regular text-text-tertiary">Infrastructure events</p>
+            {events.length === 0 ? (
+              <p className="text-body-2-regular text-text-tertiary">No events recorded.</p>
+            ) : (
+              <ul className="flex max-h-32 flex-col gap-1 overflow-auto">
+                {events.map((event) => (
+                  <li key={event.id} className="flex justify-between gap-2 text-body-2-regular">
+                    <span className="text-text-primary">{event.event}</span>
+                    <span className="text-text-tertiary">
+                      {new Date(event.created_at).toLocaleString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <p className="text-caption-1-regular text-text-tertiary">Backups</p>
+              <Button
+                variant="ghost"
+                size="xs"
+                leadingIcon={RiRefreshLine}
+                disabled={backupMutation.isPending || !detailsId}
+                onClick={() => detailsId && backupMutation.mutate(detailsId)}
+              >
+                Backup now
+              </Button>
+            </div>
+            {backups.length === 0 ? (
+              <p className="text-body-2-regular text-text-tertiary">No backups yet.</p>
+            ) : (
+              <ul className="flex max-h-32 flex-col gap-1 overflow-auto">
+                {backups.map((backup) => (
+                  <li
+                    key={backup.file}
+                    className="flex items-center justify-between gap-2 text-body-2-regular"
+                  >
+                    <span className="truncate text-text-primary">{backup.file}</span>
+                    <span className="flex items-center gap-2">
+                      <span className="text-caption-1-regular text-text-tertiary">
+                        {Math.round(backup.size / 1024)} KB
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={restoreMutation.isPending || !detailsId}
+                        onClick={() => {
+                          if (
+                            detailsId &&
+                            window.confirm(`Restore ${backup.file}? Current data will be replaced.`)
+                          ) {
+                            restoreMutation.mutate({ id: detailsId, file: backup.file });
+                          }
+                        }}
+                      >
+                        Restore
+                      </Button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </ModalBody>
+        <ModalFooter>
+          <Button
+            variant="secondary"
+            size="small"
+            disabled={decommissionMutation.isPending || !detailsId}
+            onClick={() => {
+              if (
+                detailsId &&
+                window.confirm(
+                  "Suspend this organisation's server? Data is kept and can be re-provisioned.",
+                )
+              ) {
+                decommissionMutation.mutate({ id: detailsId, purge: false });
+              }
+            }}
+          >
+            Suspend server
+          </Button>
+          <Button variant="primary" size="small" onClick={() => setDetailsId(null)}>
+            Close
           </Button>
         </ModalFooter>
       </Modal>

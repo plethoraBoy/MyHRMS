@@ -4,7 +4,10 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
-use hrms_database::{Db, health, map_db_error, migrate_tenant_database, provision_tenant_database};
+use hrms_database::{
+    Db, health, map_db_error, migrate_tenant_database, pool_for_tenant, provision_tenant_database,
+    schema_version,
+};
 use hrms_security::{AuthUser, InternalAuth, InternalToken, JwtConfig, hash_password, require};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -70,6 +73,10 @@ struct PlatformOrganization {
     db_name: Option<String>,
     db_status: Option<String>,
     last_error: Option<String>,
+    server_provider: Option<String>,
+    server_host: Option<String>,
+    server_port: Option<i32>,
+    server_status: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -87,10 +94,22 @@ struct OrganizationStatusRequest {
     status: String,
 }
 
-/// Platform administration is reserved for the platform role; it is never
-/// implied by a tenant HR role.
-fn require_platform(user: &AuthUser) -> ApiResult<()> {
-    if user.has_role("super_admin") {
+/// Platform administration belongs to the SaaS operator: a super_admin of the
+/// platform tenant. A tenant's own super_admin (e.g. a bootstrapped customer
+/// admin) must never reach platform endpoints.
+async fn require_platform(user: &AuthUser, db: &Db) -> ApiResult<()> {
+    if !user.has_role("super_admin") {
+        return Err(ApiError::Forbidden);
+    }
+    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    let is_platform: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org.tenants WHERE id = $1 AND slug = $2)")
+            .bind(user.tenant_id())
+            .bind(&platform_slug)
+            .fetch_one(db)
+            .await
+            .map_err(map_db_error)?;
+    if is_platform {
         Ok(())
     } else {
         Err(ApiError::Forbidden)
@@ -157,6 +176,26 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/platform/organizations/{id}/database-health",
             get(platform_organization_health),
         )
+        .route(
+            "/api/v1/platform/organizations/{id}/usage",
+            get(platform_organization_usage),
+        )
+        .route(
+            "/api/v1/platform/organizations/{id}/events",
+            get(platform_organization_events),
+        )
+        .route(
+            "/api/v1/platform/organizations/{id}/backups",
+            get(list_tenant_backups).post(backup_tenant_database),
+        )
+        .route(
+            "/api/v1/platform/organizations/{id}/restore",
+            post(restore_tenant_database),
+        )
+        .route(
+            "/api/v1/platform/organizations/{id}/decommission",
+            post(decommission_platform_organization),
+        )
         .route("/api/v1/platform/provisioning/jobs", get(provisioning_jobs))
         .route(
             "/api/v1/platform/provisioning/jobs/{id}",
@@ -180,6 +219,11 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(migrate_one_tenant),
         )
         .route("/api/v1/platform/migrations/all", post(migrate_all_tenants))
+        .route(
+            "/api/v1/platform/database-servers",
+            get(platform_database_servers),
+        )
+        .route("/api/v1/platform/audit-logs", get(platform_audit_logs))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
@@ -349,16 +393,20 @@ async fn internal_company(
 
 const PLATFORM_ORGANIZATION_SELECT: &str = r#"
     SELECT t.id, t.name, t.slug, t.status,
-           d.db_name, d.status AS db_status, d.last_error, t.created_at
+           d.db_name, d.status AS db_status, d.last_error,
+           s.provider AS server_provider, s.host AS server_host,
+           s.port AS server_port, s.status AS server_status,
+           t.created_at
     FROM org.tenants t
     LEFT JOIN shared.tenant_databases d ON d.tenant_id = t.id
+    LEFT JOIN shared.database_servers s ON s.tenant_id = t.id
 "#;
 
 async fn list_platform_organizations(
     user: AuthUser,
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<Vec<PlatformOrganization>>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let rows = sqlx::query_as::<_, PlatformOrganization>(sqlx::AssertSqlSafe(format!(
         "{PLATFORM_ORGANIZATION_SELECT} ORDER BY t.created_at"
     )))
@@ -373,7 +421,7 @@ async fn platform_organization(
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<PlatformOrganization>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let row = sqlx::query_as::<_, PlatformOrganization>(sqlx::AssertSqlSafe(format!(
         "{PLATFORM_ORGANIZATION_SELECT} WHERE t.id = $1"
     )))
@@ -412,7 +460,7 @@ async fn create_platform_organization(
     Extension(db): Extension<Db>,
     Json(body): Json<CreateOrganizationRequest>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<PlatformOrganization>>)> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let name = non_empty(&body.name, "name")?.to_owned();
     let slug = validate_slug(&body.slug)?;
     let email = non_empty(&body.admin_email, "admin_email")?.to_lowercase();
@@ -534,7 +582,7 @@ async fn provision_platform_organization(
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<PlatformOrganization>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let slug: String = sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
         .bind(id)
         .fetch_optional(&db)
@@ -567,7 +615,7 @@ async fn set_platform_organization_status(
     Path(id): Path<Uuid>,
     Json(body): Json<OrganizationStatusRequest>,
 ) -> ApiResult<Json<ApiResponse<PlatformOrganization>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let status = body.status.to_lowercase();
     if status != "active" && status != "suspended" {
         return Err(ApiError::Validation(
@@ -700,7 +748,7 @@ async fn provisioning_jobs(
     user: AuthUser,
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<Vec<ProvisioningJobRow>>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let rows = sqlx::query_as::<_, ProvisioningJobRow>(sqlx::AssertSqlSafe(format!(
         "{JOB_SELECT} ORDER BY j.created_at DESC LIMIT 200"
     )))
@@ -715,7 +763,7 @@ async fn provisioning_job(
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<ProvisioningJobRow>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let row = sqlx::query_as::<_, ProvisioningJobRow>(sqlx::AssertSqlSafe(format!(
         "{JOB_SELECT} WHERE j.id = $1"
     )))
@@ -732,7 +780,7 @@ async fn retry_provisioning_job(
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<ProvisioningJobRow>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let tenant_id: Uuid =
         sqlx::query_scalar("SELECT tenant_id FROM shared.provisioning_jobs WHERE id = $1")
             .bind(id)
@@ -762,7 +810,7 @@ async fn tenant_database(
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<TenantDatabaseRow>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let row = sqlx::query_as::<_, TenantDatabaseRow>(
         "SELECT tenant_id, db_name, status, last_error, updated_at
          FROM shared.tenant_databases WHERE tenant_id = $1",
@@ -780,7 +828,7 @@ async fn verify_tenant_database(
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let (db_name, db_status): (String, String) =
         sqlx::query_as("SELECT db_name, status FROM shared.tenant_databases WHERE tenant_id = $1")
             .bind(id)
@@ -788,13 +836,7 @@ async fn verify_tenant_database(
             .await
             .map_err(map_db_error)?
             .ok_or(ApiError::NotFound)?;
-    let options = db.connect_options().as_ref().clone().database(&db_name);
-    let healthy = match sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(std::time::Duration::from_secs(3))
-        .connect_with(options)
-        .await
-    {
+    let healthy = match pool_for_tenant(&db, id, 1).await {
         Ok(pool) => {
             let ok = health(&pool).await;
             pool.close().await;
@@ -814,7 +856,7 @@ async fn migrate_one_tenant(
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let version = migrate_tenant_database(&db, id).await?;
     platform_audit(
         &db,
@@ -833,7 +875,7 @@ async fn migrate_all_tenants(
     user: AuthUser,
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let tenants: Vec<Uuid> =
         sqlx::query_scalar("SELECT tenant_id FROM shared.tenant_databases WHERE status = 'active'")
             .fetch_all(&db)
@@ -866,7 +908,7 @@ async fn list_migration_runs(
     user: AuthUser,
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<Vec<MigrationRunRow>>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let rows = sqlx::query_as::<_, MigrationRunRow>(
         r#"SELECT m.id, m.tenant_id, t.name AS organisation, m.status,
                   m.from_version, m.to_version, m.error, m.created_at, m.finished_at
@@ -880,12 +922,68 @@ async fn list_migration_runs(
     Ok(Json(ApiResponse::new(rows)))
 }
 
+#[derive(Serialize, FromRow)]
+struct DatabaseServerRow {
+    tenant_id: Uuid,
+    organisation: String,
+    provider: String,
+    host: String,
+    port: i32,
+    status: String,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, FromRow)]
+struct PlatformAuditRow {
+    id: i64,
+    actor_id: Option<Uuid>,
+    action: String,
+    target_type: String,
+    target_id: Option<Uuid>,
+    metadata: serde_json::Value,
+    created_at: DateTime<Utc>,
+}
+
+async fn platform_database_servers(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<DatabaseServerRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, DatabaseServerRow>(
+        r#"SELECT s.tenant_id, t.name AS organisation, s.provider, s.host, s.port,
+                  s.status, s.updated_at
+           FROM shared.database_servers s
+           JOIN org.tenants t ON t.id = s.tenant_id
+           ORDER BY s.port"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn platform_audit_logs(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<PlatformAuditRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, PlatformAuditRow>(
+        r#"SELECT id, actor_id, action, target_type, target_id, metadata, created_at
+           FROM shared.platform_audit_logs
+           ORDER BY created_at DESC LIMIT 200"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
 async fn platform_organization_health(
     user: AuthUser,
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
-    require_platform(&user)?;
+    require_platform(&user, &db).await?;
     let (db_name, db_status): (String, String) =
         sqlx::query_as("SELECT db_name, status FROM shared.tenant_databases WHERE tenant_id = $1")
             .bind(id)
@@ -893,13 +991,7 @@ async fn platform_organization_health(
             .await
             .map_err(map_db_error)?
             .ok_or(ApiError::NotFound)?;
-    let options = db.connect_options().as_ref().clone().database(&db_name);
-    let healthy = match sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(std::time::Duration::from_secs(3))
-        .connect_with(options)
-        .await
-    {
+    let healthy = match pool_for_tenant(&db, id, 1).await {
         Ok(pool) => {
             let ok = health(&pool).await;
             pool.close().await;
@@ -915,4 +1007,368 @@ async fn platform_organization_health(
         "status": db_status,
         "healthy": healthy,
     }))))
+}
+
+// ------------------------------------------------------------ tenant server operations
+
+#[derive(Serialize, FromRow)]
+struct InfrastructureEventRow {
+    id: i64,
+    event: String,
+    detail: serde_json::Value,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+struct DecommissionRequest {
+    #[serde(default)]
+    purge: bool,
+}
+
+#[derive(Deserialize)]
+struct RestoreRequest {
+    file: String,
+}
+
+/// Tenant server registry entry: (db_name, provider, port, server_status).
+async fn tenant_server(db: &Db, id: Uuid) -> ApiResult<(String, String, i32, String)> {
+    sqlx::query_as(
+        "SELECT d.db_name, s.provider, s.port, s.status
+         FROM shared.tenant_databases d
+         JOIN shared.database_servers s ON s.tenant_id = d.tenant_id
+         WHERE d.tenant_id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)
+}
+
+async fn run_command(program: &str, args: &[&str]) -> Result<String, ApiError> {
+    let output = tokio::process::Command::new(program)
+        .args(args)
+        .output()
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    if !output.status.success() {
+        tracing::warn!(
+            command = program,
+            stderr = %String::from_utf8_lossy(&output.stderr),
+            "tenant server command failed"
+        );
+        return Err(ApiError::Internal);
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+async fn docker(args: &[&str]) -> Result<String, ApiError> {
+    let bin = std::env::var("DOCKER_BIN").unwrap_or_else(|_| "docker".into());
+    run_command(&bin, args).await
+}
+
+fn backup_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var("BACKUP_DIR").unwrap_or_else(|_| "backups".into()))
+}
+
+async fn platform_organization_usage(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user, &db).await?;
+    let (db_name, provider, port, server_status) = tenant_server(&db, id).await?;
+    let mut usage = serde_json::json!({
+        "database": db_name,
+        "provider": provider,
+        "port": port,
+        "server_status": server_status,
+        "healthy": false,
+    });
+    if let Ok(pool) = pool_for_tenant(&db, id, 1).await {
+        let size: i64 = sqlx::query_scalar("SELECT pg_database_size(current_database())")
+            .fetch_one(&pool)
+            .await
+            .unwrap_or(0);
+        let connections: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap_or(0);
+        let max_connections: String = sqlx::query_scalar("SHOW max_connections")
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_default();
+        let version = schema_version(&pool).await.unwrap_or(0);
+        pool.close().await;
+        usage["healthy"] = serde_json::json!(true);
+        usage["database_size_bytes"] = serde_json::json!(size);
+        usage["connections"] = serde_json::json!(connections);
+        usage["max_connections"] = serde_json::json!(max_connections);
+        usage["schema_version"] = serde_json::json!(version);
+        let _ = sqlx::query(
+            "INSERT INTO shared.tenant_resource_usage (tenant_id, metric, value)
+             VALUES ($1, 'database_size_bytes', $2::numeric)",
+        )
+        .bind(id)
+        .bind(size.to_string())
+        .execute(&db)
+        .await;
+    }
+    Ok(Json(ApiResponse::new(usage)))
+}
+
+async fn platform_organization_events(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<InfrastructureEventRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, InfrastructureEventRow>(
+        "SELECT id, event, detail, created_at FROM shared.tenant_infrastructure_events
+         WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50",
+    )
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn list_tenant_backups(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<serde_json::Value>>>> {
+    require_platform(&user, &db).await?;
+    let (db_name, _, _, _) = tenant_server(&db, id).await?;
+    let prefix = format!("{db_name}-");
+    let mut files = Vec::new();
+    if let Ok(mut entries) = tokio::fs::read_dir(backup_dir()).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with(&prefix) && name.ends_with(".dump") {
+                let size = entry.metadata().await.map(|m| m.len()).unwrap_or(0);
+                files.push(serde_json::json!({ "file": name, "size": size }));
+            }
+        }
+    }
+    Ok(Json(ApiResponse::new(files)))
+}
+
+async fn backup_tenant_database(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user, &db).await?;
+    let (db_name, provider, _, _) = tenant_server(&db, id).await?;
+    let dir = backup_dir();
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let file = format!("{db_name}-{}.dump", Utc::now().format("%Y%m%dT%H%M%SZ"));
+    let host_path = dir.join(&file);
+    let host_path = host_path.to_str().ok_or(ApiError::Internal)?;
+
+    if provider == "local_docker" {
+        let container = format!("hrms-tenant-{}", db_name.replace('_', "-"));
+        let inner = format!("/tmp/{file}");
+        docker(&[
+            "exec", &container, "pg_dump", "-U", "hrms", "-Fc", "-d", &db_name, "-f", &inner,
+        ])
+        .await?;
+        docker(&["cp", &format!("{container}:{inner}"), host_path]).await?;
+        let _ = docker(&["exec", &container, "rm", "-f", &inner]).await;
+    } else if let Ok(command_line) = std::env::var("TENANT_DB_BACKUP_COMMAND") {
+        let status = tokio::process::Command::new("sh")
+            .arg("-c")
+            .arg(command_line)
+            .env("HRMS_TENANT_ID", id.to_string())
+            .env("HRMS_BACKUP_PATH", host_path)
+            .status()
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        if !status.success() {
+            return Err(ApiError::Internal);
+        }
+    } else {
+        return Err(ApiError::Conflict(
+            "no backup mechanism configured for this provider".into(),
+        ));
+    }
+
+    let size = tokio::fs::metadata(host_path)
+        .await
+        .map(|m| m.len())
+        .unwrap_or(0);
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.tenant.backup",
+        id,
+        serde_json::json!({ "file": file }),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "file": file, "size": size }),
+    )))
+}
+
+async fn restore_tenant_database(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<RestoreRequest>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user, &db).await?;
+    let (db_name, provider, _, _) = tenant_server(&db, id).await?;
+    let valid = body.file.starts_with(&format!("{db_name}-"))
+        && body.file.ends_with(".dump")
+        && !body.file.contains(['/', '\\', ':']);
+    if !valid {
+        return Err(ApiError::Validation("invalid backup file".into()));
+    }
+    if provider != "local_docker" {
+        return Err(ApiError::Conflict(
+            "restore requires TENANT_DB_RESTORE_COMMAND for this provider".into(),
+        ));
+    }
+    let host_path = backup_dir().join(&body.file);
+    if !host_path.is_file() {
+        return Err(ApiError::NotFound);
+    }
+    let host_path = host_path.to_str().ok_or(ApiError::Internal)?;
+    let container = format!("hrms-tenant-{}", db_name.replace('_', "-"));
+    let inner = format!("/tmp/restore-{}", body.file);
+    docker(&["cp", host_path, &format!("{container}:{inner}")]).await?;
+    let result = docker(&[
+        "exec",
+        &container,
+        "pg_restore",
+        "-U",
+        "hrms",
+        "-d",
+        &db_name,
+        "--clean",
+        "--if-exists",
+        &inner,
+    ])
+    .await;
+    let _ = docker(&["exec", &container, "rm", "-f", &inner]).await;
+    result?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.tenant.restore",
+        id,
+        serde_json::json!({ "file": body.file }),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "restored": body.file }),
+    )))
+}
+
+async fn decommission_platform_organization(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DecommissionRequest>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user, &db).await?;
+    let row: Option<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT s.id, s.provider, d.db_name
+         FROM shared.database_servers s
+         JOIN shared.tenant_databases d ON d.tenant_id = s.tenant_id
+         WHERE s.tenant_id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (server_id, provider, db_name) = row.ok_or(ApiError::NotFound)?;
+
+    if provider == "local_docker" {
+        let container = format!("hrms-tenant-{}", db_name.replace('_', "-"));
+        if body.purge {
+            let _ = docker(&["rm", "-f", &container]).await;
+            let _ = docker(&["volume", "rm", "-f", &format!("{container}-data")]).await;
+        } else {
+            let _ = docker(&["stop", &container]).await;
+        }
+    } else if let Ok(command_line) = std::env::var("TENANT_DB_DEPROVISION_COMMAND") {
+        let _ = tokio::process::Command::new("sh")
+            .arg("-c")
+            .arg(command_line)
+            .env("HRMS_TENANT_ID", id.to_string())
+            .env("HRMS_SERVER_ID", server_id.to_string())
+            .env("HRMS_PURGE", body.purge.to_string())
+            .status()
+            .await;
+    }
+
+    if body.purge {
+        sqlx::query("DELETE FROM shared.database_servers WHERE id = $1")
+            .bind(server_id)
+            .execute(&db)
+            .await
+            .map_err(map_db_error)?;
+        sqlx::query(
+            "UPDATE shared.tenant_databases
+             SET status='failed', server_id=NULL, db_url=NULL, secret_ref=NULL,
+                 last_error='decommissioned', updated_at=now()
+             WHERE tenant_id = $1",
+        )
+        .bind(id)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?;
+    } else {
+        sqlx::query(
+            "UPDATE shared.database_servers SET status='suspended', updated_at=now() WHERE id = $1",
+        )
+        .bind(server_id)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?;
+        sqlx::query(
+            "UPDATE shared.tenant_databases SET status='suspended', updated_at=now() WHERE tenant_id = $1",
+        )
+        .bind(id)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?;
+    }
+    sqlx::query("UPDATE org.tenants SET status='suspended' WHERE id = $1")
+        .bind(id)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?;
+    let _ = sqlx::query(
+        "INSERT INTO shared.tenant_infrastructure_events (tenant_id, server_id, event, detail)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(server_id)
+    .bind(if body.purge {
+        "server.decommissioned"
+    } else {
+        "server.suspended"
+    })
+    .bind(serde_json::json!({ "purge": body.purge }))
+    .execute(&db)
+    .await;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.tenant.decommission",
+        id,
+        serde_json::json!({ "purge": body.purge }),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "decommissioned": true, "purged": body.purge }),
+    )))
 }
