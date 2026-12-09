@@ -241,12 +241,15 @@ async fn login(
         } else {
             let mut stored = row.mfa_recovery_codes.clone();
             if crate::mfa::consume_recovery_code(&mut stored, code) {
-                sqlx::query("UPDATE auth.users SET mfa_recovery_codes = $1 WHERE id = $2")
-                    .bind(&stored)
-                    .bind(row.id)
-                    .execute(&db)
-                    .await
-                    .map_err(db_error)?;
+                sqlx::query(
+                    "UPDATE auth.users SET mfa_recovery_codes = $1 WHERE id = $2 AND tenant_id = $3",
+                )
+                .bind(&stored)
+                .bind(row.id)
+                .bind(row.tenant_id)
+                .execute(&db)
+                .await
+                .map_err(db_error)?;
                 true
             } else {
                 false
@@ -258,11 +261,14 @@ async fn login(
         }
     }
 
-    sqlx::query("UPDATE auth.users SET failed_attempts = 0, locked_until = NULL WHERE id = $1")
-        .bind(row.id)
-        .execute(&db)
-        .await
-        .map_err(db_error)?;
+    sqlx::query(
+        "UPDATE auth.users SET failed_attempts = 0, locked_until = NULL WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(row.id)
+    .bind(row.tenant_id)
+    .execute(&db)
+    .await
+    .map_err(db_error)?;
 
     let roles: Vec<String> = sqlx::query_scalar(
         r#"SELECT r.name FROM auth.roles r
@@ -425,13 +431,16 @@ async fn internal_create_user(
 
 async fn register_failure(db: &Db, row: &UserRow, now: DateTime<Utc>) -> ApiResult<()> {
     let (attempts, locked_until) = policy::after_failure(row.failed_attempts, now);
-    sqlx::query("UPDATE auth.users SET failed_attempts = $1, locked_until = $2 WHERE id = $3")
-        .bind(attempts)
-        .bind(locked_until)
-        .bind(row.id)
-        .execute(db)
-        .await
-        .map_err(db_error)?;
+    sqlx::query(
+        "UPDATE auth.users SET failed_attempts = $1, locked_until = $2 WHERE id = $3 AND tenant_id = $4",
+    )
+    .bind(attempts)
+    .bind(locked_until)
+    .bind(row.id)
+    .bind(row.tenant_id)
+    .execute(db)
+    .await
+    .map_err(db_error)?;
     write_audit(
         db,
         row.tenant_id,
@@ -986,8 +995,9 @@ async fn delete_role(
             "role is assigned to users; remove it from users first".into(),
         ));
     }
-    sqlx::query("DELETE FROM auth.roles WHERE id = $1")
+    sqlx::query("DELETE FROM auth.roles WHERE id = $1 AND tenant_id = $2")
         .bind(role_id)
+        .bind(user.tenant_id())
         .execute(&db)
         .await
         .map_err(db_error)?;

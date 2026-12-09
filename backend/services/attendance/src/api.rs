@@ -359,7 +359,7 @@ async fn check_out(
     let record = sqlx::query_as::<_, AttendanceRecord>(
         r#"UPDATE att.attendance_records
            SET check_out_at = $2, worked_minutes = $3, status = $4, updated_at = now()
-           WHERE id = $1
+           WHERE id = $1 AND tenant_id = $5
            RETURNING id, employee_id, work_date, check_in_at, check_out_at, status, source,
                      worked_minutes, notes, created_at, updated_at"#,
     )
@@ -367,6 +367,7 @@ async fn check_out(
     .bind(now)
     .bind(minutes as i32)
     .bind(status)
+    .bind(tenant)
     .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
@@ -680,11 +681,12 @@ async fn decide_correction(
         let policy = load_policy(&db, tenant).await?;
         let (in_at, out_at): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = sqlx::query_as(
             r#"SELECT COALESCE($2, check_in_at), COALESCE($3, check_out_at)
-               FROM att.attendance_records WHERE id = $1 FOR UPDATE"#,
+               FROM att.attendance_records WHERE id = $1 AND tenant_id = $4 FOR UPDATE"#,
         )
         .bind(correction.attendance_id)
         .bind(correction.requested_in)
         .bind(correction.requested_out)
+        .bind(tenant)
         .fetch_one(&mut *tx)
         .await
         .map_err(map_db_error)?;
@@ -702,13 +704,14 @@ async fn decide_correction(
             r#"UPDATE att.attendance_records
                SET check_in_at = $2, check_out_at = $3, worked_minutes = $4,
                    status = COALESCE($5, status), source = 'manual', updated_at = now()
-               WHERE id = $1"#,
+               WHERE id = $1 AND tenant_id = $6"#,
         )
         .bind(correction.attendance_id)
         .bind(in_at)
         .bind(out_at)
         .bind(minutes.map(|m| m as i32))
         .bind(status)
+        .bind(tenant)
         .execute(&mut *tx)
         .await
         .map_err(map_db_error)?;
@@ -717,12 +720,13 @@ async fn decide_correction(
     sqlx::query(
         r#"UPDATE att.correction_requests
            SET status = $2, decided_by = $3, decided_at = now(), decision_note = $4
-           WHERE id = $1"#,
+           WHERE id = $1 AND tenant_id = $5"#,
     )
     .bind(id)
     .bind(new_status)
     .bind(user.user_id())
     .bind(body.note.as_deref())
+    .bind(tenant)
     .execute(&mut *tx)
     .await
     .map_err(map_db_error)?;
