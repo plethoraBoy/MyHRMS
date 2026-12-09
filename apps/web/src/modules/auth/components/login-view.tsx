@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -22,15 +23,28 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-export function LoginView() {
+export interface LoginViewProps {
+  /** Pre-filled workspace. Platform staff sign in with the reserved "platform" workspace. */
+  defaultWorkspace?: string;
+  /** Where to go after a successful sign-in. */
+  redirectTo?: string;
+  /** Platform variant swaps the copy and cross-links to the tenant sign-in. */
+  variant?: "tenant" | "platform";
+}
+
+export function LoginView({
+  defaultWorkspace = "default",
+  redirectTo = "/",
+  variant = "tenant",
+}: LoginViewProps = {}) {
   const router = useRouter();
   const setSession = useAuth((state) => state.setSession);
   const token = useAuth((state) => state.accessToken);
   const [mfaRequired, setMfaRequired] = useState(false);
 
   useEffect(() => {
-    if (token) router.replace("/");
-  }, [token, router]);
+    if (token) router.replace(redirectTo);
+  }, [token, router, redirectTo]);
 
   const {
     control,
@@ -39,7 +53,7 @@ export function LoginView() {
     setError,
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { tenant_slug: "default", email: "", password: "", totp_code: "" },
+    defaultValues: { tenant_slug: defaultWorkspace, email: "", password: "", totp_code: "" },
   });
 
   const onSubmit = handleSubmit(async (values) => {
@@ -57,7 +71,7 @@ export function LoginView() {
         roles: data.roles,
         permissions: data.permissions,
       });
-      router.replace("/");
+      router.replace(redirectTo);
     } catch (error) {
       if (error instanceof ApiError && error.code === "MFA_REQUIRED") {
         setMfaRequired(true);
@@ -121,9 +135,13 @@ export function LoginView() {
             <span className="text-title-3-semibold text-text-primary">Dorcos HR</span>
           </div>
 
-          <h2 className="text-title-2-medium text-text-primary">Sign in</h2>
+          <h2 className="text-title-2-medium text-text-primary">
+            {variant === "platform" ? "Platform sign in" : "Sign in"}
+          </h2>
           <p className="mt-1 text-body-regular text-text-secondary">
-            Use your workspace credentials to continue.
+            {variant === "platform"
+              ? "SaaS operator access: manage customer organisations and their databases."
+              : "Use your workspace credentials to continue."}
           </p>
 
           <form className="mt-8 flex flex-col gap-5" onSubmit={onSubmit} noValidate>
@@ -179,7 +197,21 @@ export function LoginView() {
             </Button>
           </form>
 
-          <p className="mt-8 text-caption-1-regular text-text-tertiary">
+          <p className="mt-6 text-caption-1-regular text-text-tertiary">
+            {variant === "platform" ? (
+              <Link href="/login" className="underline underline-offset-2 hover:text-text-secondary">
+                Customer workspace sign in
+              </Link>
+            ) : (
+              <Link
+                href="/platform/login"
+                className="underline underline-offset-2 hover:text-text-secondary"
+              >
+                Platform operator sign in
+              </Link>
+            )}
+          </p>
+          <p className="mt-4 text-caption-1-regular text-text-tertiary">
             Sessions expire after 15 minutes. Repeated failed attempts lock the account
             for 15 minutes.
           </p>

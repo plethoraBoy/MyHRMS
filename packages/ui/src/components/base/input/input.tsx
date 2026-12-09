@@ -3,10 +3,13 @@
 import {
   createContext,
   useContext,
+  useState,
   type ComponentType,
   type ReactNode,
   type Ref,
 } from "react";
+import { RiEyeLine, RiEyeOffLine } from "@remixicon/react";
+import { Button } from "@workspace/ui/components/base/buttons/button";
 import {
   FieldError as AriaFieldError,
   Group as AriaGroup,
@@ -301,9 +304,15 @@ export function Input({
   className,
   ...textFieldProps
 }: InputProps) {
+  // A password field masks by default and gets a show/hide toggle; the
+  // toggle is keyboard reachable and announces its state.
+  const { type, ...fieldProps } = textFieldProps;
+  const isPassword = type === "password";
+  const [showPassword, setShowPassword] = useState(false);
+
   return (
     <TextField
-      {...textFieldProps}
+      {...fieldProps}
       className={className}
       // Don't clobber an explicit aria-label; fall back to the placeholder
       // only for unlabelled fields that don't provide one.
@@ -324,14 +333,30 @@ export function Input({
             </Label>
           )}
           <InputBase
-            dir={inputDir ?? (["email", "url", "tel"].includes(textFieldProps.type ?? "") ? "ltr" : undefined)}
+            dir={inputDir ?? (["email", "url", "tel"].includes(type ?? "") ? "ltr" : undefined)}
             ref={ref}
             groupRef={groupRef}
+            type={isPassword ? (showPassword ? "text" : "password") : type}
             placeholder={placeholder}
             leadingIcon={leadingIcon}
             trailingIcon={trailingIcon}
             leadingAddon={leadingAddon}
-            trailingAddon={trailingAddon}
+            trailingAddon={
+              isPassword ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  iconOnly
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  leadingIcon={showPassword ? RiEyeOffLine : RiEyeLine}
+                  onClick={() => setShowPassword((value) => !value)}
+                />
+              ) : (
+                trailingAddon
+              )
+            }
             fieldClassName={fieldClassName}
           />
           {isInvalid && errorMessage != null ? (

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hrms_database::Db;
+use hrms_database::{Db, TenantPools};
 use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -115,14 +115,37 @@ async fn deliver(
 }
 
 /// Background loop started by the service binary.
+/// Consumes the master outbox and every active tenant database's outbox, so
+/// events written inside a tenant database are delivered too.
 pub async fn run(db: Db) {
+    let pools = TenantPools::new(db.clone(), 3);
     let mut ticker = tokio::time::interval(Duration::from_secs(5));
     loop {
         ticker.tick().await;
         match process_pending(&db, 50).await {
             Ok(0) => {}
-            Ok(count) => tracing::info!(count, "outbox events consumed"),
+            Ok(count) => tracing::info!(count, "outbox events consumed (master)"),
             Err(error) => tracing::error!(%error, "outbox consumption failed; will retry"),
+        }
+        let tenants: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT tenant_id FROM shared.tenant_databases WHERE status = 'active'",
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap_or_default();
+        for tenant in tenants {
+            match pools.pool_for(tenant).await {
+                Ok(pool) => match process_pending(&pool, 50).await {
+                    Ok(0) => {}
+                    Ok(count) => tracing::info!(count, %tenant, "outbox events consumed (tenant)"),
+                    Err(error) => {
+                        tracing::error!(%error, %tenant, "tenant outbox consumption failed; will retry")
+                    }
+                },
+                Err(error) => {
+                    tracing::debug!(%error, %tenant, "tenant database unavailable for outbox")
+                }
+            }
         }
     }
 }
