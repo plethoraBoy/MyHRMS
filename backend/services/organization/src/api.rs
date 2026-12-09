@@ -227,6 +227,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             get(platform_database_servers),
         )
         .route("/api/v1/platform/audit-logs", get(platform_audit_logs))
+        .route("/api/v1/platform/openapi.json", get(platform_openapi))
         .route(
             "/api/v1/platform/service-health",
             get(platform_service_health),
@@ -320,6 +321,49 @@ const SERVICES: &[(&str, u16)] = &[
     ("servicedesk", 8092),
     ("onboarding", 8093),
 ];
+
+async fn platform_openapi() -> Json<serde_json::Value> {
+    crate::openapi::handle(crate::openapi::spec(
+        "platform",
+        env!("CARGO_PKG_VERSION"),
+        &[
+            "/api/v1/platform/organizations",
+            "/api/v1/platform/organizations/{id}",
+            "/api/v1/platform/organizations/{id}/provision",
+            "/api/v1/platform/organizations/{id}/status",
+            "/api/v1/platform/organizations/{id}/database-health",
+            "/api/v1/platform/provisioning/jobs",
+            "/api/v1/platform/provisioning/jobs/{id}",
+            "/api/v1/platform/provisioning/jobs/{id}/retry",
+            "/api/v1/platform/tenants/{id}/database",
+            "/api/v1/platform/tenants/{id}/verify-database",
+            "/api/v1/platform/migrations",
+            "/api/v1/platform/migrations/tenants/{id}",
+            "/api/v1/platform/migrations/all",
+            "/api/v1/platform/database-servers",
+            "/api/v1/platform/audit-logs",
+            "/api/v1/platform/service-health",
+            "/api/v1/platform/settings",
+            "/api/v1/platform/settings/{key}",
+            "/api/v1/platform/subscriptions",
+            "/api/v1/platform/subscriptions/{id}",
+            "/api/v1/platform/invoices",
+            "/api/v1/platform/modules",
+            "/api/v1/platform/modules/{code}",
+            "/api/v1/platform/module-assignments",
+            "/api/v1/platform/module-assignments/{tenant_id}/{code}",
+            "/api/v1/platform/support/tickets",
+            "/api/v1/platform/support/tickets/{id}",
+            "/api/v1/platform/support/tickets/{id}/comments",
+            "/api/v1/platform/support/access-grants",
+            "/api/v1/platform/support/access-grants/{id}",
+            "/api/v1/platform/announcements",
+            "/api/v1/organization/companies",
+            "/api/v1/organization/departments",
+        ],
+    ))
+    .await
+}
 
 async fn platform_service_health(
     user: AuthUser,
