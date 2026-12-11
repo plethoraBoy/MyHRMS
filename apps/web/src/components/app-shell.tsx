@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  RiArrowDownSLine,
   RiLogoutBoxRLine,
   RiMenuFoldLine,
   RiMenuLine,
@@ -68,8 +69,32 @@ function NavList({
   sections: ReturnType<typeof visibleSectionsForWorkspace>;
   collapsed?: boolean;
 }) {
+  // Collapsible groups: a group containing the active route always stays open.
+  const [closedGroups, setClosedGroups] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("dorcos-nav-groups") ?? "[]");
+      if (Array.isArray(stored)) setClosedGroups(stored.filter((item) => typeof item === "string"));
+    } catch {
+      // Ignore corrupt storage; groups default to open.
+    }
+  }, []);
+
+  const toggleGroup = (label: string) => {
+    setClosedGroups((current) => {
+      const next = current.includes(label)
+        ? current.filter((item) => item !== label)
+        : [...current, label];
+      localStorage.setItem("dorcos-nav-groups", JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+
   const renderLink = ({ href, label, icon: Icon }: NavItem) => {
-    const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+    const active = isActive(href);
     const link = (
       <Link
         key={href}
@@ -100,16 +125,31 @@ function NavList({
 
   return (
     <nav aria-label="Main navigation" className="flex flex-col gap-4">
-      {sections.map((section, index) => (
-        <div key={section.label} className="flex flex-col gap-1">
-          {collapsed ? (
-            index > 0 && <div className="mx-3 mb-1 border-t border-separator-border" aria-hidden />
-          ) : (
-            <p className="px-3 text-caption-1-semibold text-text-tertiary">{section.label}</p>
-          )}
-          {section.items.map(renderLink)}
-        </div>
-      ))}
+      {sections.map((section, index) => {
+        const sectionActive = section.items.some((item) => isActive(item.href));
+        const open = sectionActive || !closedGroups.includes(section.label);
+        return (
+          <div key={section.label} className="flex flex-col gap-1">
+            {collapsed ? (
+              index > 0 && <div className="mx-3 mb-1 border-t border-separator-border" aria-hidden />
+            ) : (
+              <button
+                type="button"
+                onClick={() => toggleGroup(section.label)}
+                aria-expanded={open}
+                className="flex items-center justify-between gap-2 rounded-lg px-3 py-1 text-caption-1-semibold text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+              >
+                {section.label}
+                <RiArrowDownSLine
+                  className={cx("size-4 shrink-0 transition-transform", !open && "-rotate-90")}
+                  aria-hidden
+                />
+              </button>
+            )}
+            {open && section.items.map(renderLink)}
+          </div>
+        );
+      })}
     </nav>
   );
 }
@@ -162,7 +202,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    setCollapsed(localStorage.getItem("dorcos-sidebar") === "collapsed");
+    const stored = localStorage.getItem("dorcos-sidebar");
+    if (stored) {
+      setCollapsed(stored === "collapsed");
+    } else {
+      // Laptops/tablets start compact; large desktops start expanded.
+      setCollapsed(window.innerWidth < 1280);
+    }
   }, []);
 
   useEffect(() => {
