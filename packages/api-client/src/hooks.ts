@@ -378,6 +378,14 @@ export function usePlatformInvoices(enabled = true) {
   });
 }
 
+export function usePlatformInvoice(id: string | null) {
+  return useQuery({
+    queryKey: ["platform", "invoice", id],
+    queryFn: () => api.platformInvoice(id as string),
+    enabled: id !== null,
+  });
+}
+
 export function usePlatformModules(enabled = true) {
   return useQuery({
     queryKey: ["platform", "modules"],

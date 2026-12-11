@@ -97,7 +97,7 @@ struct OrganizationStatusRequest {
 /// Platform administration belongs to the SaaS operator: a super_admin of the
 /// platform tenant. A tenant's own super_admin (e.g. a bootstrapped customer
 /// admin) must never reach platform endpoints.
-async fn require_platform(user: &AuthUser, db: &Db) -> ApiResult<()> {
+pub(crate) async fn require_platform(user: &AuthUser, db: &Db) -> ApiResult<()> {
     if !user.has_role("super_admin") {
         return Err(ApiError::Forbidden);
     }
@@ -249,6 +249,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/platform/invoices",
             get(list_invoices).post(create_invoice),
         )
+        .route("/api/v1/platform/invoices/{id}", get(invoice))
         .route("/api/v1/platform/modules", get(list_product_modules))
         .route(
             "/api/v1/platform/modules/{code}",
@@ -283,6 +284,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/platform/subscriptions/{id}",
             axum::routing::put(upsert_subscription),
         )
+        .nest("/api/v1/platform/studio", crate::control_plane::routes())
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
@@ -868,6 +870,14 @@ async fn create_platform_organization(
         return Err(error);
     }
 
+    // New organisations start on the standard plan; operators can change it.
+    let _ = sqlx::query(
+        "INSERT INTO shared.tenant_subscription_plans (tenant_id, plan, status, limits)
+         VALUES ($1, 'standard', 'active', '{}') ON CONFLICT (tenant_id) DO NOTHING",
+    )
+    .bind(tenant_id)
+    .execute(&db)
+    .await;
     platform_audit(
         &db,
         user.user_id(),
@@ -1470,18 +1480,16 @@ async fn update_support_ticket(
     Json(body): Json<SupportTicketPatch>,
 ) -> ApiResult<Json<ApiResponse<SupportTicketRow>>> {
     require_platform(&user, &db).await?;
-    if let Some(status) = &body.status {
-        if !["open", "in_progress", "waiting", "resolved", "closed"]
+    if let Some(status) = &body.status
+        && !["open", "in_progress", "waiting", "resolved", "closed"]
             .contains(&status.to_lowercase().as_str())
         {
             return Err(ApiError::Validation("invalid status".into()));
         }
-    }
-    if let Some(priority) = &body.priority {
-        if !["low", "normal", "high", "urgent"].contains(&priority.to_lowercase().as_str()) {
+    if let Some(priority) = &body.priority
+        && !["low", "normal", "high", "urgent"].contains(&priority.to_lowercase().as_str()) {
             return Err(ApiError::Validation("invalid priority".into()));
         }
-    }
     let affected = sqlx::query(
         r#"UPDATE shared.support_tickets
            SET status = COALESCE($2, status),
@@ -1759,6 +1767,27 @@ async fn create_invoice(
     .await
     .map_err(map_db_error)?;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+async fn invoice(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<InvoiceRow>>> {
+    require_platform(&user, &db).await?;
+    let row = sqlx::query_as::<_, InvoiceRow>(
+        r#"SELECT i.id, i.tenant_id, t.name AS organisation, i.plan, i.amount::text,
+                  i.currency, i.status, i.provider, i.reference, i.created_at
+           FROM shared.subscription_invoices i
+           JOIN org.tenants t ON t.id = i.tenant_id
+           WHERE i.id = $1"#,
+    )
+    .bind(id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
 }
 
 async fn list_product_modules(

@@ -670,6 +670,87 @@ export const api = {
   deleteAccessRole: (name: string) =>
     request<void>(`/api/v1/auth/access/roles/${encodeURIComponent(name)}`, { method: "DELETE" }),
 
+  studioModules: () => request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/modules"),
+  studioCreateModule: (body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/modules", { method: "POST", body }),
+  studioModuleDetail: (code: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}`),
+  studioUpdateModule: (code: string, body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}`, { method: "PATCH", body }),
+  studioLifecycle: (code: string, lifecycle: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}/lifecycle`, {
+      method: "POST", body: { lifecycle },
+    }),
+  studioGenerate: (code: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}/generate`, {
+      method: "POST",
+    }),
+  studioValidate: (code: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}/validate`, {
+      method: "POST",
+    }),
+  studioTestRelease: (code: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}/test`, {
+      method: "POST",
+    }),
+  studioPublish: (code: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}/publish`, {
+      method: "POST",
+    }),
+  studioApis: () => request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/apis"),
+  studioCreateApi: (body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/apis", { method: "POST", body }),
+  studioTestApi: (id: string, body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/apis/${id}/test`, {
+      method: "POST", body,
+    }),
+  studioServices: () => request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/services"),
+  studioFeatures: () => request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/features"),
+  studioCreateFeature: (body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/features", { method: "POST", body }),
+  studioReleases: () => request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/releases"),
+  studioEntitlement: (tenantId: string, moduleCode: string) =>
+    request<{ data: Record<string, unknown> }>(
+      `/api/v1/platform/studio/entitlements/${tenantId}/${moduleCode}`,
+    ),
+  studioMetrics: () => request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/metrics"),
+  studioEntities: () => request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/schema/entities"),
+  studioCreateEntity: (body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/schema/entities", { method: "POST", body }),
+  studioColumns: (id: string) =>
+    request<{ data: Array<Record<string, unknown>> }>(`/api/v1/platform/studio/schema/entities/${id}/columns`),
+  studioAddColumn: (id: string, body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/schema/entities/${id}/columns`, { method: "POST", body }),
+  studioPreviewEntity: (id: string) =>
+    request<{ data: { sql: string } }>(`/api/v1/platform/studio/schema/entities/${id}/preview`),
+  studioGenerateMigration: (id: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/schema/entities/${id}/generate`, { method: "POST" }),
+  studioSchemaMigrations: () =>
+    request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/schema/migrations"),
+  studioApplyMigration: (id: string, body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/schema/entities/${id}/apply`, { method: "POST", body }),
+  studioPlans: () => request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/billing/plans"),
+  studioCreatePlan: (body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/billing/plans", { method: "POST", body }),
+  studioPlanModules: (code: string) =>
+    request<{ data: Array<Record<string, unknown>> }>(`/api/v1/platform/studio/billing/plans/${code}/modules`),
+  studioSetPlanModules: (code: string, modules: string[]) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/billing/plans/${code}/modules`, {
+      method: "PUT", body: { modules },
+    }),
+  studioSyncEntitlements: (tenantId: string) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/billing/sync-entitlements", {
+      method: "POST", body: { tenant_id: tenantId },
+    }),
+  studioIntegrations: () =>
+    request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/integrations"),
+  studioCreateIntegration: (body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/integrations", { method: "POST", body }),
+  studioTestIntegration: (id: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/integrations/${id}/test`, { method: "POST" }),
+  studioIntegrationDeliveries: (id: string) =>
+    request<{ data: Array<Record<string, unknown>> }>(`/api/v1/platform/studio/integrations/${id}/deliveries`),
+
   platformOrganizations: () => request<{ data: PlatformOrganization[] }>("/api/v1/platform/organizations"),
 
   createPlatformOrganization: (body: {
@@ -791,6 +872,9 @@ export const api = {
     }),
 
   platformInvoices: () => request<{ data: InvoiceRow[] }>("/api/v1/platform/invoices"),
+
+  platformInvoice: (id: string) =>
+    request<{ data: InvoiceRow }>(`/api/v1/platform/invoices/${id}`),
 
   createPlatformInvoice: (body: {
     tenant_id: string;
