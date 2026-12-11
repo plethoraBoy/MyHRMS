@@ -48,12 +48,18 @@ $dorcas = $orgs | Where-Object { $_.slug -eq "dorcas" }
 Check "dorcas tenant found" ($null -ne $dorcas)
 
 # Second independent tenant with its own dedicated PostgreSQL server.
-$created = Call "POST" "/api/v1/platform/organizations" $platform.access_token @{
-    name = "CrossCheck"; slug = "crosscheck"
-    admin_email = "admin@crosscheck.local"; admin_full_name = "Cross Admin"
-    admin_password = "CrossCheck12345!"
+# Idempotent: reuse the existing tenant instead of provisioning a new server per run.
+$existing = $orgs | Where-Object { $_.slug -eq "crosscheck" }
+if ($existing) {
+    Check "second tenant already provisioned" $true
+} else {
+    $created = Call "POST" "/api/v1/platform/organizations" $platform.access_token @{
+        name = "CrossCheck"; slug = "crosscheck"
+        admin_email = "admin@crosscheck.local"; admin_full_name = "Cross Admin"
+        admin_password = "CrossCheck12345!"
+    }
+    Check "second tenant provisioned" ($created.status -eq 200)
 }
-Check "second tenant provisioned" ($created.status -eq 200 -or $created.status -eq 422 -or $created.status -eq 409)
 $other = Login "crosscheck" "admin@crosscheck.local" "CrossCheck12345!"
 Check "second tenant login" ($null -ne $other)
 
