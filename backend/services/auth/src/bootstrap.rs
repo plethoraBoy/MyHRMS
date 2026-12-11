@@ -1,5 +1,5 @@
 use hrms_common::ApiResult;
-use hrms_database::Db;
+use hrms_database::{Db, map_db_error};
 use hrms_security::hash_password;
 use uuid::Uuid;
 
@@ -20,7 +20,7 @@ pub async fn run(db: &Db) -> ApiResult<()> {
     }
     let hash = hash_password(&password)?;
 
-    let mut tx = db.begin().await.map_err(db_error)?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let tenant_id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO org.tenants (name, slug)
            VALUES ($1, $2)
@@ -31,7 +31,7 @@ pub async fn run(db: &Db) -> ApiResult<()> {
     .bind(hrms_common::non_empty(&slug, "tenant slug")?)
     .fetch_one(&mut *tx)
     .await
-    .map_err(db_error)?;
+    .map_err(map_db_error)?;
 
     let user_id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
@@ -46,14 +46,14 @@ pub async fn run(db: &Db) -> ApiResult<()> {
     .bind(hash)
     .fetch_one(&mut *tx)
     .await
-    .map_err(db_error)?;
+    .map_err(map_db_error)?;
 
     let role_id: Uuid = sqlx::query_scalar(
         "SELECT id FROM auth.roles WHERE tenant_id IS NULL AND name = 'super_admin'",
     )
     .fetch_one(&mut *tx)
     .await
-    .map_err(db_error)?;
+    .map_err(map_db_error)?;
 
     sqlx::query(
         "INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
@@ -62,7 +62,7 @@ pub async fn run(db: &Db) -> ApiResult<()> {
     .bind(role_id)
     .execute(&mut *tx)
     .await
-    .map_err(db_error)?;
+    .map_err(map_db_error)?;
 
     sqlx::query(
         r#"INSERT INTO shared.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, metadata)
@@ -72,9 +72,9 @@ pub async fn run(db: &Db) -> ApiResult<()> {
     .bind(user_id)
     .execute(&mut *tx)
     .await
-    .map_err(db_error)?;
+    .map_err(map_db_error)?;
 
-    tx.commit().await.map_err(db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
     tracing::info!(%tenant_id, %user_id, "bootstrap complete");
     println!(
         "Tenant '{}' ({}) ready. Admin: {}",
@@ -83,9 +83,4 @@ pub async fn run(db: &Db) -> ApiResult<()> {
         email.to_lowercase()
     );
     Ok(())
-}
-
-fn db_error(e: sqlx::Error) -> hrms_common::ApiError {
-    tracing::error!(error = %e, "bootstrap database error");
-    hrms_common::ApiError::Internal
 }

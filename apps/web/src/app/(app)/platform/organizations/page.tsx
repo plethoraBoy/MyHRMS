@@ -1,5 +1,5 @@
-﻿import { OrganisationsView } from "@/modules/platform/components/platform-views";
+﻿import { OrganizationsView } from "@/modules/platform/components/views/organizations-view";
 
 export default function Page() {
-  return <OrganisationsView />;
+  return <OrganizationsView />;
 }

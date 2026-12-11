@@ -7,7 +7,7 @@ import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { hasPermission } from "@workspace/shared/permissions";
 
 import { AppShell } from "@/components/app-shell";
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 import {
   isPlatformWorkspace,
   requiredPermission,

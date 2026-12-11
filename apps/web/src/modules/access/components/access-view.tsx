@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -22,7 +22,8 @@ import type { AccessRoleRow, AccessUserRow } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useAccessPermissions, useAccessRoles, useAccessUsers } from "@workspace/api-client/hooks";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 const ROLE_STYLES = [
   "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30",
@@ -76,12 +77,13 @@ export function AccessView() {
   const [editRole, setEditRole] = useState<{ name: string; permissions: string[] } | null>(null);
   const [editRolePerms, setEditRolePerms] = useState<string[]>([]);
   const [editRoleError, setEditRoleError] = useState<string | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["access"] });
   const fail = (err: unknown) => {
     const message = err instanceof ApiError ? err.message : "Unable to update access";
     setError(message);
-    toast(message);
+    toast.error(message);
   };
 
   const roleMutation = useMutation({
@@ -89,7 +91,7 @@ export function AccessView() {
       grant ? api.grantAccessRole(id, role) : api.revokeAccessRole(id, role),
     onSuccess: (_data, vars) => {
       setError(null);
-      toast(vars.grant ? "Role granted" : "Role revoked");
+      toast.success(vars.grant ? "Role granted successfully." : "Role revoked successfully.");
       refresh();
     },
     onError: fail,
@@ -101,7 +103,7 @@ export function AccessView() {
     onSuccess: (_data, vars) => {
       setPermissionToAdd("");
       setError(null);
-      toast(vars.grant ? "Permission granted" : "Permission revoked");
+      toast.success(vars.grant ? "Permission granted successfully." : "Permission revoked successfully.");
       refresh();
     },
     onError: fail,
@@ -111,7 +113,7 @@ export function AccessView() {
     mutationFn: (id: string) => api.grantAllAccessPermissions(id),
     onSuccess: () => {
       setError(null);
-      toast("All permissions granted");
+      toast.success("All permissions granted successfully.");
       refresh();
     },
     onError: fail,
@@ -123,7 +125,7 @@ export function AccessView() {
       setCreateOpen(false);
       setNewUser({ full_name: "", email: "", password: "", role: "employee" });
       setCreateError(null);
-      toast("User created");
+      toast.success("User created successfully.");
       refresh();
     },
     onError: (err) => setCreateError(err instanceof ApiError ? err.message : "Unable to create user"),
@@ -136,7 +138,7 @@ export function AccessView() {
       setNewRoleName("");
       setNewRolePerms([]);
       setRoleError(null);
-      toast("Role created");
+      toast.success("Role created successfully.");
       refresh();
     },
     onError: (err) => setRoleError(err instanceof ApiError ? err.message : "Unable to create role"),
@@ -148,7 +150,7 @@ export function AccessView() {
       setEditRole(null);
       setEditRolePerms([]);
       setEditRoleError(null);
-      toast("Role updated");
+      toast.success("Role updated successfully.");
       refresh();
     },
     onError: (err) => setEditRoleError(err instanceof ApiError ? err.message : "Unable to update role"),
@@ -157,10 +159,10 @@ export function AccessView() {
   const deleteRoleMutation = useMutation({
     mutationFn: (name: string) => api.deleteAccessRole(name),
     onSuccess: () => {
-      toast("Role deleted");
+      toast.success("Role deleted successfully.");
       refresh();
     },
-    onError: (err) => toast(err instanceof ApiError ? err.message : "Unable to delete role"),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Unable to delete role"),
   });
 
   const rows = users.data?.data ?? [];
@@ -285,9 +287,7 @@ export function AccessView() {
               variant="ghost"
               size="xs"
               disabled={deleteRoleMutation.isPending}
-              onClick={() => {
-                if (window.confirm(`Delete role "${row.name}"?`)) deleteRoleMutation.mutate(row.name);
-              }}
+              onClick={() => setDeleteConfirm(row.name)}
             >
               Delete
             </Button>
@@ -587,6 +587,18 @@ export function AccessView() {
           </Button>
         </ModalFooter>
       </Modal>
+
+      <ConfirmDialog
+        open={deleteConfirm !== null}
+        title="Delete role?"
+        description={`This permanently removes the role "${deleteConfirm ?? ""}".`}
+        confirmLabel="Delete role"
+        onCancel={() => setDeleteConfirm(null)}
+        onConfirm={() => {
+          if (deleteConfirm !== null) deleteRoleMutation.mutate(deleteConfirm);
+          setDeleteConfirm(null);
+        }}
+      />
     </div>
   );
 }

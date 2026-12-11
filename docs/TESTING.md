@@ -2,31 +2,62 @@
 
 ## Backend (`cd backend && cargo test --workspace`)
 
-Unit tests (pure logic, no database):
+| Layer | Where | Needs PostgreSQL |
+|---|---|---|
+| Unit tests (JWT, Argon2id, lockout, leave math, payroll money, scope policy) | `src` modules, `#[cfg(test)]` | no |
+| API / integration tests (`#[sqlx::test]`) | `backend/services/*/tests/*.rs`, `backend/shared/database/tests/` | yes |
 
-| Crate | Covers |
-|---|---|
-| `hrms-security` | JWT round-trip, forged/expired token rejection, permission checks, Argon2id verify |
-| `hrms-auth` (policy) | lockout after 5 failures, lock expiry |
-| `hrms-leave` (policy) | working-day counting, weekend-only ranges, inverted/oversized ranges, overlap detection, approval authorization, balance year |
-| `hrms-employee` (policy) | manager scoping vs HR roles |
+The integration suites create disposable databases from `DATABASE_URL`, apply the real
+migration history, exercise the HTTP routers, and assert tenant isolation (a tenant can
+never read another tenant's rows). Without `DATABASE_URL` the database-backed tests fail
+fast with an explicit message instead of silently passing.
 
-Database-backed integration tests and API-level tests are **not yet implemented**
-(they need a live PostgreSQL in CI). This is tracked, not passed.
+Local run against the docker-compose database:
 
-## Frontend (`yarn workspace web typecheck && yarn workspace web build`)
+```powershell
+$env:DATABASE_URL = "postgres://hrms:<password>@localhost:5433/hrms"
+$env:JWT_SECRET = "<at least 32 bytes>"
+$env:INTERNAL_SERVICE_TOKEN = "<shared internal token>"
+cd backend
+cargo test --workspace
+```
 
-TypeScript strict mode plus a production Next.js build gate every route.
-Component/interaction tests and Playwright E2E are deferred until the API is
-covered by integration tests (see IMPLEMENTATION_CHECKLIST.md).
+## Backend quality gates
 
-## Manual end-to-end check (with the stack running)
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets   # must be warning-free
+cargo check --workspace
+```
+
+## Frontend (`apps/web`)
+
+```bash
+yarn workspace web test        # node --test over pure aggregation/chart math
+yarn workspace web typecheck   # tsc --noEmit
+yarn workspace web build       # production Next.js build: every route is compiled
+```
+
+The production build is the route gate: a page with a broken import or an invalid
+server/client boundary fails the build.
+
+Playwright E2E (`apps/web/e2e/workflow.spec.ts`) drives the real API and database:
+login → company/department → employee with login → leave application → HR approval →
+balance update. It needs the full stack running and `E2E_ADMIN_EMAIL` /
+`E2E_ADMIN_PASSWORD` (optionally `E2E_TENANT_SLUG`, `E2E_BASE_URL`):
+
+```bash
+yarn workspace web test:e2e
+```
+
+## Manual end-to-end check (stack running)
 
 1. Bootstrap the tenant and sign in as the administrator.
-2. Create a company and a department on the Overview page.
-3. Add an employee (with a login account, role Employee) and a second employee as Manager.
-4. Assign the manager in the employee transfer endpoint (or create the employee under that manager).
-5. Sign in as the employee, apply for leave.
-6. Sign in as the manager: Approvals tab shows the request; approve it.
-7. The employee's balance is reduced by the approved working days.
-8. Re-submit the same request with the same Idempotency-Key: no duplicate is created.
+2. Create a company and a department.
+3. Add an employee (with a login account) and a second employee as manager.
+4. Sign in as the employee, apply for leave.
+5. Sign in as the manager: the request appears; approve it.
+6. The employee's balance drops by the approved working days.
+7. Re-submit with the same `Idempotency-Key`: no duplicate is created.
+8. Open the platform console as the operator: organizations, provisioning, billing,
+   modules, support and audit pages all load.

@@ -15,7 +15,9 @@ frontend only hides actions.
 | `auditor` | audit.view |
 
 Permissions are rows in `auth.permissions` joined through `role_permissions`; roles
-are assigned per user in `user_roles`. Adding a permission is data, not code.
+are assigned per user in `user_roles`. Adding a permission is data, not code. Each
+module migration seeds its own permission family (`attendance.*`, `payroll.*`,
+`recruitment.*`, …); the canonical UI list is `packages/shared/src/permissions.ts`.
 
 ## Access matrix (key resources)
 
@@ -35,5 +37,6 @@ are assigned per user in `user_roles`. Adding a permission is data, not code.
 - Tenant boundary always comes from the JWT (`tid`), never a request parameter.
 - Self-approval of leave is always rejected, even for HR.
 - Internal endpoints require the shared internal token and are not routed by the gateway.
-- Salary/bank fields are not part of this slice; when added they get separate
-  permissions (`employee.salary.view/update`) and field-level projection.
+- Salary and bank fields are projectable: payroll data is guarded by its own
+  permissions (`payroll.view/manage/process/approve/settings`), never by the
+  generic employee permission.

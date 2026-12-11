@@ -1,0 +1,129 @@
+use chrono::{DateTime, Utc};
+use hrms_common::PageRequest;
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+#[derive(Clone, FromRow)]
+pub(super) struct UserRow {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub email: String,
+    pub full_name: String,
+    pub password_hash: String,
+    pub status: String,
+    pub failed_attempts: i32,
+    pub locked_until: Option<DateTime<Utc>>,
+    pub mfa_enabled: bool,
+    pub mfa_secret: Option<String>,
+    pub mfa_recovery_codes: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub tenant_slug: String,
+    pub email: String,
+    pub password: String,
+    /// Required only when the account has MFA enabled; the first attempt
+    /// answers 401 MFA_REQUIRED so the client can prompt for it.
+    pub totp_code: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct LoginResponse {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub token_type: &'static str,
+    pub expires_in: i64,
+    pub user_id: Uuid,
+    pub tenant_id: Uuid,
+    /// Workspace slug; the frontend uses it to distinguish the platform tenant.
+    pub tenant_slug: String,
+    pub email: String,
+    pub full_name: String,
+    pub roles: Vec<String>,
+    pub permissions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateUserRequest {
+    pub tenant_id: Uuid,
+    pub email: String,
+    pub full_name: String,
+    pub password: String,
+    pub roles: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditQuery {
+    #[serde(flatten)]
+    pub page: PageRequest,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct AccessUserRow {
+    pub id: Uuid,
+    pub email: String,
+    pub full_name: String,
+    pub status: String,
+    pub roles: Vec<String>,
+    pub extra_permissions: Vec<String>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct PermissionRow {
+    pub code: String,
+    pub description: String,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct RoleRow {
+    pub name: String,
+    pub permissions: Vec<String>,
+    pub is_custom: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct RoleBody {
+    pub role: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct PermissionBody {
+    pub code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct RefreshRequest {
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminCreateUserRequest {
+    pub email: String,
+    pub full_name: String,
+    pub password: String,
+    #[serde(default)]
+    pub roles: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct CreateRoleRequest {
+    pub name: String,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct UpdateRoleRequest {
+    #[serde(default)]
+    pub permissions: Vec<String>,
+}
+
+#[derive(Serialize, FromRow)]
+pub(super) struct SessionRow {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}

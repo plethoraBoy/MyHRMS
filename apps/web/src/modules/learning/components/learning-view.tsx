@@ -33,7 +33,7 @@ import {
 } from "@workspace/api-client/hooks";
 
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 
 const CERT_TONE: Record<LearningCertificationRow["state"], StatusTone> = {
   valid: "success",
@@ -116,7 +116,7 @@ export function LearningView() {
   const enroll = useMutation({
     mutationFn: (sessionId: string) => api.enrollInSession(sessionId),
     onSuccess: () => {
-      toast("Enrolled in session");
+      toast.success("Enrolled in session successfully.");
       setError(null);
       refresh();
     },
@@ -126,7 +126,7 @@ export function LearningView() {
   const cancelEnrollment = useMutation({
     mutationFn: (id: string) => api.updateEnrollmentStatus(id, { status: "cancelled" }),
     onSuccess: () => {
-      toast("Enrollment cancelled");
+      toast.success("Enrollment cancelled successfully.");
       setError(null);
       refresh();
     },

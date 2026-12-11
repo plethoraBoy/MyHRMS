@@ -29,7 +29,8 @@ import {
 } from "@workspace/api-client/hooks";
 
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
+import { PerformanceAnalytics } from "@/modules/analytics/components/performance-analytics";
 
 const CYCLE_TONE: Record<PerformanceCycleRow["status"], StatusTone> = {
   draft: "neutral",
@@ -87,7 +88,7 @@ export function PerformanceView() {
     onSuccess: () => {
       setGoalTitle("");
       setGoalWeight("");
-      toast("Goal created");
+      toast.success("Goal created successfully.");
       setError(null);
       refresh();
     },
@@ -99,7 +100,7 @@ export function PerformanceView() {
     onSuccess: () => {
       setProgressGoal(null);
       setProgress("");
-      toast("Goal updated");
+      toast.success("Goal updated successfully.");
       setError(null);
       refresh();
     },
@@ -197,6 +198,8 @@ export function PerformanceView() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Performance" description="Goals, review cycles and assessments." />
+
+      <PerformanceAnalytics />
 
       {error && (
         <p role="alert" className="rounded-xl border border-border-error-default px-3 py-2 text-body-2-medium text-text-error-primary">
@@ -370,7 +373,7 @@ function ReviewDetail({
     mutationFn: () => api.submitSelfAssessment(review.id, selfText),
     onSuccess: () => {
       setSelfText("");
-      toast("Self-assessment submitted");
+      toast.success("Self-assessment submitted successfully.");
       setError(null);
       refresh();
     },
@@ -382,7 +385,7 @@ function ReviewDetail({
     onSuccess: () => {
       setManagerText("");
       setRating("");
-      toast("Review completed");
+      toast.success("Review completed successfully.");
       setError(null);
       refresh();
     },

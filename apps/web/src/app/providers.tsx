@@ -4,7 +4,7 @@ import { api, configureApiClient } from "@workspace/api-client/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 
 let inFlightRefresh: Promise<string | null> | null = null;
 
@@ -12,7 +12,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [client] = useState(() => {
     // The api client stays store-agnostic; the app injects session access here.
     configureApiClient({
-      baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080",
+      // `||` not `??`: an inherited empty value must not turn API calls into
+      // same-origin requests against the Next.js server.
+      baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080",
       getToken: () => useAuth.getState().accessToken,
       onUnauthorized: () => useAuth.getState().clear(),
       // Rotate the refresh token once per 401; concurrent failures share it

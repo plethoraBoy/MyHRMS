@@ -89,6 +89,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
         .route("/healthz", any(|| async { StatusCode::OK }))
         .route("/health/live", any(|| async { StatusCode::OK }))
+        .route("/readyz", any(|| async { StatusCode::OK }))
         .route("/health/ready", any(|| async { StatusCode::OK }))
         .route("/metrics", any(|| async { "hrms_gateway_up 1\n" }))
         .route("/", any(proxy))

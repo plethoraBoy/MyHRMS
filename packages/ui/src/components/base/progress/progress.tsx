@@ -63,8 +63,9 @@ export interface ProgressBarProps extends Omit<AriaProgressBarProps, "children" 
 function Sweep() {
   return (
     // The clip keeps the light inside the rail's length but lets the glow
-    // and bloom bleed past its thickness.
-    <span aria-hidden className="absolute inset-0 [clip-path:inset(-8px_0_round_9999px)]">
+    // and bloom bleed past its thickness. overflow-x also keeps the sweeping
+    // band from widening the page's scroll area while it animates.
+    <span aria-hidden className="absolute inset-0 overflow-x-clip [clip-path:inset(-8px_0_round_9999px)]">
       <span
         className={cx(
           "absolute inset-y-0 left-0 w-2/5",

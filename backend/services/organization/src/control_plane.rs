@@ -1,0 +1,1865 @@
+//! MyHRMSAdmin product control plane (Module Studio, API Studio, Service Registry).
+//!
+//! Every handler requires the platform `super_admin` role. Metadata lives in the
+//! platform database only; tenant HR data is never read from here.
+
+use axum::extract::{Extension, Path};
+use axum::http::HeaderMap;
+use axum::routing::{get, patch, post};
+use axum::{Json, Router};
+use chrono::Utc;
+use hrms_common::{ApiError, ApiResponse, ApiResult};
+use hrms_database::{Db, map_db_error};
+use hrms_security::AuthUser;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+use uuid::Uuid;
+
+pub fn routes() -> Router {
+    Router::new()
+        .route("/modules", get(list_modules).post(create_module))
+        .route("/modules/{code}", get(module_detail).patch(update_module))
+        .route("/modules/{code}/lifecycle", post(set_lifecycle))
+        .route("/modules/{code}/generate", post(generate_scaffold))
+        .route("/modules/{code}/validate", post(validate_scaffold))
+        .route("/modules/{code}/test", post(test_scaffold))
+        .route("/modules/{code}/publish", post(publish_module))
+        .route("/apis", get(list_apis).post(create_api))
+        .route("/apis/{id}", patch(update_api))
+        .route("/apis/{id}/test", post(test_api))
+        .route("/services", get(list_services).post(register_service))
+        .route("/services/{identifier}", patch(update_service))
+        .route("/features", get(list_features).post(create_feature))
+        .route("/features/{code}", patch(update_feature))
+        .route("/releases", get(list_releases))
+        .route(
+            "/entitlements/{tenant_id}/{module_code}",
+            get(check_entitlement),
+        )
+        .route("/metrics", get(metrics))
+        .route("/schema/entities", get(list_entities).post(create_entity))
+        .route(
+            "/schema/entities/{id}/columns",
+            get(list_columns).post(add_column),
+        )
+        .route("/schema/entities/{id}/preview", get(preview_entity))
+        .route(
+            "/schema/entities/{id}/generate",
+            post(generate_entity_migration),
+        )
+        .route("/schema/entities/{id}/apply", post(apply_entity_migration))
+        .route("/schema/migrations", get(list_schema_migrations))
+        .route("/billing/plans", get(list_plans).post(create_plan))
+        .route(
+            "/billing/plans/{code}/modules",
+            get(plan_modules).put(set_plan_modules),
+        )
+        .route("/billing/sync-entitlements", post(sync_entitlements))
+        .route(
+            "/integrations",
+            get(list_integrations).post(create_integration),
+        )
+        .route("/integrations/{id}", patch(update_integration))
+        .route("/integrations/{id}/test", post(test_integration))
+        .route("/integrations/{id}/deliveries", get(integration_deliveries))
+}
+
+// ------------------------------------------------------------ Integrations / webhooks
+
+async fn list_integrations(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> =
+        sqlx::query_scalar("SELECT to_jsonb(i) FROM shared.integrations i ORDER BY i.code")
+            .fetch_all(&db)
+            .await
+            .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_integration(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let code = str_field(&body, "code").unwrap_or_default();
+    let name = str_field(&body, "name").unwrap_or_default();
+    let endpoint = str_field(&body, "endpoint").unwrap_or_default();
+    if !valid_code(&code) || name.is_empty() || !endpoint.starts_with("http") {
+        return Err(ApiError::Validation(
+            "code, name and an http(s) endpoint are required".into(),
+        ));
+    }
+    let secret_ref = match str_field(&body, "secret") {
+        Some(secret) if !secret.is_empty() => {
+            Some(hrms_database::encrypt_secret(&db, &secret).await?)
+        }
+        _ => None,
+    };
+    let row = sqlx::query_scalar(
+        r#"INSERT INTO shared.integrations (code, name, kind, endpoint, config, secret_ref)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING to_jsonb(integrations.*)"#,
+    )
+    .bind(code.clone())
+    .bind(name)
+    .bind(str_or(&body, "kind", "webhook"))
+    .bind(endpoint)
+    .bind(body.get("config").cloned().unwrap_or(json!({})))
+    .bind(secret_ref)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.integration.created", &code).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn update_integration(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let secret_ref = match str_field(&body, "secret") {
+        Some(secret) if !secret.is_empty() => {
+            Some(hrms_database::encrypt_secret(&db, &secret).await?)
+        }
+        _ => None,
+    };
+    let row = sqlx::query_scalar(
+        r#"UPDATE shared.integrations SET
+             name = COALESCE($2,name), endpoint = COALESCE($3,endpoint),
+             config = COALESCE($4,config), secret_ref = COALESCE($5,secret_ref),
+             status = COALESCE($6,status), updated_at = now()
+           WHERE id = $1 RETURNING to_jsonb(integrations.*)"#,
+    )
+    .bind(id)
+    .bind(str_field(&body, "name"))
+    .bind(str_field(&body, "endpoint"))
+    .bind(body.get("config").cloned())
+    .bind(secret_ref)
+    .bind(str_field(&body, "status"))
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn integration_deliveries(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(d) FROM shared.webhook_deliveries d
+         WHERE d.integration_id = $1 ORDER BY d.created_at DESC LIMIT 50",
+    )
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Sends a signed test event. Secrets stay server-side and are never returned.
+async fn test_integration(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let (endpoint, secret_ref): (String, Option<String>) =
+        sqlx::query_as("SELECT endpoint, secret_ref FROM shared.integrations WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
+    if !endpoint.starts_with("http") {
+        return Err(ApiError::Validation("endpoint must be http(s)".into()));
+    }
+    let secret = match secret_ref {
+        Some(reference) => hrms_database::resolve_secret(&db, &reference).await?,
+        None => String::new(),
+    };
+    let timestamp = Utc::now().timestamp().to_string();
+    let payload = json!({
+        "event": "integration.test",
+        "timestamp": timestamp,
+        "data": { "integration_id": id }
+    });
+    let body = payload.to_string();
+    let signature = hex_hash(format!("{secret}:{timestamp}:{body}").as_bytes());
+    let started = std::time::Instant::now();
+    let result = reqwest::Client::new()
+        .post(&endpoint)
+        .header("content-type", "application/json")
+        .header("x-hrms-signature", signature)
+        .header("x-hrms-timestamp", &timestamp)
+        .body(body.clone())
+        .send()
+        .await;
+    let duration = started.elapsed().as_millis() as i32;
+    let (status_code, status, error) = match result {
+        Ok(response) => {
+            let code = response.status().as_u16() as i32;
+            (
+                Some(code),
+                if (200..300).contains(&code) {
+                    "delivered"
+                } else {
+                    "failed"
+                },
+                None,
+            )
+        }
+        Err(e) => (None, "failed", Some(e.to_string())),
+    };
+    sqlx::query(
+        r#"INSERT INTO shared.webhook_deliveries
+           (integration_id, event, payload, status_code, status, error, duration_ms)
+           VALUES ($1,'integration.test',$2,$3,$4,$5,$6)"#,
+    )
+    .bind(id)
+    .bind(payload)
+    .bind(status_code)
+    .bind(status)
+    .bind(error.clone())
+    .bind(duration)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(
+        &db,
+        user.user_id(),
+        "platform.integration.tested",
+        &id.to_string(),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(json!({
+        "status": status,
+        "status_code": status_code,
+        "duration_ms": duration,
+        "error": error,
+    }))))
+}
+
+// ------------------------------------------------------------ Billing / plans
+
+async fn list_plans(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        r#"SELECT to_jsonb(p) || jsonb_build_object(
+                'module_count', (SELECT count(*) FROM shared.plan_modules m WHERE m.plan = p.code))
+           FROM shared.subscription_plans p ORDER BY p.code"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_plan(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let code = str_field(&body, "code").unwrap_or_default();
+    let name = str_field(&body, "name").unwrap_or_default();
+    if !valid_code(&code) || name.is_empty() {
+        return Err(ApiError::Validation("code and name are required".into()));
+    }
+    let row = sqlx::query_scalar(
+        r#"INSERT INTO shared.subscription_plans (code, name, description, price_cents, currency, interval)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING to_jsonb(subscription_plans.*)"#,
+    )
+    .bind(code.clone())
+    .bind(name)
+    .bind(str_or(&body, "description", ""))
+    .bind(body.get("price_cents").and_then(Value::as_i64).unwrap_or(0) as i32)
+    .bind(str_or(&body, "currency", "INR"))
+    .bind(str_or(&body, "interval", "month"))
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.plan.created", &code).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn plan_modules(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        r#"SELECT jsonb_build_object('module_code', m.module_code, 'name', p.name, 'enabled', m.enabled)
+           FROM shared.plan_modules m JOIN shared.product_modules p ON p.code = m.module_code
+           WHERE m.plan = $1 ORDER BY p.name"#,
+    )
+    .bind(code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn set_plan_modules(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let modules: Vec<String> = body
+        .get("modules")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str())
+                .filter(|value| valid_code(value))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    sqlx::query("DELETE FROM shared.plan_modules WHERE plan = $1")
+        .bind(&code)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    for module in &modules {
+        sqlx::query("INSERT INTO shared.plan_modules (plan, module_code) VALUES ($1,$2)")
+            .bind(&code)
+            .bind(module)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+    }
+    tx.commit().await.map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.plan.modules", &code).await;
+    Ok(Json(ApiResponse::new(
+        json!({ "plan": code, "modules": modules }),
+    )))
+}
+
+/// Materialises plan entitlements into a tenant's module assignments. Rows
+/// explicitly set by an administrator (source='explicit') are never overwritten.
+async fn sync_entitlements(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let tenant_id = body
+        .get("tenant_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ApiError::Validation("tenant_id is required".into()))?
+        .parse::<Uuid>()
+        .map_err(|_| ApiError::Validation("invalid tenant_id".into()))?;
+    let plan: Option<String> = sqlx::query_scalar(
+        "SELECT plan FROM shared.tenant_subscription_plans WHERE tenant_id = $1 AND status = 'active'",
+    )
+    .bind(tenant_id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let result = sqlx::query(
+        r#"INSERT INTO shared.tenant_module_assignments (tenant_id, module_code, enabled, source)
+           SELECT $1, m.module_code, m.enabled, 'plan' FROM shared.plan_modules m WHERE m.plan = $2
+           ON CONFLICT (tenant_id, module_code) DO UPDATE
+           SET enabled = EXCLUDED.enabled, updated_at = now()
+           WHERE shared.tenant_module_assignments.source = 'plan'"#,
+    )
+    .bind(tenant_id)
+    .bind(plan.unwrap_or_default())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(
+        &db,
+        user.user_id(),
+        "platform.entitlements.synced",
+        &tenant_id.to_string(),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(
+        json!({ "synced": result.rows_affected() }),
+    )))
+}
+
+// ------------------------------------------------------------ Schema Designer
+
+fn safe_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 63
+        && value.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn safe_type(value: &str) -> bool {
+    [
+        "uuid",
+        "text",
+        "varchar(255)",
+        "integer",
+        "bigint",
+        "boolean",
+        "timestamptz",
+        "timestamp",
+        "date",
+        "numeric(12,2)",
+        "jsonb",
+        "smallint",
+    ]
+    .contains(&value)
+}
+
+fn compile_entity_sql(entity: &Value, columns: &[Value]) -> Result<String, ApiError> {
+    let schema = entity
+        .get("target_schema")
+        .and_then(Value::as_str)
+        .unwrap_or("app");
+    let name = entity.get("code").and_then(Value::as_str).unwrap_or("");
+    if !safe_identifier(schema) || !safe_identifier(name) || columns.is_empty() {
+        return Err(ApiError::Validation(
+            "valid schema, entity code and at least one column are required".into(),
+        ));
+    }
+    let mut lines = Vec::new();
+    for column in columns {
+        let col = column.get("name").and_then(Value::as_str).unwrap_or("");
+        let data_type = column
+            .get("data_type")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !safe_identifier(col) || !safe_type(data_type) {
+            return Err(ApiError::Validation(
+                "column name or data type is not allowed".into(),
+            ));
+        }
+        let mut line = format!("    {col} {data_type}");
+        if column.get("nullable").and_then(Value::as_bool) == Some(false) {
+            line.push_str(" NOT NULL");
+        }
+        if let Some(default) = column.get("default_value").and_then(Value::as_str)
+            && !default.is_empty()
+            && !default.contains([';', '\'', '"'])
+        {
+            line.push_str(&format!(" DEFAULT {default}"));
+        }
+        if let (Some(table), Some(target)) = (
+            column.get("references_table").and_then(Value::as_str),
+            column.get("references_column").and_then(Value::as_str),
+        ) && safe_identifier(table)
+            && safe_identifier(target)
+        {
+            line.push_str(&format!(" REFERENCES {table}({target})"));
+        }
+        lines.push(line);
+    }
+    let primary: Vec<String> = columns
+        .iter()
+        .filter(|c| c.get("primary_key").and_then(Value::as_bool) == Some(true))
+        .filter_map(|c| c.get("name").and_then(Value::as_str))
+        .filter(|n| safe_identifier(n))
+        .map(str::to_string)
+        .collect();
+    if !primary.is_empty() {
+        lines.push(format!("    PRIMARY KEY ({})", primary.join(", ")));
+    }
+    let unique: Vec<String> = columns
+        .iter()
+        .filter(|c| c.get("is_unique").and_then(Value::as_bool) == Some(true))
+        .filter_map(|c| c.get("name").and_then(Value::as_str))
+        .filter(|n| safe_identifier(n))
+        .map(str::to_string)
+        .collect();
+    for column in unique {
+        lines.push(format!("    UNIQUE ({column})"));
+    }
+    let mut sql = format!(
+        "CREATE SCHEMA IF NOT EXISTS {schema};\nCREATE TABLE IF NOT EXISTS {schema}.{name} (\n{}\n);\n",
+        lines.join(",\n")
+    );
+    for column in columns {
+        if column.get("indexed").and_then(Value::as_bool) == Some(true)
+            && let Some(col) = column.get("name").and_then(Value::as_str)
+            && safe_identifier(col)
+        {
+            sql.push_str(&format!(
+                "CREATE INDEX IF NOT EXISTS idx_{name}_{col} ON {schema}.{name} ({col});\n"
+            ));
+        }
+    }
+    Ok(sql)
+}
+
+async fn list_entities(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        r#"SELECT to_jsonb(e) || jsonb_build_object(
+                'column_count', (SELECT count(*) FROM shared.entity_columns c WHERE c.entity_id = e.id))
+           FROM shared.entity_definitions e ORDER BY e.code"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_entity(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let (code, name, owner) = (
+        str_field(&body, "code").unwrap_or_default(),
+        str_field(&body, "name").unwrap_or_default(),
+        str_or(&body, "owner", "tenant"),
+    );
+    let schema = str_or(&body, "target_schema", "app");
+    if !safe_identifier(&code)
+        || name.is_empty()
+        || !safe_identifier(&schema)
+        || !["platform", "tenant"].contains(&owner.as_str())
+    {
+        return Err(ApiError::Validation(
+            "code, name, valid target_schema and owner are required".into(),
+        ));
+    }
+    let row = sqlx::query_scalar(
+        r#"INSERT INTO shared.entity_definitions
+           (code, name, module_code, owner, target_schema, description, version)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING to_jsonb(entity_definitions.*)"#,
+    )
+    .bind(code.clone())
+    .bind(name)
+    .bind(str_field(&body, "module_code"))
+    .bind(owner)
+    .bind(schema)
+    .bind(str_or(&body, "description", ""))
+    .bind(str_or(&body, "version", "1.0.0"))
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.entity.created", &code).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn list_columns(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(c) FROM shared.entity_columns c WHERE c.entity_id = $1 ORDER BY c.position",
+    )
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn add_column(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let name = str_field(&body, "name").unwrap_or_default();
+    let data_type = str_field(&body, "data_type").unwrap_or_default();
+    if !safe_identifier(&name) || !safe_type(&data_type) {
+        return Err(ApiError::Validation(
+            "column name or data type is not allowed".into(),
+        ));
+    }
+    let locked: bool =
+        sqlx::query_scalar("SELECT status <> 'draft' FROM shared.entity_definitions WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
+    if locked {
+        return Err(ApiError::Conflict("entity is no longer a draft".into()));
+    }
+    let row = sqlx::query_scalar(
+        r#"INSERT INTO shared.entity_columns
+           (entity_id, name, data_type, nullable, primary_key, is_unique, indexed,
+            default_value, references_table, references_column, position)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+           RETURNING to_jsonb(entity_columns.*)"#,
+    )
+    .bind(id)
+    .bind(name)
+    .bind(data_type)
+    .bind(bool_field(&body, "nullable", true))
+    .bind(bool_field(&body, "primary_key", false))
+    .bind(bool_field(&body, "is_unique", false))
+    .bind(bool_field(&body, "indexed", false))
+    .bind(str_field(&body, "default_value"))
+    .bind(str_field(&body, "references_table"))
+    .bind(str_field(&body, "references_column"))
+    .bind(body.get("position").and_then(Value::as_i64).unwrap_or(0) as i32)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn preview_entity(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let entity: Value =
+        sqlx::query_scalar("SELECT to_jsonb(e) FROM shared.entity_definitions e WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
+    let columns: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(c) FROM shared.entity_columns c WHERE entity_id = $1 ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(
+        json!({ "sql": compile_entity_sql(&entity, &columns)? }),
+    )))
+}
+
+async fn generate_entity_migration(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let entity: Value =
+        sqlx::query_scalar("SELECT to_jsonb(e) FROM shared.entity_definitions e WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
+    let columns: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(c) FROM shared.entity_columns c WHERE entity_id = $1 ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let sql = compile_entity_sql(&entity, &columns)?;
+    let version = format!(
+        "studio-{}-{}",
+        entity
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("entity"),
+        Utc::now().format("%Y%m%d%H%M%S")
+    );
+    let row = sqlx::query_scalar(
+        r#"INSERT INTO shared.generated_migrations (entity_id, version, sql)
+           VALUES ($1,$2,$3) RETURNING to_jsonb(generated_migrations.*)"#,
+    )
+    .bind(id)
+    .bind(&version)
+    .bind(&sql)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.schema.generated", &version).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn list_schema_migrations(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(m) FROM shared.generated_migrations m ORDER BY created_at DESC LIMIT 100",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Applies generated DDL to an explicit target: the platform DB or one named
+/// tenant's dedicated server. Never fans out to other tenants implicitly.
+async fn apply_entity_migration(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let (sql, stage): (String, String) =
+        sqlx::query_as("SELECT sql, stage FROM shared.generated_migrations WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
+    if stage == "applied" {
+        return Err(ApiError::Conflict("migration already applied".into()));
+    }
+    // Only DDL emitted by compile_entity_sql may execute. Reject everything else.
+    if !sql.starts_with("CREATE SCHEMA IF NOT EXISTS ")
+        || sql.lines().any(|line| {
+            let upper = line.trim_start().to_ascii_uppercase();
+            upper.starts_with("DROP ")
+                || upper.starts_with("DELETE ")
+                || upper.starts_with("UPDATE ")
+                || upper.starts_with("TRUNCATE ")
+                || upper.starts_with("ALTER ")
+        })
+    {
+        return Err(ApiError::Validation("unapproved migration SQL".into()));
+    }
+    let target = str_or(&body, "target", "platform");
+    let tenant_id = body.get("tenant_id").and_then(Value::as_str);
+    let (pool, owned) = if target == "platform" {
+        (db.clone(), false)
+    } else if target == "tenant" {
+        let id = tenant_id
+            .ok_or_else(|| ApiError::Validation("tenant_id is required".into()))?
+            .parse::<Uuid>()
+            .map_err(|_| ApiError::Validation("invalid tenant_id".into()))?;
+        (hrms_database::pool_for_tenant(&db, id, 2).await?, true)
+    } else {
+        return Err(ApiError::Validation(
+            "target must be platform or tenant".into(),
+        ));
+    };
+    for statement in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        sqlx::query(sqlx::AssertSqlSafe(format!("{statement};")))
+            .execute(&pool)
+            .await
+            .map_err(map_db_error)?;
+    }
+    if owned {
+        pool.close().await;
+    }
+    let applied = json!({ "target": target, "tenant_id": tenant_id, "at": Utc::now() });
+    sqlx::query("UPDATE shared.generated_migrations SET stage='applied', applied_to = applied_to || $2::jsonb WHERE id = $1")
+        .bind(id)
+        .bind(json!([applied]))
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.schema.applied", &target).await;
+    Ok(Json(ApiResponse::new(
+        json!({ "applied": true, "target": target }),
+    )))
+}
+
+fn str_field(body: &Value, key: &str) -> Option<String> {
+    body.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+fn str_or(body: &Value, key: &str, default: &str) -> String {
+    str_field(body, key).unwrap_or_else(|| default.to_string())
+}
+
+fn bool_field(body: &Value, key: &str, default: bool) -> bool {
+    body.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn hex_hash(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn valid_code(code: &str) -> bool {
+    !code.is_empty()
+        && code.len() <= 64
+        && code
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+async fn audit(db: &Db, actor: Uuid, action: &str, target: &str) {
+    let _ = sqlx::query(
+        "INSERT INTO shared.platform_audit_logs (actor_id, action, target_type, metadata)
+         VALUES ($1, $2, 'module', $3::jsonb)",
+    )
+    .bind(actor)
+    .bind(action)
+    .bind(json!({ "target": target }))
+    .execute(db)
+    .await;
+}
+
+// ------------------------------------------------------------ Module Studio
+
+async fn list_modules(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows = sqlx::query(
+        r#"SELECT to_jsonb(m) || jsonb_build_object(
+                'api_count', (SELECT count(*) FROM shared.api_definitions a WHERE a.module_code = m.code),
+                'feature_count', (SELECT count(*) FROM shared.module_features f WHERE f.module_code = m.code),
+                'tenant_count', (SELECT count(*) FROM shared.tenant_module_assignments t WHERE t.module_code = m.code),
+                'release_stage', (SELECT r.stage FROM shared.module_releases r WHERE r.module_code = m.code
+                                  ORDER BY r.created_at DESC LIMIT 1)
+           )
+           FROM shared.product_modules m ORDER BY m.category, m.name"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let rows: Vec<Value> = rows.into_iter().map(|r| r.get::<Value, _>(0)).collect();
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_module(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let code = str_field(&body, "code").unwrap_or_default();
+    let name = str_field(&body, "name").unwrap_or_default();
+    if !valid_code(&code) || name.is_empty() {
+        return Err(ApiError::Validation(
+            "code (letters, digits, _ or -) and name are required".into(),
+        ));
+    }
+    let category = str_or(&body, "category", "Custom Modules");
+    let row = sqlx::query(
+        r#"INSERT INTO shared.product_modules
+           (code, name, description, category, icon, module_type, parent_code,
+            frontend_route, backend_service, api_namespace, db_ownership,
+            dependencies, permissions, version, lifecycle, enabled)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+           RETURNING to_jsonb(product_modules.*)"#,
+    )
+    .bind(&code)
+    .bind(&name)
+    .bind(str_or(&body, "description", ""))
+    .bind(&category)
+    .bind(str_field(&body, "icon"))
+    .bind(str_or(&body, "module_type", "domain"))
+    .bind(str_field(&body, "parent_code"))
+    .bind(str_field(&body, "frontend_route"))
+    .bind(str_field(&body, "backend_service"))
+    .bind(str_field(&body, "api_namespace"))
+    .bind(str_or(&body, "db_ownership", "tenant"))
+    .bind(json!(str_field(&body, "dependencies").unwrap_or_default()))
+    .bind(json!(str_field(&body, "permissions").unwrap_or_default()))
+    .bind(str_or(&body, "version", "0.1.0"))
+    .bind("draft")
+    .bind(false)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.module.created", &code).await;
+    Ok(Json(ApiResponse::new(row.get::<Value, _>("to_jsonb"))))
+}
+
+async fn module_detail(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM shared.product_modules WHERE code = $1)")
+            .bind(&code)
+            .fetch_one(&db)
+            .await
+            .map_err(map_db_error)?;
+    if !exists {
+        return Err(ApiError::NotFound);
+    }
+    let module: Value =
+        sqlx::query_scalar("SELECT to_jsonb(m) FROM shared.product_modules m WHERE code = $1")
+            .bind(&code)
+            .fetch_one(&db)
+            .await
+            .map_err(map_db_error)?;
+    let features: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(f) FROM shared.module_features f WHERE module_code = $1 ORDER BY code",
+    )
+    .bind(&code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let apis: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(a) FROM shared.api_definitions a WHERE module_code = $1 ORDER BY path",
+    )
+    .bind(&code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let tenants: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('tenant_id', t.tenant_id, 'slug', o.slug, 'enabled', t.enabled)
+         FROM shared.tenant_module_assignments t
+         JOIN org.tenants o ON o.id = t.tenant_id WHERE t.module_code = $1 ORDER BY o.slug",
+    )
+    .bind(&code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let releases: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(r) FROM shared.module_releases r WHERE module_code = $1 ORDER BY created_at DESC LIMIT 20",
+    )
+    .bind(&code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(json!({
+        "module": module,
+        "features": features,
+        "apis": apis,
+        "tenants": tenants,
+        "releases": releases,
+    }))))
+}
+
+async fn update_module(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let row = sqlx::query_scalar(
+        r#"UPDATE shared.product_modules SET
+             name = COALESCE($2, name), description = COALESCE($3, description),
+             category = COALESCE($4, category), icon = COALESCE($5, icon),
+             module_type = COALESCE($6, module_type), parent_code = COALESCE($7, parent_code),
+             frontend_route = COALESCE($8, frontend_route), backend_service = COALESCE($9, backend_service),
+             api_namespace = COALESCE($10, api_namespace), db_ownership = COALESCE($11, db_ownership),
+             dependencies = COALESCE($12, dependencies), permissions = COALESCE($13, permissions),
+             version = COALESCE($14, version), enabled = COALESCE($15, enabled)
+           WHERE code = $1 RETURNING to_jsonb(product_modules.*)"#,
+    )
+    .bind(&code)
+    .bind(str_field(&body, "name"))
+    .bind(str_field(&body, "description"))
+    .bind(str_field(&body, "category"))
+    .bind(str_field(&body, "icon"))
+    .bind(str_field(&body, "module_type"))
+    .bind(str_field(&body, "parent_code"))
+    .bind(str_field(&body, "frontend_route"))
+    .bind(str_field(&body, "backend_service"))
+    .bind(str_field(&body, "api_namespace"))
+    .bind(str_field(&body, "db_ownership"))
+    .bind(body.get("dependencies").cloned())
+    .bind(body.get("permissions").cloned())
+    .bind(str_field(&body, "version"))
+    .bind(body.get("enabled").and_then(Value::as_bool))
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    audit(&db, user.user_id(), "platform.module.updated", &code).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn set_lifecycle(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let lifecycle = str_field(&body, "lifecycle").unwrap_or_default();
+    let valid = [
+        "draft",
+        "development",
+        "testing",
+        "published",
+        "active",
+        "deprecated",
+        "archived",
+    ]
+    .contains(&lifecycle.as_str());
+    if !valid {
+        return Err(ApiError::Validation("invalid lifecycle".into()));
+    }
+    // Activation requires a validated release; metadata alone is never "implemented".
+    if lifecycle == "published" || lifecycle == "active" {
+        let verified: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM shared.module_releases
+             WHERE module_code = $1 AND stage IN ('validated','tested','published','deployed'))",
+        )
+        .bind(&code)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if !verified {
+            return Err(ApiError::Conflict(
+                "module cannot be published before a validated release".into(),
+            ));
+        }
+    }
+    let row = sqlx::query_scalar(
+        "UPDATE shared.product_modules SET lifecycle = $2 WHERE code = $1 RETURNING to_jsonb(product_modules.*)",
+    )
+    .bind(&code)
+    .bind(&lifecycle)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    audit(&db, user.user_id(), "platform.module.lifecycle", &code).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+/// Generates real source scaffolding on disk. Nothing is executed or compiled
+/// at request time; publication requires the normal repository CI validation.
+async fn generate_scaffold(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let module: Option<(String, String, String, String)> = sqlx::query_as(
+        "SELECT name, version, COALESCE(backend_service,''), COALESCE(api_namespace,'') FROM shared.product_modules WHERE code = $1",
+    )
+    .bind(&code)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (name, version, service, namespace) = module.ok_or(ApiError::NotFound)?;
+    if service.is_empty() || namespace.is_empty() {
+        return Err(ApiError::Validation(
+            "backend_service and api_namespace are required before generation".into(),
+        ));
+    }
+    let root =
+        std::env::var("MODULE_SCAFFOLD_DIR").unwrap_or_else(|_| "generated/modules".to_string());
+    let dir = std::path::PathBuf::from(&root).join(&code);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let rust = format!(
+        r#"// Generated by MyHRMSAdmin Module Studio for '{code}' v{version}.
+// Integrate by adding `mod {code};` and `.merge({code}::router())` to the
+// '{service}' service, then run cargo fmt, cargo clippy and cargo test.
+use axum::routing::get;
+use axum::{{Json, Router}};
+use hrms_common::ApiResponse;
+use serde::{{Deserialize, Serialize}};
+
+#[derive(Serialize)]
+pub struct Item {{
+    pub id: String,
+    pub name: String,
+}}
+
+#[derive(Deserialize)]
+pub struct CreateItem {{
+    pub name: String,
+}}
+
+pub fn router() -> Router {{
+    Router::new().route("{namespace}/items", get(list).post(create))
+}}
+
+async fn list() -> Json<ApiResponse<Vec<Item>>> {{
+    Json(ApiResponse::new(vec![]))
+}}
+
+async fn create(Json(body): Json<CreateItem>) -> Json<ApiResponse<Item>> {{
+    Json(ApiResponse::new(Item {{
+        id: String::new(),
+        name: body.name,
+    }}))
+}}
+
+#[cfg(test)]
+mod tests {{
+    use super::*;
+
+    #[test]
+    fn scaffold_compiles() {{
+        let _ = router();
+    }}
+}}
+"#
+    );
+    let page = format!(
+        "\"use client\";\n\n// Generated by MyHRMSAdmin Module Studio for '{code}'.\n\
+         // Register the route in apps/web navigation after validation.\n\
+         export function {code}View() {{\n\
+             return <section aria-label=\"{name}\"><h1>{name}</h1></section>;\n\
+         }}\n"
+    );
+    let migration = format!(
+        "-- Generated migration template for module {code} (v{version}).\n\
+         -- Tenant-owned tables belong in each tenant's dedicated database.\n\
+         CREATE TABLE IF NOT EXISTS {code}_items (\n\
+             id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n\
+             tenant_id uuid NOT NULL,\n\
+             name text NOT NULL,\n\
+             created_at timestamptz NOT NULL DEFAULT now()\n\
+         );\n"
+    );
+    let rust_path = dir.join("mod.rs");
+    let page_path = dir.join("page.tsx");
+    let migration_path = dir.join("migration.sql");
+    tokio::fs::write(&rust_path, rust)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    tokio::fs::write(&page_path, page)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    tokio::fs::write(&migration_path, migration)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let mut artifacts = Vec::new();
+    for path in [&rust_path, &page_path, &migration_path] {
+        let content = tokio::fs::read(path)
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        let digest = hex_hash(&content);
+        artifacts.push(json!({ "path": path.to_string_lossy(), "hash": digest }));
+    }
+    let release: Value = sqlx::query_scalar(
+        r#"INSERT INTO shared.module_releases (module_code, version, stage, notes, artifacts)
+           VALUES ($1, $2, 'generated', 'Scaffold written to repository; validation required',
+                   $3::jsonb) RETURNING to_jsonb(module_releases.*)"#,
+    )
+    .bind(&code)
+    .bind(&version)
+    .bind(json!(artifacts))
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.module.generated", &code).await;
+    Ok(Json(ApiResponse::new(release)))
+}
+
+// ------------------------------------------------------------ Release validation
+
+fn scaffold_root() -> std::path::PathBuf {
+    std::path::PathBuf::from(
+        std::env::var("MODULE_SCAFFOLD_DIR").unwrap_or_else(|_| "generated/modules".into()),
+    )
+}
+
+async fn latest_release(db: &Db, code: &str) -> ApiResult<(Uuid, String, Value)> {
+    let row: Option<(Uuid, String, Value)> = sqlx::query_as(
+        "SELECT id, stage, artifacts FROM shared.module_releases
+         WHERE module_code = $1 ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(code)
+    .fetch_optional(db)
+    .await
+    .map_err(map_db_error)?;
+    row.ok_or(ApiError::NotFound)
+}
+
+/// Recreates an isolated validation crate from the generated Rust artifact and
+/// runs real rustfmt/cargo commands. No untrusted file is compiled: artifacts
+/// are hash-checked against what the generator wrote.
+async fn prepare_validation_crate(
+    db: &Db,
+    code: &str,
+) -> ApiResult<(Uuid, std::path::PathBuf, std::path::PathBuf)> {
+    let (release_id, stage, artifacts) = latest_release(db, code).await?;
+    if stage != "generated" && stage != "validated" && stage != "tested" {
+        return Err(ApiError::Conflict(format!(
+            "release stage '{stage}' cannot be validated"
+        )));
+    }
+    let items: Vec<(String, String)> = artifacts
+        .as_array()
+        .map(|array| {
+            array
+                .iter()
+                .filter_map(|item| {
+                    let path = item.get("path")?.as_str()?.to_string();
+                    let hash = item.get("hash")?.as_str()?.to_string();
+                    Some((path, hash))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let rust = items
+        .iter()
+        .find(|(path, _)| path.ends_with("mod.rs"))
+        .ok_or_else(|| ApiError::Conflict("release has no Rust artifact".into()))?;
+    let content = tokio::fs::read(&rust.0)
+        .await
+        .map_err(|_| ApiError::Conflict("generated artifact is missing".into()))?;
+    if hex_hash(&content) != rust.1 {
+        return Err(ApiError::Conflict(
+            "generated artifact was modified; regenerate it".into(),
+        ));
+    }
+    let backend = std::env::current_dir().map_err(|_| ApiError::Internal)?;
+    let crate_dir = scaffold_root()
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .join("validation")
+        .join(code);
+    tokio::fs::create_dir_all(crate_dir.join("src"))
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let common = backend.join("shared").join("common");
+    let manifest = format!(
+        "[package]\nname = \"hrms_generated_{code}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [workspace]\n\n\
+         [dependencies]\naxum = \"0.8\"\nserde = {{ version = \"1\", features = [\"derive\"] }}\n\
+         hrms-common = {{ path = \"{}\" }}\n",
+        common.to_string_lossy().replace('\\', "/")
+    );
+    tokio::fs::write(crate_dir.join("Cargo.toml"), manifest)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let rust_abs = std::fs::canonicalize(&rust.0).unwrap_or_else(|_| backend.join(&rust.0));
+    tokio::fs::write(
+        crate_dir.join("src/lib.rs"),
+        format!(
+            "include!(\"{}\");\n",
+            rust_abs.to_string_lossy().replace('\\', "/")
+        ),
+    )
+    .await
+    .map_err(|_| ApiError::Internal)?;
+    Ok((release_id, crate_dir, std::path::PathBuf::from(&rust.0)))
+}
+
+async fn run_check(
+    db: &Db,
+    release_id: Uuid,
+    check_type: &str,
+    args: &[&str],
+    dir: &std::path::Path,
+) -> ApiResult<String> {
+    let target = std::env::current_dir()
+        .unwrap_or_default()
+        .join("target")
+        .join("generated-validation");
+    let output = tokio::process::Command::new("cargo")
+        .args(args)
+        .current_dir(dir)
+        .env("CARGO_TARGET_DIR", target)
+        .output()
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let ok = output.status.success();
+    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    let _ = sqlx::query(
+        "INSERT INTO shared.platform_release_checks (release_id, check_type, status, output)
+         VALUES ($1,$2,$3,$4)",
+    )
+    .bind(release_id)
+    .bind(check_type)
+    .bind(if ok { "passed" } else { "failed" })
+    .bind(&text)
+    .execute(db)
+    .await;
+    if ok {
+        Ok(text)
+    } else {
+        Err(ApiError::Validation(format!(
+            "{} failed: {}",
+            check_type,
+            text.chars().take(1200).collect::<String>()
+        )))
+    }
+}
+
+async fn validate_scaffold(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let (release_id, dir, rust_path) = prepare_validation_crate(&db, &code).await?;
+    let format = tokio::process::Command::new("rustfmt")
+        .arg("--edition")
+        .arg("2024")
+        .arg("--check")
+        .arg(&rust_path)
+        .output()
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let mut format_text = String::from_utf8_lossy(&format.stdout).to_string();
+    format_text.push_str(&String::from_utf8_lossy(&format.stderr));
+    let _ = sqlx::query(
+        "INSERT INTO shared.platform_release_checks (release_id, check_type, status, output)
+         VALUES ($1,'format',$2,$3)",
+    )
+    .bind(release_id)
+    .bind(if format.status.success() {
+        "passed"
+    } else {
+        "failed"
+    })
+    .bind(&format_text)
+    .execute(&db)
+    .await;
+    if !format.status.success() {
+        return Err(ApiError::Validation(format!(
+            "rustfmt check failed: {}",
+            format_text.chars().take(1200).collect::<String>()
+        )));
+    }
+    let compile = run_check(&db, release_id, "compile", &["check"], &dir).await?;
+    sqlx::query(
+        "UPDATE shared.module_releases
+         SET stage='validated', validation_log=$2 WHERE id=$1",
+    )
+    .bind(release_id)
+    .bind(format!(
+        "format: ok\ncompile: {}",
+        compile.chars().take(400).collect::<String>()
+    ))
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.module.validated", &code).await;
+    Ok(Json(ApiResponse::new(json!({ "stage": "validated" }))))
+}
+
+async fn test_scaffold(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let (release_id, stage, _) = latest_release(&db, &code).await?;
+    if stage != "validated" && stage != "tested" {
+        return Err(ApiError::Conflict(
+            "module must be validated before testing".into(),
+        ));
+    }
+    let dir = scaffold_root()
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .join("validation")
+        .join(&code);
+    run_check(&db, release_id, "test", &["test"], &dir).await?;
+    sqlx::query("UPDATE shared.module_releases SET stage='tested' WHERE id=$1")
+        .bind(release_id)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.module.tested", &code).await;
+    Ok(Json(ApiResponse::new(json!({ "stage": "tested" }))))
+}
+
+async fn publish_module(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let (release_id, stage, _) = latest_release(&db, &code).await?;
+    if !["tested", "published", "deployed"].contains(&stage.as_str()) {
+        return Err(ApiError::Conflict(
+            "module must be validated and tested before publication".into(),
+        ));
+    }
+    sqlx::query("UPDATE shared.module_releases SET stage='published' WHERE id=$1")
+        .bind(release_id)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?;
+    let row = sqlx::query_scalar(
+        "UPDATE shared.product_modules SET lifecycle='published', enabled=true
+         WHERE code=$1 RETURNING to_jsonb(product_modules.*)",
+    )
+    .bind(&code)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    audit(&db, user.user_id(), "platform.module.published", &code).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+// ------------------------------------------------------------ API Studio
+
+async fn list_apis(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(a) FROM shared.api_definitions a ORDER BY service, path",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_api(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let identifier = str_field(&body, "identifier").unwrap_or_default();
+    let name = str_field(&body, "name").unwrap_or_default();
+    let method = str_or(&body, "method", "GET");
+    let path = str_field(&body, "path").unwrap_or_default();
+    let service = str_field(&body, "service").unwrap_or_default();
+    if !valid_code(&identifier)
+        || name.is_empty()
+        || !path.starts_with('/')
+        || service.is_empty()
+        || !["GET", "POST", "PUT", "PATCH", "DELETE"].contains(&method.as_str())
+    {
+        return Err(ApiError::Validation(
+            "identifier, name, service and a path beginning with / are required; method must be GET/POST/PUT/PATCH/DELETE".into(),
+        ));
+    }
+    let row = sqlx::query_scalar(
+        r#"INSERT INTO shared.api_definitions
+           (identifier, name, method, path, description, service, module_code, version,
+            auth_required, permission, tenant_scope, request_schema, response_schema, rate_limit, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+           RETURNING to_jsonb(api_definitions.*)"#,
+    )
+    .bind(identifier.clone())
+    .bind(name)
+    .bind(&method)
+    .bind(path)
+    .bind(str_or(&body, "description", ""))
+    .bind(service)
+    .bind(str_field(&body, "module_code"))
+    .bind(str_or(&body, "version", "1.0.0"))
+    .bind(bool_field(&body, "auth_required", true))
+    .bind(str_field(&body, "permission"))
+    .bind(str_or(&body, "tenant_scope", "tenant"))
+    .bind(body.get("request_schema").cloned().unwrap_or(json!({})))
+    .bind(body.get("response_schema").cloned().unwrap_or(json!({})))
+    .bind(body.get("rate_limit").and_then(Value::as_i64).map(|v| v as i32))
+    .bind(str_or(&body, "status", "active"))
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.api.created", &identifier).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn update_api(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let row = sqlx::query_scalar(
+        r#"UPDATE shared.api_definitions SET
+             name = COALESCE($2,name), description = COALESCE($3,description),
+             permission = COALESCE($4,permission), rate_limit = COALESCE($5,rate_limit),
+             status = COALESCE($6,status), version = COALESCE($7,version), updated_at = now()
+           WHERE id = $1 RETURNING to_jsonb(api_definitions.*)"#,
+    )
+    .bind(id)
+    .bind(str_field(&body, "name"))
+    .bind(str_field(&body, "description"))
+    .bind(str_field(&body, "permission"))
+    .bind(
+        body.get("rate_limit")
+            .and_then(Value::as_i64)
+            .map(|v| v as i32),
+    )
+    .bind(str_field(&body, "status"))
+    .bind(str_field(&body, "version"))
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+/// Server-side API test console. The caller's bearer token is forwarded to the
+/// gateway; no service secrets are returned to the browser or written to logs.
+async fn test_api(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let (path, method): (String, String) =
+        sqlx::query_as("SELECT path, method FROM shared.api_definitions WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
+    let path = str_field(&body, "path").unwrap_or(path);
+    let method = str_field(&body, "method").unwrap_or(method);
+    if !path.starts_with('/') || path.contains("//") {
+        return Err(ApiError::Validation("invalid path".into()));
+    }
+    let base = std::env::var("PLATFORM_API_TEST_BASE")
+        .unwrap_or_else(|_| "http://localhost:8080".to_string());
+    let token = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let started = std::time::Instant::now();
+    let mut request = reqwest::Client::new()
+        .request(
+            method
+                .parse()
+                .map_err(|_| ApiError::Validation("invalid method".into()))?,
+            format!("{base}{path}"),
+        )
+        .header("authorization", token);
+    if let Some(json_body) = body.get("body") {
+        request = request.json(json_body);
+    }
+    let response = request.send().await.map_err(|e| {
+        tracing::warn!(error = %e, "platform API test failed");
+        ApiError::Internal
+    })?;
+    let duration = started.elapsed().as_millis() as i32;
+    let status = response.status().as_u16() as i32;
+    let text = response.text().await.unwrap_or_default();
+    let parsed: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "body": text }));
+    let _ = sqlx::query(
+        "INSERT INTO shared.api_metrics (api_id, tenant_id, status_code, duration_ms) VALUES ($1,$2,$3,$4)",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .bind(status)
+    .bind(duration)
+    .execute(&db)
+    .await;
+    Ok(Json(ApiResponse::new(json!({
+        "status": status,
+        "duration_ms": duration,
+        "body": parsed,
+    }))))
+}
+
+// ------------------------------------------------------------ Service registry
+
+async fn list_services(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        r#"SELECT to_jsonb(s) || jsonb_build_object(
+                'api_count', (SELECT count(*) FROM shared.api_definitions a WHERE a.service = s.identifier))
+           FROM shared.service_registry s ORDER BY s.identifier"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn register_service(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let identifier = str_field(&body, "identifier").unwrap_or_default();
+    let name = str_field(&body, "name").unwrap_or_default();
+    let port = body.get("port").and_then(Value::as_i64).unwrap_or(0);
+    if !valid_code(&identifier) || name.is_empty() || !(1..=65535).contains(&port) {
+        return Err(ApiError::Validation(
+            "identifier, name and a valid port are required".into(),
+        ));
+    }
+    let row = sqlx::query_scalar(
+        r#"INSERT INTO shared.service_registry
+           (identifier, name, purpose, port, base_url, version, dependencies)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING to_jsonb(service_registry.*)"#,
+    )
+    .bind(identifier.clone())
+    .bind(name)
+    .bind(str_or(&body, "purpose", ""))
+    .bind(port as i32)
+    .bind(str_or(&body, "base_url", ""))
+    .bind(str_or(&body, "version", "1.0.0"))
+    .bind(body.get("dependencies").cloned().unwrap_or(json!([])))
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(
+        &db,
+        user.user_id(),
+        "platform.service.registered",
+        &identifier,
+    )
+    .await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn update_service(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(identifier): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let row = sqlx::query_scalar(
+        r#"UPDATE shared.service_registry SET
+             name = COALESCE($2,name), purpose = COALESCE($3,purpose),
+             base_url = COALESCE($4,base_url), version = COALESCE($5,version),
+             dependencies = COALESCE($6,dependencies), status = COALESCE($7,status),
+             updated_at = now()
+           WHERE identifier = $1 RETURNING to_jsonb(service_registry.*)"#,
+    )
+    .bind(identifier)
+    .bind(str_field(&body, "name"))
+    .bind(str_field(&body, "purpose"))
+    .bind(str_field(&body, "base_url"))
+    .bind(str_field(&body, "version"))
+    .bind(body.get("dependencies").cloned())
+    .bind(str_field(&body, "status"))
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+// ------------------------------------------------------------ Features / releases / entitlements
+
+async fn list_features(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(f) FROM shared.module_features f ORDER BY module_code, code",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+async fn create_feature(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let code = str_field(&body, "code").unwrap_or_default();
+    let module_code = str_field(&body, "module_code").unwrap_or_default();
+    let name = str_field(&body, "name").unwrap_or_default();
+    if !valid_code(&code) || module_code.is_empty() || name.is_empty() {
+        return Err(ApiError::Validation(
+            "code, module_code and name are required".into(),
+        ));
+    }
+    let row = sqlx::query_scalar(
+        r#"INSERT INTO shared.module_features (code, module_code, name, description, dependencies, version)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING to_jsonb(module_features.*)"#,
+    )
+    .bind(code.clone())
+    .bind(module_code)
+    .bind(name)
+    .bind(str_or(&body, "description", ""))
+    .bind(body.get("dependencies").cloned().unwrap_or(json!([])))
+    .bind(str_or(&body, "version", "1.0.0"))
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.feature.created", &code).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn update_feature(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let row = sqlx::query_scalar(
+        r#"UPDATE shared.module_features SET
+             name = COALESCE($2,name), description = COALESCE($3,description),
+             status = COALESCE($4,status), version = COALESCE($5,version),
+             dependencies = COALESCE($6,dependencies)
+           WHERE code = $1 RETURNING to_jsonb(module_features.*)"#,
+    )
+    .bind(code)
+    .bind(str_field(&body, "name"))
+    .bind(str_field(&body, "description"))
+    .bind(str_field(&body, "status"))
+    .bind(str_field(&body, "version"))
+    .bind(body.get("dependencies").cloned())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+async fn list_releases(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(r) FROM shared.module_releases r ORDER BY created_at DESC LIMIT 100",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Effective entitlement: plan inclusion + explicit tenant override.
+async fn check_entitlement(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path((tenant_id, module_code)): Path<(Uuid, String)>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let plan: Option<String> = sqlx::query_scalar(
+        "SELECT plan FROM shared.tenant_subscription_plans WHERE tenant_id = $1 AND status = 'active'",
+    )
+    .bind(tenant_id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (in_plan, overridden, enabled): (bool, bool, bool) = sqlx::query_as(
+        r#"SELECT
+             EXISTS (SELECT 1 FROM shared.plan_modules p WHERE p.plan = $2 AND p.module_code = $3 AND p.enabled),
+             EXISTS (SELECT 1 FROM shared.tenant_module_assignments a WHERE a.tenant_id = $1 AND a.module_code = $3),
+             COALESCE ((SELECT a.enabled FROM shared.tenant_module_assignments a
+                        WHERE a.tenant_id = $1 AND a.module_code = $3), false)"#,
+    )
+    .bind(tenant_id)
+    .bind(plan.clone().unwrap_or_default())
+    .bind(&module_code)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    let allowed = if overridden { enabled } else { in_plan };
+    Ok(Json(ApiResponse::new(json!({
+        "tenant_id": tenant_id,
+        "module_code": module_code,
+        "plan": plan,
+        "in_plan": in_plan,
+        "explicit_override": overridden,
+        "enabled": allowed,
+    }))))
+}
+
+/// Real counts for platform charts.
+async fn metrics(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let by_category: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT category, count(*) FROM shared.product_modules GROUP BY category ORDER BY category",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let by_service: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT service, count(*) FROM shared.api_definitions GROUP BY service ORDER BY service",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let by_status: Vec<(String, i64)> =
+        sqlx::query_as("SELECT status, count(*) FROM shared.service_registry GROUP BY status")
+            .fetch_all(&db)
+            .await
+            .map_err(map_db_error)?;
+    let api_health: Vec<(i32, i64, i32)> = sqlx::query_as(
+        "SELECT status_code / 100, count(*), COALESCE(avg(duration_ms)::int,0) FROM shared.api_metrics GROUP BY 1 ORDER BY 1",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let by_plan: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT COALESCE(plan,'none'), count(*) FROM shared.tenant_subscription_plans GROUP BY 1 ORDER BY 1",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let tenants: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM org.tenants WHERE status = 'active'")
+            .fetch_one(&db)
+            .await
+            .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(json!({
+        "modules_by_category": by_category,
+        "apis_by_service": by_service,
+        "services_by_status": by_status,
+        "api_health": api_health,
+        "tenants_by_plan": by_plan,
+        "active_tenants": tenants,
+    }))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entity() -> Value {
+        json!({ "code": "tasks", "target_schema": "app" })
+    }
+
+    #[test]
+    fn rejects_unsafe_identifiers_and_types() {
+        assert!(safe_identifier("task_items"));
+        assert!(!safe_identifier("tasks; DROP TABLE users"));
+        assert!(!safe_identifier("1tasks"));
+        assert!(safe_type("uuid"));
+        assert!(!safe_type("text); DROP TABLE users; --"));
+    }
+
+    #[test]
+    fn emits_ddl_with_primary_key_and_index() {
+        let columns = vec![
+            json!({ "name": "id", "data_type": "uuid", "nullable": false, "primary_key": true, "position": 0 }),
+            json!({ "name": "name", "data_type": "text", "nullable": false, "is_unique": true, "indexed": true, "position": 1 }),
+        ];
+        let sql = compile_entity_sql(&entity(), &columns).unwrap();
+        assert!(sql.contains("CREATE SCHEMA IF NOT EXISTS app"));
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS app.tasks"));
+        assert!(sql.contains("PRIMARY KEY (id)"));
+        assert!(sql.contains("UNIQUE (name)"));
+        assert!(sql.contains("CREATE INDEX IF NOT EXISTS idx_tasks_name"));
+    }
+
+    #[test]
+    fn refuses_empty_entity() {
+        assert!(compile_entity_sql(&entity(), &[]).is_err());
+    }
+}

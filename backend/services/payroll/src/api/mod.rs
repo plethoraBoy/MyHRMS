@@ -1,0 +1,110 @@
+mod dto;
+mod health;
+mod masters;
+mod payslips;
+mod runs;
+
+use axum::Router;
+use axum::extract::Extension;
+use axum::routing::{get, post};
+use hrms_common::{ApiError, ApiResponse};
+use hrms_database::{Db, map_db_error};
+use hrms_security::JwtConfig;
+use uuid::Uuid;
+
+use crate::domain::PayrollError;
+
+#[derive(Clone)]
+pub(super) struct Clients {
+    pub(super) employee_url: String,
+    pub(super) internal_token: String,
+}
+
+pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    let clients = Clients {
+        employee_url: std::env::var("EMPLOYEE_URL")
+            .unwrap_or_else(|_| "http://employee:8083".into()),
+        internal_token,
+    };
+    Router::new()
+        .route("/healthz", get(health::healthz))
+        .route("/api/v1/payroll/openapi.json", get(health::openapi_docs))
+        .route("/health/live", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/health/ready", get(health::readyz))
+        .route("/metrics", get(health::metrics))
+        .route(
+            "/api/v1/payroll/components",
+            get(masters::list_components).post(masters::create_component),
+        )
+        .route(
+            "/api/v1/payroll/salaries",
+            get(masters::list_salaries).post(masters::create_salary),
+        )
+        .route(
+            "/api/v1/payroll/runs",
+            get(runs::list_runs).post(runs::create_run),
+        )
+        .route("/api/v1/payroll/runs/{id}", get(runs::get_run))
+        .route("/api/v1/payroll/runs/{id}/process", post(runs::process_run))
+        .route("/api/v1/payroll/runs/{id}/approve", post(runs::approve_run))
+        .route(
+            "/api/v1/payroll/runs/{id}/finalize",
+            post(runs::finalize_run),
+        )
+        .route("/api/v1/payroll/runs/{id}/reverse", post(runs::reverse_run))
+        .route("/api/v1/payroll/payslips", get(payslips::list_payslips))
+        .route("/api/v1/payroll/payslips/{id}", get(payslips::get_payslip))
+        .route(
+            "/api/v1/payroll/statutory-settings",
+            get(masters::list_statutory).post(masters::upsert_statutory),
+        )
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
+        .layer(Extension(db))
+        .layer(Extension(jwt))
+        .layer(Extension(clients))
+}
+
+fn to_api(error: PayrollError) -> ApiError {
+    match error {
+        PayrollError::NotFound => ApiError::NotFound,
+        PayrollError::InvalidTransition(from) => {
+            ApiError::Conflict(format!("invalid payroll state transition from {from}"))
+        }
+        PayrollError::NoPayrollData => ApiError::Validation(
+            "no payroll data: configure salary components and employee salaries first".into(),
+        ),
+        PayrollError::InvalidComponent => {
+            ApiError::Validation("salary component configuration is invalid".into())
+        }
+        PayrollError::DirectoryUnavailable => ApiError::Internal,
+        PayrollError::Database(error) => map_db_error(error),
+    }
+}
+
+async fn resolve_employee_id(clients: &Clients, tenant: Uuid, user_id: Uuid) -> Option<Uuid> {
+    #[derive(serde::Deserialize)]
+    struct EmployeeInfo {
+        id: Uuid,
+    }
+    let url = format!(
+        "{}/internal/employees/by-user/{}?tenant_id={}",
+        clients.employee_url, user_id, tenant
+    );
+    let response = reqwest::Client::new()
+        .get(url)
+        .header("x-internal-token", &clients.internal_token)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    response
+        .json::<ApiResponse<EmployeeInfo>>()
+        .await
+        .ok()
+        .map(|p| p.data.id)
+}

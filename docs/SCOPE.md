@@ -2,10 +2,9 @@
 
 The product prompt describes a multi-month, team-scale platform (19 modules, ~17 service
 domains, payroll with country statutory engines, ATS, performance, L&D, documents,
-integrations, SIEM-grade audit, Kubernetes). It cannot be delivered completely in one
-build pass with honest verification. This repository therefore delivers **one fully real
-vertical slice**, with full microservice separation, and records everything else as
-deferred.
+integrations, SIEM-grade audit, Kubernetes). This repository implements fourteen domain
+services plus the platform control plane, and records everything not yet delivered as
+deferred rather than pretending it exists.
 
 ## Delivered (verified)
 
@@ -24,16 +23,22 @@ deferred.
 - Role-based access: navigation and routes are filtered by permission (employee, manager,
   HR roles see their default pages), and a super-admin/tenant-admin Access workspace
   manages roles plus per-user extra permissions with an audit trail.
-- Frontend: login, overview dashboard with real aggregates, employee directory with
-  create form and CSV export, leave workspace (balances, apply, requests, approvals),
+- Payroll, recruitment, performance, learning, expenses, service desk and onboarding:
+  each a full domain service with its tables, permissions, API and workspace UI.
+- Platform control plane: organization provisioning on dedicated PostgreSQL servers,
+  registry, migrations, billing/subscriptions, product modules and entitlements,
+  Module/API Studio, support tickets and time-limited access grants, platform audit and
+  settings.
+- Frontend: login, per-module workspaces, analytics, platform console, theme studio,
   light/dark themes, keyboard-accessible BoardUI components.
-- Infra: Dockerfiles per service, docker-compose stack, CI workflow, backup/restore docs.
+- Infra: Dockerfiles per service, docker-compose stack, tenant provisioning providers
+  (local Docker, self-hosted, AWS RDS, Azure, GCP), Terraform modules, CI workflow,
+  backup/restore docs.
 
-## Deferred (tracked in IMPLEMENTATION_CHECKLIST.md)
+## Deferred
 
-Documents, HR service desk reporting/analytics, notification delivery channels,
-reporting exports, admin settings, SSO, file storage, message broker consumption,
-Kubernetes.
+Reporting/analytics exports, notification delivery channels (email/SMS), SSO, file
+storage, message-broker consumption, Kubernetes.
 
 ## Documented assumptions
 
@@ -49,8 +54,10 @@ Kubernetes.
    hierarchies need recursive resolution (deferred).
 7. **Employee provisioning** is not compensated if the employee insert fails after the
    login account is created (marked with a `shortcut:` comment).
-8. **Pagination totals** are not exposed by list endpoints yet; the UI uses prev/next.
-9. **Country payroll/statutory rules** are not implemented in this pass.
+8. **Pagination** uses `page`/`per_page`; endpoints that return a total include it in
+   `meta`, others return the page rows and the UI uses prev/next.
+9. **Country payroll/statutory rules**: statutory settings are stored as effective-dated
+   configuration values; country-specific calculation engines are not implemented.
 10. **Compliance**: technical controls exist (tenant isolation, audit, hashed passwords),
     but no legal compliance claim is made. DPDP/GDPR workflows (consent, erasure,
     retention) are deferred.

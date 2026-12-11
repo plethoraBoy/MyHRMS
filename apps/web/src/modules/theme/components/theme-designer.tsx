@@ -4,27 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { RiCheckLine, RiClipboardLine, RiRefreshLine } from "@remixicon/react";
 
-import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
+import { Accordion, AccordionItem } from "@workspace/ui/components/base/accordion/accordion";
 import { Button } from "@workspace/ui/components/base/buttons/button";
-import { Chip } from "@workspace/ui/components/base/badges/chip";
-import { Counter } from "@workspace/ui/components/base/badges/counter";
-import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";
-import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
-import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
-import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
-import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
-import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@workspace/ui/components/base/table/table";
-import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
-import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { cx } from "@workspace/ui/utils/cx";
 
 import { ComponentGallery } from "./component-gallery";
 import { BlocksGallery } from "./blocks-gallery";
+import { ChartsGallery } from "./charts-gallery";
 
 interface Token {
   key: string;
@@ -60,6 +49,17 @@ const GROUPS: { title: string; tokens: Token[] }[] = [
     ],
   },
   {
+    title: "Charts",
+    tokens: [
+      { key: "--color-chart-1-active", label: "Series 1", fallback: "#2dd4bf", kind: "color" },
+      { key: "--color-chart-2-active", label: "Series 2", fallback: "#84cc16", kind: "color" },
+      { key: "--color-chart-3-active", label: "Series 3", fallback: "#ec4899", kind: "color" },
+      { key: "--color-chart-4-active", label: "Series 4", fallback: "#38bdf8", kind: "color" },
+      { key: "--color-chart-5-active", label: "Series 5", fallback: "#a855f7", kind: "color" },
+      { key: "--color-chart-track", label: "Track", fallback: "#e5e5e5", kind: "color" },
+    ],
+  },
+  {
     title: "Shape",
     tokens: [
       { key: "--radius-lg", label: "Controls", fallback: "8px", kind: "radius" },
@@ -73,21 +73,54 @@ const GROUPS: { title: string; tokens: Token[] }[] = [
 const ALL_TOKENS = GROUPS.flatMap((group) => group.tokens);
 const STORAGE_KEY = "dorcos-theme-designer";
 
+type PreviewTab = "components" | "charts" | "output";
+
+/**
+ * Tokens each preview can actually exercise. The rail is hidden on the CSS tab
+ * because the export already lists every token, so the page never repeats them.
+ */
+const TAB_TOKENS: Record<PreviewTab, string[] | "all" | "none"> = {
+  components: "all",
+  charts: [
+    "--color-chart-1-active",
+    "--color-chart-2-active",
+    "--color-chart-3-active",
+    "--color-chart-4-active",
+    "--color-chart-5-active",
+    "--color-chart-track",
+    "--color-background-primary-default",
+    "--color-text-secondary",
+    "--color-border-button-default",
+  ],
+  output: "none",
+};
+
 type Overrides = Record<string, string>;
 
-/** Resolve any CSS colour (oklch, var chain, name) to #rrggbb for <input type=color>. */
+/** Resolve any CSS colour (oklch, lab, var chain, name) to #rrggbb for <input type=color>. */
 function toHexColor(color: string): string | null {
   if (typeof document === "undefined") return null;
-  const context = document.createElement("canvas").getContext("2d");
+  const trimmed = color.trim();
+  if (!trimmed) return null;
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed;
+  if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+    return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`;
+  }
+
+  // Let the renderer rasterize the colour: modern spaces (oklch/lab) are
+  // preserved by getComputedStyle, but the canvas converts them to pixels.
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return null;
   context.fillStyle = "#000000";
-  context.fillStyle = color;
-  const resolved = context.fillStyle;
-  if (typeof resolved === "string" && resolved.startsWith("#")) return resolved;
-  const match = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(resolved);
-  if (!match) return null;
-  const hex = (n: string) => Number(n).toString(16).padStart(2, "0");
-  return `#${hex(match[1])}${hex(match[2])}${hex(match[3])}`;
+  context.fillStyle = trimmed;
+  context.fillRect(0, 0, 1, 1);
+  const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+  if (alpha === 0) return null;
+  const hex = (value: number) => value.toString(16).padStart(2, "0");
+  return `#${hex(red)}${hex(green)}${hex(blue)}`;
 }
 
 function readComputed(token: Token): string {
@@ -99,9 +132,23 @@ function readComputed(token: Token): string {
 
 export function ThemeDesigner() {
   const [values, setValues] = useState<Overrides>({});
+  const [tab, setTab] = useState<PreviewTab>("components");
   const [copied, setCopied] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const visibleGroups = useMemo(() => {
+    const filter = TAB_TOKENS[tab];
+    if (filter === "all") return GROUPS;
+    if (filter === "none") return [];
+    const allowed = new Set(filter);
+    return GROUPS.map((group) => ({
+      ...group,
+      tokens: group.tokens.filter((token) => allowed.has(token.key)),
+    })).filter((group) => group.tokens.length > 0);
+  }, [tab]);
+
+  const showRail = visibleGroups.length > 0;
 
   // Load saved overrides and the current computed defaults after mount only
   // (the server has no DOM and no resolved tokens).
@@ -179,168 +226,103 @@ export function ThemeDesigner() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[360px_1fr]">
-        <div className="flex flex-col gap-4">
-          {GROUPS.map((group, groupIndex) => (
-            <motion.div
-              key={group.title}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, delay: groupIndex * 0.05, ease: [0.22, 1, 0.36, 1] }}
+      <div className={cx("grid grid-cols-1 gap-6", showRail && "xl:grid-cols-[360px_1fr]")}>
+        {showRail && (
+          <div className="order-2 flex min-w-0 flex-col gap-4 xl:order-1">
+            <div className="flex items-baseline justify-between gap-2 px-1">
+              <p className="text-caption-1-semibold text-text-tertiary">Tokens for this preview</p>
+              <p className="text-caption-1-regular text-text-placeholder">{visibleGroups.reduce((total, group) => total + group.tokens.length, 0)}</p>
+            </div>
+            <Accordion
+              key={tab}
+              variant="separated"
+              allowsMultipleExpanded
+              defaultExpandedKeys={
+                visibleGroups.length > 3
+                  ? visibleGroups.slice(0, 2).map((group) => group.title)
+                  : visibleGroups.map((group) => group.title)
+              }
+              aria-label="Theme tokens"
             >
-              <SectionCard title={group.title}>
-                <div className="flex flex-col gap-3 p-4">
-                  {group.tokens.map((token) => (
-                    <div key={token.key} className="flex items-center gap-3">
-                      {token.kind === "color" ? (
-                        <input
-                          type="color"
-                          aria-label={`${token.label} color`}
-                          className="size-8 shrink-0 cursor-pointer rounded-lg border border-border-button-default bg-transparent p-0.5"
-                          value={values[token.key] ?? token.fallback}
-                          onChange={(event) => apply(token.key, event.target.value)}
-                        />
-                      ) : (
-                        <input
-                          type="range"
-                          aria-label={`${token.label} radius`}
-                          min={0}
-                          max={40}
-                          step={1}
-                          className="w-24 accent-accent-600"
-                          value={parseFloat(values[token.key] ?? token.fallback)}
-                          onChange={(event) => apply(token.key, `${event.target.value}px`)}
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-body-2-medium text-text-primary">{token.label}</p>
-                        <p className="truncate font-mono text-caption-1-regular text-text-tertiary">{token.key}</p>
+              {visibleGroups.map((group) => (
+                <AccordionItem key={group.title} id={group.title} title={group.title}>
+                  <div className="flex flex-col gap-3">
+                    {group.tokens.map((token) => (
+                      <div key={token.key} className="flex items-center gap-3">
+                        {token.kind === "color" ? (
+                          <input
+                            type="color"
+                            aria-label={`${token.label} color`}
+                            className="size-8 shrink-0 cursor-pointer rounded-lg border border-border-button-default bg-transparent p-0.5"
+                            value={values[token.key] ?? token.fallback}
+                            onChange={(event) => apply(token.key, event.target.value)}
+                          />
+                        ) : (
+                          <input
+                            type="range"
+                            aria-label={`${token.label} radius`}
+                            min={0}
+                            max={40}
+                            step={1}
+                            className="w-24 accent-accent-600"
+                            value={parseFloat(values[token.key] ?? token.fallback)}
+                            onChange={(event) => apply(token.key, `${event.target.value}px`)}
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-body-2-medium text-text-primary">{token.label}</p>
+                          <p className="truncate font-mono text-caption-1-regular text-text-tertiary">{token.key}</p>
+                        </div>
+                        <span className="shrink-0 text-caption-1-regular tabular-nums text-text-secondary">
+                          {values[token.key] ?? token.fallback}
+                        </span>
                       </div>
-                      <span className="shrink-0 text-caption-1-regular tabular-nums text-text-secondary">
-                        {values[token.key] ?? token.fallback}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </SectionCard>
-            </motion.div>
-          ))}
-        </div>
+                    ))}
+                  </div>
+                </AccordionItem>
+              ))}
+            </Accordion>
+          </div>
+        )}
 
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           className={cx(
-            "flex flex-col gap-6",
+            "order-1 flex min-w-0 flex-col gap-6 xl:order-2",
             "[&_*]:transition-[background-color,border-color,color,box-shadow,border-radius] [&_*]:duration-300",
           )}
         >
-          <SectionCard title="Buttons & actions" description="Every variant and size.">
-            <div className="flex flex-wrap items-center gap-3 p-5">
-              <Button variant="primary">Primary</Button>
-              <Button variant="secondary">Secondary</Button>
-              <Button variant="ghost">Ghost</Button>
-              <Button variant="danger">Danger</Button>
-              <Button variant="primary" disabled>Disabled</Button>
-              <TooltipTrigger>
-                <Button variant="secondary">Hover me</Button>
-                <Tooltip>Tooltips use the same tokens</Tooltip>
-              </TooltipTrigger>
-              <ModalTrigger>
-                <Button variant="secondary">Open modal</Button>
-                <Modal size="sm" aria-label="Preview modal">
-                  <ModalHeader title="Preview modal" description="Dialogs follow the same theme." />
-                  <ModalBody className="py-2">
-                    <Input label="Name" placeholder="Ada Lovelace" />
-                  </ModalBody>
-                  <ModalFooter>
-                    <Button variant="primary">Confirm</Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
-            </div>
-          </SectionCard>
+          <Tabs
+            selectedKey={tab}
+            onSelectionChange={(key) => setTab(key as PreviewTab)}
+            aria-label="Theme preview sections"
+          >
+            <TabList className="gap-0">
+              <Tab id="components" className="px-2 sm:px-2.5">Components</Tab>
+              <Tab id="charts" className="px-2 sm:px-2.5">Charts</Tab>
+              <Tab id="output" className="px-2 sm:px-2.5">CSS</Tab>
+            </TabList>
 
-          <SectionCard title="Form controls" description="Inputs, selects and pickers.">
-            <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2">
-              <Input label="Text input" placeholder="you@company.com" />
-              <Input label="With error" isInvalid errorMessage="This field is required" defaultValue="bad value" />
-              <SearchField aria-label="Search" placeholder="Search employees" />
-              <Select label="Select" defaultSelectedKey="one">
-                <SelectItem id="one">Option one</SelectItem>
-                <SelectItem id="two">Option two</SelectItem>
-                <SelectItem id="three">Option three</SelectItem>
-              </Select>
-              <DatePicker aria-label="Date" />
-              <Textarea label="Textarea" rows={2} placeholder="Notes…" />
-            </div>
-          </SectionCard>
+            <TabPanel id="components" className="flex flex-col gap-6">
+              <ComponentGallery />
 
-          <SectionCard title="Data display" description="Tables, tabs, chips and status.">
-            <div className="flex flex-col gap-4 p-5">
-              <div className="flex flex-wrap items-center gap-2">
-                <Chip variant="subtle" color="lime">approved</Chip>
-                <Chip variant="subtle" color="yellow">pending</Chip>
-                <Chip variant="subtle" color="rose">rejected</Chip>
-                <Chip variant="subtle" color="blue">info</Chip>
-                <Chip variant="bold" color="neutral">neutral</Chip>
-                <Avatar size="md" initials="AL" />
-                <Counter>12</Counter>
-              </div>
+              <BlocksGallery />
+            </TabPanel>
 
-              <Tabs aria-label="Preview tabs">
-                <TabList>
-                  <Tab id="people">People</Tab>
-                  <Tab id="history">History</Tab>
-                </TabList>
-                <TabPanel id="people" className="mt-3">
-                  <Table size="sm" aria-label="Preview table">
-                    <TableHeader>
-                      <TableColumn isRowHeader>Employee</TableColumn>
-                      <TableColumn>Department</TableColumn>
-                      <TableColumn>Status</TableColumn>
-                    </TableHeader>
-                    <TableBody>
-                      <TableRow id="1">
-                        <TableCell>Ada Lovelace</TableCell>
-                        <TableCell>Engineering</TableCell>
-                        <TableCell><Chip variant="subtle" color="lime">active</Chip></TableCell>
-                      </TableRow>
-                      <TableRow id="2">
-                        <TableCell>Grace Hopper</TableCell>
-                        <TableCell>Engineering</TableCell>
-                        <TableCell><Chip variant="subtle" color="yellow">probation</Chip></TableCell>
-                      </TableRow>
-                    </TableBody>
-                  </Table>
-                </TabPanel>
-                <TabPanel id="history" className="mt-3">
-                  <p className="text-body-2-regular text-text-secondary">History panel content.</p>
-                </TabPanel>
-              </Tabs>
+            <TabPanel id="charts" className="flex flex-col gap-6">
+              <ChartsGallery />
+            </TabPanel>
 
-              <Pagination page={1} totalPages={5} onChange={() => {}} />
-            </div>
-          </SectionCard>
-
-          <SectionCard title="Loading & feedback" description="Skeletons keep its own sheen animation.">
-            <div className="flex flex-col gap-3 p-5">
-              <Skeleton shape="text" className="w-2/3" />
-              <Skeleton shape="text" className="w-1/2" />
-              <Skeleton className="h-16 w-full rounded-2xl" />
-            </div>
-          </SectionCard>
-
-          <ComponentGallery />
-
-          <BlocksGallery />
-
-          <SectionCard title="Generated CSS" description="Paste into your app stylesheet to keep this theme.">
-            <pre className="overflow-x-auto p-5 font-mono text-body-2-regular text-text-secondary">
-              {exportCss}
-            </pre>
-          </SectionCard>
+            <TabPanel id="output" className="flex flex-col gap-6">
+              <SectionCard title="Generated CSS" description="Paste into your app stylesheet to keep this theme.">
+                <pre className="overflow-x-auto p-5 font-mono text-body-2-regular text-text-secondary">
+                  {exportCss}
+                </pre>
+              </SectionCard>
+            </TabPanel>
+          </Tabs>
         </motion.div>
       </div>
 

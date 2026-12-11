@@ -338,6 +338,12 @@
   --color-notification-success-foreground:     var(--color-lime-600);
   --color-notification-error-background:       var(--color-rose-100);
   --color-notification-error-foreground:       var(--color-rose-600);
+  /* Warning (amber) and processing (violet) notification statuses, from
+   * the existing status token pairs. */
+  --color-notification-warning-background:    var(--color-status-yellow-background);
+  --color-notification-warning-foreground:    var(--color-status-yellow-text);
+  --color-notification-processing-background: var(--color-status-purple-background);
+  --color-notification-processing-foreground: var(--color-status-purple-text);
   --color-notification-center-background:      var(--color-white);
 
   /* Table status chips. Dark mappings come from the medical dashboard table
@@ -559,6 +565,10 @@
   --color-notification-success-foreground:     var(--color-lime-300);
   --color-notification-error-background:       color-mix(in srgb, var(--color-rose-800) 50%, transparent);
   --color-notification-error-foreground:       var(--color-rose-300);
+  --color-notification-warning-background:    var(--color-status-yellow-background);
+  --color-notification-warning-foreground:    var(--color-status-yellow-text);
+  --color-notification-processing-background: var(--color-status-purple-background);
+  --color-notification-processing-foreground: var(--color-status-purple-text);
   --color-notification-center-background:      var(--color-neutral-900);
 
   /* Borders and separators */
@@ -779,6 +789,10 @@
   --color-notification-success-foreground:     var(--color-notification-success-foreground);
   --color-notification-error-background:       var(--color-notification-error-background);
   --color-notification-error-foreground:       var(--color-notification-error-foreground);
+  --color-notification-warning-background:     var(--color-notification-warning-background);
+  --color-notification-warning-foreground:     var(--color-notification-warning-foreground);
+  --color-notification-processing-background: var(--color-notification-processing-background);
+  --color-notification-processing-foreground: var(--color-notification-processing-foreground);
   --color-notification-center-background:      var(--color-notification-center-background);
   --color-status-lime-background:   var(--color-status-lime-background);
   --color-status-lime-text:         var(--color-status-lime-text);

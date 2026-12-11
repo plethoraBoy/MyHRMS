@@ -1,11 +1,12 @@
 # Enterprise HRMS — Live Implementation Checklist
 
-Last verified: 2026-12-09 against a live local stack (PostgreSQL 17, Redis 7, fourteen
-services, Next.js dev server) and the automated suites.
+Last verified: 2026-12-11 against a live local stack (PostgreSQL 17, Redis 7, fourteen
+services, Next.js dev server) and the automated suites. Structural refactor and
+documentation pass completed on this date; see `docs/PROJECT_STRUCTURE.md`.
 
-Scope: one **fully real vertical slice** with full microservice separation, plus the
-centralized frontend component architecture. Remaining product modules are deferred,
-not silently omitted (see `docs/SCOPE.md`).
+Scope: a multi-tenant HRMS across fourteen domain services behind an API gateway, a
+platform control plane, and a Next.js frontend built on the BoardUI design system.
+Remaining product modules are tracked below, not silently omitted (see `docs/SCOPE.md`).
 
 Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] deferred
 
@@ -36,11 +37,11 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 87 tests pass (unit + PostgreSQL-backed integration) |
-| `cargo clippy --workspace --all-targets -D warnings` | clean |
+| `cargo test --workspace` | 101 tests pass (unit + PostgreSQL-backed integration) |
+| `cargo clippy --workspace --all-targets -D warnings` | clean (no warnings) |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |
-| `yarn workspace web build` | passes, 18 routes |
+| `yarn workspace web build` | passes, 34 routes |
 | Live API check through the gateway | onboarding: template/case creation, due-date offsets, auto-completion, self-service scope, 403/409/422 denials (service desk previously verified) |
 | Playwright workflow E2E | passes: hire → apply leave → approve → balance update |
 

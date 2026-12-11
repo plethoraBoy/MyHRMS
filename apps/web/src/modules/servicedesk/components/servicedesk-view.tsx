@@ -21,7 +21,7 @@ import type { ServiceDeskCategoryRow, ServiceDeskTicketRow } from "@workspace/sh
 import { api, ApiError } from "@workspace/api-client/client";
 import { useServiceDeskCategories, useServiceDeskTicket, useServiceDeskTickets } from "@workspace/api-client/hooks";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 
 const STATUS_TONE: Record<ServiceDeskTicketRow["status"], StatusTone> = {
   open: "info",

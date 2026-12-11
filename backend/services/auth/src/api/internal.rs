@@ -1,0 +1,62 @@
+use axum::Json;
+use axum::extract::Extension;
+use axum::http::StatusCode;
+use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
+use hrms_database::{Db, map_db_error};
+use hrms_security::{InternalAuth, hash_password};
+use uuid::Uuid;
+
+use super::dto::CreateUserRequest;
+
+/// Called by the employee service during onboarding with an internal token.
+/// The tenant id is supplied by the caller service, not by an end user.
+pub(super) async fn internal_create_user(
+    _auth: InternalAuth,
+    Extension(db): Extension<Db>,
+    Json(body): Json<CreateUserRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    // The account is created in the target tenant's database.
+    let db = hrms_database::pool_for_tenant(&db, body.tenant_id, 5).await?;
+    let email = non_empty(&body.email, "email")?.to_lowercase();
+    let full_name = non_empty(&body.full_name, "full_name")?;
+    if !email.contains('@') || body.password.len() < 12 {
+        return Err(ApiError::Validation(
+            "valid email and 12+ character password required".into(),
+        ));
+    }
+    let hash = hash_password(&body.password)?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let user_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
+           VALUES ($1, $2, $3, $4) RETURNING id"#,
+    )
+    .bind(body.tenant_id)
+    .bind(&email)
+    .bind(full_name)
+    .bind(hash)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+
+    for role in body.roles {
+        let role_id: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id IS NULL")
+                .bind(role)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(map_db_error)?;
+        if let Some(role_id) = role_id {
+            sqlx::query("INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+                .bind(user_id)
+                .bind(role_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_db_error)?;
+        }
+    }
+    tx.commit().await.map_err(map_db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(serde_json::json!({ "user_id": user_id }))),
+    ))
+}

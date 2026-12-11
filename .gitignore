@@ -8,6 +8,11 @@ target/
 coverage/
 playwright-report/
 test-results/
+*.tsbuildinfo
 *.log
 .logs/
 .DS_Store
+.agents/
+.playwright-mcp/
+backend/backups/
+backend/generated/

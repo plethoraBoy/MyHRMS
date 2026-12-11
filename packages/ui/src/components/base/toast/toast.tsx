@@ -17,8 +17,8 @@ import { cx } from "@workspace/ui/utils/cx";
  *
  *   toast.success("Changes saved");
  *   toast.error("Upload failed", { description: "The file is over 20MB." });
- *   const id = toast("Exporting…", { duration: Infinity });
- *   toast.update(id, { title: "Export ready", status: "success", duration: 4000 });
+ *   const id = toast.loading("Exporting…");
+ *   toast.update(id, { title: "Export ready", status: "success" });
  *   toast.dismiss(id);
  *
  * Render one <Toaster /> near the root of the app. It draws each toast as a
@@ -62,6 +62,15 @@ interface ToastRecord extends ToastOptions {
 
 /* -------------------------------------------------------------------- store */
 
+const STATUS_DEFAULT_DURATION: Record<string, number> = {
+  neutral: 5000,
+  information: 4000,
+  success: 3000,
+  error: 6000,
+  warning: 5000,
+  processing: Infinity,
+};
+
 let toasts: ToastRecord[] = [];
 let nextId = 1;
 const listeners = new Set<() => void>();
@@ -79,7 +88,12 @@ function subscribe(listener: () => void) {
 
 function show(title: ReactNode, options: ToastOptions = {}): ToastId {
   const id = options.id ?? nextId++;
-  const record: ToastRecord = { ...options, id, title, dismissed: false };
+  // Semantic statuses carry their own default durations: success 3s, info 4s,
+  // warning 5s, error 6s, processing until it is updated or dismissed.
+  const duration = options.status !== undefined && options.duration === undefined
+    ? STATUS_DEFAULT_DURATION[options.status]
+    : options.duration;
+  const record: ToastRecord = { ...options, id, title, dismissed: false, duration };
   const existing = toasts.findIndex((item) => item.id === id);
   toasts = existing >= 0 ? toasts.map((item, index) => (index === existing ? record : item)) : [...toasts, record];
   emit();
@@ -101,12 +115,19 @@ export function toast(title: ReactNode, options?: ToastOptions): ToastId {
 toast.success = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "success" });
 toast.error = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "error" });
 toast.info = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "information" });
+toast.warning = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "warning" });
+toast.loading = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "processing" });
 
 /** Change a toast that is showing. A new `duration` restarts its countdown. */
 toast.update = (id: ToastId, options: ToastOptions & { title?: ReactNode }) => {
   const current = toasts.find((item) => item.id === id && !item.dismissed);
   if (!current) return;
   const { title = current.title, ...rest } = options;
+  // A status transition without an explicit duration restarts the countdown
+  // with the new status's default (a loading toast moves to success in 3s).
+  if (rest.status !== undefined && rest.duration === undefined && rest.status !== current.status) {
+    rest.duration = STATUS_DEFAULT_DURATION[rest.status];
+  }
   show(title, { ...current, ...rest, id });
 };
 
@@ -145,7 +166,7 @@ export interface ToasterProps {
 }
 
 export function Toaster({
-  position = "bottom-end",
+  position = "top-right",
   limit = 3,
   duration = 5000,
   "aria-label": ariaLabel = "Notifications",

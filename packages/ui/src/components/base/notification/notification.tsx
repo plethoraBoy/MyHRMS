@@ -20,7 +20,9 @@ import {
   RiCheckboxCircleFill,
   RiErrorWarningFill,
   RiInformationFill,
+  RiLoaderFill,
   RiNotification3Fill,
+  RiTriangleFill,
 } from "@remixicon/react";
 import { AnimatePresence, motion } from "motion/react";
 import { Avatar, type AvatarProps } from "@workspace/ui/components/base/avatar/avatar";
@@ -28,7 +30,7 @@ import { Button, type ButtonProps } from "@workspace/ui/components/base/buttons/
 import { CloseButton } from "@workspace/ui/components/base/buttons/close-button";
 import { cx, sortCx } from "@workspace/ui/utils/cx";
 
-export type NotificationStatus = "neutral" | "information" | "success" | "error";
+export type NotificationStatus = "neutral" | "information" | "success" | "error" | "warning" | "processing";
 
 export type NotificationPosition =
   | "top-start"
@@ -120,6 +122,8 @@ const STATUS_ICON: Record<NotificationStatus, IconComponent> = {
   information: RiInformationFill,
   success: RiCheckboxCircleFill,
   error: RiErrorWarningFill,
+  warning: RiTriangleFill,
+  processing: RiLoaderFill,
 };
 
 const styles = sortCx({
@@ -145,6 +149,10 @@ const styles = sortCx({
       "bg-notification-success-background text-notification-success-foreground",
     error:
       "bg-notification-error-background text-notification-error-foreground",
+    warning:
+      "bg-notification-warning-background text-notification-warning-foreground",
+    processing:
+      "bg-notification-processing-background text-notification-processing-foreground",
   },
   presence: {
     online: "bg-lime-500",
@@ -260,7 +268,7 @@ export function Notification({
       {!dismissed ? (
         <motion.div
           ref={ref}
-          role={role ?? (status === "error" ? "alert" : "status")}
+          role={role ?? (status === "error" || status === "warning" ? "alert" : "status")}
           initial={
             hasIntro
               ? { opacity: 0, y: 12, scale: 0.97, filter: "blur(4px)" }

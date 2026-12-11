@@ -672,9 +672,17 @@ async fn refresh_tokens_rotate_and_reuse_revokes_the_family(db: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{rotated_body}");
-    let rotated = rotated_body["data"]["refresh_token"].as_str().unwrap().to_string();
+    let rotated = rotated_body["data"]["refresh_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert_ne!(rotated, original);
-    assert!(!rotated_body["data"]["access_token"].as_str().unwrap().is_empty());
+    assert!(
+        !rotated_body["data"]["access_token"]
+            .as_str()
+            .unwrap()
+            .is_empty()
+    );
 
     // Replaying the consumed token is treated as theft and kills the family.
     let (status, _) = post_json(
@@ -691,5 +699,9 @@ async fn refresh_tokens_rotate_and_reuse_revokes_the_family(db: PgPool) {
         serde_json::json!({ "refresh_token": rotated }),
     )
     .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "rotated token is revoked too");
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "rotated token is revoked too"
+    );
 }

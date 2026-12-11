@@ -24,7 +24,8 @@ import { api, ApiError } from "@workspace/api-client/client";
 import { useLeaveApplications, useLeaveBalances, useLeaveTypes } from "@workspace/api-client/hooks";
 
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
+import { LeaveAnalytics } from "@/modules/analytics/components/leave-analytics";
 
 const LEAVE_TONE: Record<LeaveApplication["status"], StatusTone> = {
   approved: "success",
@@ -78,7 +79,7 @@ export function LeaveView() {
       setReason("");
       setError(null);
       setApplyOpen(false);
-      toast("Leave request submitted");
+      toast.success("Leave request submitted successfully.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to submit leave request"),
@@ -176,6 +177,8 @@ export function LeaveView() {
         }
       />
 
+      <LeaveAnalytics />
+
       <SectionCard title="My balances" description="A balance opens the first time you apply for that leave type.">
         <div className="p-5 pt-0">
           {balances.isLoading ? (
@@ -262,7 +265,7 @@ function ReviewAction({ row, onDone }: { row: LeaveApplication; onDone: () => vo
       key.current = null;
       setOpen(false);
       setComment("");
-      toast("Leave decision recorded");
+      toast.success("Leave decision recorded successfully.");
       onDone();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to record decision"),

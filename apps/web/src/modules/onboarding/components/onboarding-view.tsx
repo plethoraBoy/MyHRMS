@@ -22,7 +22,7 @@ import type { OnboardingCaseRow, OnboardingTaskRow, OnboardingTemplateRow } from
 import { api, ApiError } from "@workspace/api-client/client";
 import { useEmployees, useOnboardingCase, useOnboardingCases, useOnboardingTemplates } from "@workspace/api-client/hooks";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 
 const CASE_TONE: Record<OnboardingCaseRow["status"], StatusTone> = {
   pending: "info",

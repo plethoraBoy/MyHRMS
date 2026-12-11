@@ -8,8 +8,10 @@ import {
   RiCheckboxCircleFill,
   RiErrorWarningFill,
   RiInformationFill,
+  RiLoaderFill,
   RiNotification3Fill,
   RiNotificationOffLine,
+  RiTriangleFill,
 } from "@remixicon/react";
 import { Avatar, type AvatarProps } from "@workspace/ui/components/base/avatar/avatar";
 import { Button, type ButtonProps } from "@workspace/ui/components/base/buttons/button";
@@ -21,7 +23,7 @@ import { cx, sortCx } from "@workspace/ui/utils/cx";
 
 export type NotificationCenterTab = "all" | "mentions" | "system";
 export type NotificationCenterCategory = Exclude<NotificationCenterTab, "all"> | "activity";
-export type NotificationCenterStatus = "neutral" | "information" | "success" | "error";
+export type NotificationCenterStatus = "neutral" | "information" | "success" | "error" | "warning" | "processing";
 
 type IconComponent = ComponentType<{
   className?: string;
@@ -65,6 +67,8 @@ const STATUS_ICON: Record<NotificationCenterStatus, IconComponent> = {
   information: RiInformationFill,
   success: RiCheckboxCircleFill,
   error: RiErrorWarningFill,
+  warning: RiTriangleFill,
+  processing: RiLoaderFill,
 };
 
 const styles = sortCx({
@@ -74,6 +78,10 @@ const styles = sortCx({
       "bg-notification-information-background text-notification-information-foreground",
     success: "bg-notification-success-background text-notification-success-foreground",
     error: "bg-notification-error-background text-notification-error-foreground",
+    warning:
+      "bg-notification-warning-background text-notification-warning-foreground",
+    processing:
+      "bg-notification-processing-background text-notification-processing-foreground",
   },
 });
 

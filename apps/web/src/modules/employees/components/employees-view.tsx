@@ -28,7 +28,7 @@ import { api, ApiError } from "@workspace/api-client/client";
 import { useCompanies, useDepartments, useEmployees } from "@workspace/api-client/hooks";
 
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 
 const PER_PAGE = 20;
 
@@ -142,7 +142,7 @@ export function EmployeesView() {
       reset(EMPTY_FORM);
       setFormError(null);
       setOpen(false);
-      toast("Employee created");
+      toast.success("Employee created successfully.");
     },
     onError: (error) =>
       setFormError(error instanceof ApiError ? error.message : "Unable to create employee"),

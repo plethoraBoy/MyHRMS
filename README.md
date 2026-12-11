@@ -3,10 +3,11 @@
 Multi-tenant Human Resource Management System: Next.js 16 frontend, Rust (Axum) domain
 services behind an API gateway, PostgreSQL, Redis.
 
-This repository currently implements a **fully working vertical slice** of the platform
-(auth, organization, employee lifecycle, leave with approvals). The remaining modules
-from the product specification are tracked in `IMPLEMENTATION_CHECKLIST.md` and are
-explicitly out of scope for this pass, not silently omitted. See `docs/SCOPE.md`.
+This repository implements the HRMS platform across fourteen Rust domain services and a
+Next.js 16 frontend: auth, organization, employee, leave, notification, attendance,
+payroll, recruitment, performance, learning, expense, service desk, onboarding and the
+API gateway. Platform control-plane features (multi-tenant provisioning, billing,
+modules, support) live alongside them in MyHRMSAdmin.
 
 ## What works today
 
@@ -23,13 +24,16 @@ explicitly out of scope for this pass, not silently omitted. See `docs/SCOPE.md`
 | Notification service consuming the outbox asynchronously (idempotent, dead-lettered) + in-app notification center | ✅ |
 | Audit log for login and admin actions | ✅ |
 | Transactional outbox for domain events | ✅ (consumed by the notification service) |
-| Frontend dashboard, employee directory, leave workspace, security settings, dark mode | ✅ |
+| Dedicated PostgreSQL server per organization: provider abstraction, encrypted tenant credentials, per-tenant routing | ✅ |
+| Attendance, payroll (NUMERIC money, one-way run lifecycle), recruitment, performance, learning, expenses, service desk, onboarding | ✅ |
+| Platform console: organizations, provisioning, migrations, billing, modules, support, audit, settings | ✅ |
+| Frontend workspace for every module, BoardUI design system, dark mode | ✅ |
 
 ## Requirements
 
 - Node.js 22+ and Yarn 4 (Corepack)
 - Rust stable (edition 2024)
-- Docker Desktop (PostgreSQL 17 + Redis 7)
+- Kiri or Docker (PostgreSQL 17 + Redis 7)
 
 ## Local development
 
@@ -39,11 +43,12 @@ docker compose up -d postgres redis
 
 # Backend (each in its own terminal, or all via compose)
 cd backend
+cargo run -p hrms-gateway       # :8080
 cargo run -p hrms-auth          # :8081
 cargo run -p hrms-organization  # :8082
 cargo run -p hrms-employee      # :8083
 cargo run -p hrms-leave         # :8084
-cargo run -p hrms-gateway       # :8080
+# ...and the remaining services on 8085-8093; `docker compose up` starts all of them.
 
 # One-time seed: creates the tenant and first administrator
 # BOOTSTRAP_TENANT_SLUG/BOOTSTRAP_ADMIN_EMAIL/BOOTSTRAP_ADMIN_PASSWORD must be set
@@ -60,21 +65,28 @@ is provisioned on first boot. Do not create tables by hand.
 ## Tests
 
 ```bash
-cd backend && cargo test --workspace   # unit tests: JWT/authz, password hashing, lockout, leave math, scope policy
+cd backend && cargo test --workspace   # unit + PostgreSQL-backed API/integration tests
+yarn workspace web test               # aggregation/chart math
 yarn workspace web typecheck
 yarn workspace web build
 ```
+
+Integration tests use `#[sqlx::test]`, which creates throwaway databases from
+`DATABASE_URL`; the database-backed suites skip only when no server is configured.
+See `docs/TESTING.md`.
 
 ## Repository layout
 
 ```
 apps/web                 Next.js 16 app (App Router)
 packages/ui              BoardUI design system (source-owned components)
-backend/shared           common errors/DTOs, database pool + outbox, security (JWT, RBAC)
-backend/services         auth, organization, employee, leave, gateway (independent binaries)
-backend/migrations       versioned SQL schema
-docs/                    architecture, API, scope, authorization, deployment, testing
-docker-compose.yml       Postgres, Redis, all five services, gateway
+packages/shared          domain types, permission codes, formatters
+packages/api-client      typed gateway client + TanStack Query hooks
+backend/shared           common errors/envelopes, database + tenancy, security
+backend/services         14 independent service binaries (see docs/PROJECT_STRUCTURE.md)
+backend/migrations       versioned SQL schema (platform + tenant)
+docs/                    architecture, structure, API, standards, deployment, testing
+docker-compose.yml       Postgres, Redis, gateway and all services
 ```
 
 ## Security notes

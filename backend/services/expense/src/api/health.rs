@@ -1,0 +1,44 @@
+use axum::Json;
+use axum::extract::Extension;
+use axum::http::StatusCode;
+use hrms_database::{Db, health};
+
+/// Prometheus-style pool/database metrics for observability dashboards.
+pub(super) async fn metrics(Extension(db): Extension<Db>) -> String {
+    let size = db.size();
+    let idle = db.num_idle();
+    format!(
+        "# TYPE hrms_db_pool_connections gauge\\nhrms_db_pool_connections {size}\\n# TYPE hrms_db_pool_idle gauge\\nhrms_db_pool_idle {idle}\\n"
+    )
+}
+
+pub(super) async fn openapi_docs() -> Json<serde_json::Value> {
+    crate::openapi::handle(crate::openapi::spec(
+        "expense",
+        env!("CARGO_PKG_VERSION"),
+        &[
+            "/api/v1/expenses/me",
+            "/api/v1/expenses/categories",
+            "/api/v1/expenses/claims",
+            "/api/v1/expenses/claims/{id}",
+            "/api/v1/expenses/claims/{id}/status",
+        ],
+    ))
+    .await
+}
+
+pub(super) async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+}
+
+pub(super) async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
+    if health(&db).await {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+}

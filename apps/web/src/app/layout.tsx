@@ -11,7 +11,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Dorcos HR",
+  title: "MyHRMSAdmin",
   description: "Enterprise Human Resource Management System",
 };
 

@@ -618,6 +618,53 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
             // Non-platform identities cannot use support grants; ignore headers.
         }
 
+        let master = pools.master().clone();
+        let platform_slug =
+            std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+        let is_platform: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM org.tenants WHERE id = $1 AND slug = $2)",
+        )
+        .bind(claims.tid)
+        .bind(&platform_slug)
+        .fetch_one(&master)
+        .await
+        .unwrap_or(false);
+
+        if !is_platform && entitlement_checkable(request.uri().path()) {
+            let path = request.uri().path().to_string();
+            let module: Option<String> = sqlx::query_scalar(
+                r#"SELECT module_code FROM shared.api_definitions
+                   WHERE $1 LIKE path || '%' AND module_code IS NOT NULL
+                   ORDER BY length(path) DESC LIMIT 1"#,
+            )
+            .bind(&path)
+            .fetch_optional(&master)
+            .await
+            .ok()
+            .flatten();
+            if let Some(module) = module {
+                let allowed: bool = sqlx::query_scalar(
+                    r#"SELECT COALESCE(
+                         (SELECT enabled FROM shared.tenant_module_assignments
+                          WHERE tenant_id = $1 AND module_code = $2),
+                         EXISTS (SELECT 1 FROM shared.plan_modules m
+                                 JOIN shared.tenant_subscription_plans s ON s.plan = m.plan
+                                 WHERE s.tenant_id = $1 AND s.status = 'active'
+                                   AND m.module_code = $2 AND m.enabled)
+                       )"#,
+                )
+                .bind(claims.tid)
+                .bind(&module)
+                .fetch_one(&master)
+                .await
+                .unwrap_or(true);
+                if !allowed {
+                    tracing::warn!(tenant_id = %claims.tid, %module, %path, "tenant module not entitled");
+                    return ApiError::Forbidden.into_response();
+                }
+            }
+        }
+
         match pools.pool_for(claims.tid).await {
             Ok(pool) => {
                 request.extensions_mut().insert(pool);
@@ -626,6 +673,17 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
         }
     }
     next.run(request).await
+}
+
+/// Login, health, internal service calls and the platform control plane must
+/// stay reachable regardless of tenant module entitlements.
+fn entitlement_checkable(path: &str) -> bool {
+    !path.starts_with("/api/v1/auth")
+        && !path.starts_with("/api/v1/platform")
+        && !path.starts_with("/internal/")
+        && !path.starts_with("/healthz")
+        && !path.starts_with("/readyz")
+        && !path.starts_with("/metrics")
 }
 
 /// Maps an API path prefix to the support scope required to use a grant on it.

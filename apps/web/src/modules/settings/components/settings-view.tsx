@@ -17,7 +17,7 @@ import { humanize } from "@workspace/shared/format";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useMfaStatus, useSessions } from "@workspace/api-client/hooks";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 import { LinkButton } from "@/components/link-button";
 
 interface Enrollment {
@@ -35,7 +35,7 @@ function ProfilePanel() {
     { label: "User id", value: user?.userId ?? "-" },
   ];
   return (
-    <SectionCard title="Profile" description="Your signed-in identity. Managed by your organisation administrator.">
+    <SectionCard title="Profile" description="Your signed-in identity. Managed by your organization administrator.">
       <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
         {rows.map((row) => (
           <div key={row.label} className="flex flex-col gap-1">

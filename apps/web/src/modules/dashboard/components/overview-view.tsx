@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useMemo } from "react";
 import {
@@ -29,7 +29,7 @@ import {
   usePlatformProvisioningJobs,
 } from "@workspace/api-client/hooks";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 import { isPlatformWorkspace } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
 import { OrganizationPanel } from "@/modules/organization/components/organization-panel";
@@ -169,7 +169,7 @@ function TenantOverview() {
 }
 
 /**
- * SaaS operator dashboard: organisations, tenant databases and provisioning.
+ * SaaS operator dashboard: organizations, tenant databases and provisioning.
  * HR operational widgets belong to customer workspaces, not to the platform.
  */
 function PlatformOverview() {
@@ -189,7 +189,7 @@ function PlatformOverview() {
   const failedJobs = jobRows.filter((job) => job.status === "failed").length;
 
   const stats: Stat[] = [
-    { icon: RiBuilding2Line, label: "Organisations", value: String(rows.length), delta: `${active} active`, deltaColor: "neutral" },
+    { icon: RiBuilding2Line, label: "Organizations", value: String(rows.length), delta: `${active} active`, deltaColor: "neutral" },
     { icon: RiGroupLine, label: "Suspended", value: String(suspended), delta: "tenants", deltaColor: suspended > 0 ? "rose" : "neutral" },
     { icon: RiCalendarCheckLine, label: "Provisioning", value: String(provisioning), delta: failed > 0 ? `${failed} failed` : "in progress", deltaColor: failed > 0 ? "rose" : "neutral" },
     { icon: RiInboxLine, label: "Tenant databases", value: String(databases), delta: `${healthy} healthy`, deltaColor: healthy === databases && databases > 0 ? "lime" : "neutral" },
@@ -200,10 +200,10 @@ function PlatformOverview() {
       <PageHeader
         eyebrow={new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
         title="Platform overview"
-        description="Customer organisations, their dedicated databases and provisioning health."
+        description="Customer organizations, their dedicated databases and provisioning health."
         actions={
           <LinkButton href="/platform" variant="primary" size="small" leadingIcon={RiAddLine}>
-            Manage organisations
+            Manage organizations
           </LinkButton>
         }
       />
@@ -217,13 +217,13 @@ function PlatformOverview() {
       )}
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <SectionCard title="Organisations" description="Every customer tenant and its database.">
+        <SectionCard title="Organizations" description="Every customer tenant and its database.">
           {rows.length === 0 ? (
-            <EmptyState icon={RiBuilding2Line} title="No organisations yet" body="Create one from the platform console." />
+            <EmptyState icon={RiBuilding2Line} title="No organizations yet" body="Create one from the platform console." />
           ) : (
-            <Table size="sm" aria-label="Organisations">
+            <Table size="sm" aria-label="Organizations">
               <TableHeader>
-                <TableColumn isRowHeader>Organisation</TableColumn>
+                <TableColumn isRowHeader>Organization</TableColumn>
                 <TableColumn>Database</TableColumn>
                 <TableColumn>Status</TableColumn>
               </TableHeader>

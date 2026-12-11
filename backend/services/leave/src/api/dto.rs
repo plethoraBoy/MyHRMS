@@ -1,0 +1,79 @@
+use chrono::{DateTime, NaiveDate, Utc};
+use hrms_common::PageRequest;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ApplyRequest {
+    pub leave_type_id: Uuid,
+    pub start_date: NaiveDate,
+    pub end_date: NaiveDate,
+    pub reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct DecisionRequest {
+    pub decision: String,
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct BalanceQuery {
+    pub year: Option<i32>,
+    pub employee_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ApplicationQuery {
+    pub status: Option<String>,
+    #[serde(flatten)]
+    pub page: PageRequest,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct EmployeeInfo {
+    pub id: Uuid,
+    pub status: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ManagerInfo {
+    pub manager_user_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct LeaveType {
+    pub id: Uuid,
+    pub code: String,
+    pub name: String,
+    pub accrual_per_year: Decimal,
+    pub requires_approval: bool,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct LeaveBalance {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    pub leave_type_id: Uuid,
+    pub year: i32,
+    pub balance_days: Decimal,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct LeaveApplication {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub employee_id: Uuid,
+    pub leave_type_id: Uuid,
+    pub start_date: NaiveDate,
+    pub end_date: NaiveDate,
+    pub days: Decimal,
+    pub reason: String,
+    pub status: String,
+    pub requested_by: Uuid,
+    pub decided_by: Option<Uuid>,
+    pub decided_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}

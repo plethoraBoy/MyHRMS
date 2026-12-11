@@ -1,4 +1,4 @@
-﻿import { MonitoringView } from "@/modules/platform/components/platform-views";
+﻿import { MonitoringView } from "@/modules/platform/components/views/monitoring-view";
 
 export default function Page() {
   return <MonitoringView />;

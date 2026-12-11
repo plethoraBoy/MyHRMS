@@ -219,7 +219,11 @@ async fn platform_organisation_api_provisions_a_real_tenant_database(db: PgPool)
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "customer super_admin is not platform staff");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "customer super_admin is not platform staff"
+    );
     let platform_tenant = seed_tenant(&db, "platform").await;
     let platform = token(platform_tenant, &["super_admin"], &["*"]);
     let slug = format!("testorg-{}", &Uuid::new_v4().simple().to_string()[..8]);
@@ -246,7 +250,10 @@ async fn platform_organisation_api_provisions_a_real_tenant_database(db: PgPool)
     // The tenant database really received the schema and the initial administrator,
     // resolved through the same pool manager the services use.
     let pools = hrms_database::TenantPools::new(db.clone(), 2);
-    let tenant_pool = pools.pool_for(id).await.expect("resolve provisioned tenant");
+    let tenant_pool = pools
+        .pool_for(id)
+        .await
+        .expect("resolve provisioned tenant");
     let admins: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM auth.users u
          JOIN auth.user_roles ur ON ur.user_id = u.id

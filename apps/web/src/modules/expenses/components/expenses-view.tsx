@@ -19,7 +19,7 @@ import type { ExpenseCategoryRow, ExpenseClaimRow } from "@workspace/shared/type
 import { api, ApiError } from "@workspace/api-client/client";
 import { useExpenseCategories, useExpenseClaim, useExpenseClaims } from "@workspace/api-client/hooks";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 
 const CLAIM_TONE: Record<ExpenseClaimRow["status"], StatusTone> = {
   draft: "neutral",

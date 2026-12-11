@@ -27,6 +27,17 @@ import { Tag, TagGroup } from "@workspace/ui/components/base/tag-group/tag-group
 import { Kbd } from "@workspace/ui/components/base/kbd/kbd";
 import { Divider } from "@workspace/ui/components/base/divider/divider";
 import { StatusDot } from "@workspace/ui/components/base/badges/status-dot";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
+import { Counter } from "@workspace/ui/components/base/badges/counter";
+import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
+import { Input } from "@workspace/ui/components/base/input/input";
+import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
+import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
+import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@workspace/ui/components/base/table/table";
 import { InputOtp } from "@workspace/ui/components/base/input-otp/input-otp";
 import { SocialButton } from "@workspace/ui/components/base/social-button/social-button";
 import { Drawer, DrawerBody, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
@@ -55,6 +66,21 @@ export function ComponentGallery() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   return (
     <>
+      <SectionCard title="Form controls" description="Inputs, selects and pickers.">
+        <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2">
+          <Input label="Text input" placeholder="you@company.com" />
+          <Input label="With error" isInvalid errorMessage="This field is required" defaultValue="bad value" />
+          <SearchField aria-label="Search" placeholder="Search employees" />
+          <Select label="Select" defaultSelectedKey="one">
+            <SelectItem id="one">Option one</SelectItem>
+            <SelectItem id="two">Option two</SelectItem>
+            <SelectItem id="three">Option three</SelectItem>
+          </Select>
+          <DatePicker aria-label="Date" />
+          <Textarea label="Textarea" rows={2} placeholder="Notes…" />
+        </div>
+      </SectionCard>
+
       <SectionCard title="Selection controls" description="Checkbox, switch and radio family.">
         <div className="flex flex-col gap-5 p-5">
           <div className="flex flex-wrap items-center gap-6">
@@ -228,7 +254,7 @@ export function ComponentGallery() {
               </Drawer>
             </DrawerTrigger>
 
-            <Button variant="secondary" onClick={() => toast("Theme applied")}>
+            <Button variant="secondary" onClick={() => toast.success("Theme applied successfully.")}>
               Show toast
             </Button>
             <Toaster />
@@ -255,6 +281,49 @@ export function ComponentGallery() {
             actionLabel="View policy"
             dismissible
           />
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Data display" description="Chips, avatars, tables and pagination.">
+        <div className="flex flex-col gap-4 p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip variant="subtle" color="lime">approved</Chip>
+            <Chip variant="subtle" color="yellow">pending</Chip>
+            <Chip variant="subtle" color="rose">rejected</Chip>
+            <Chip variant="subtle" color="blue">info</Chip>
+            <Chip variant="bold" color="neutral">neutral</Chip>
+            <Avatar size="md" initials="AL" />
+            <Counter>12</Counter>
+          </div>
+
+          <Table size="sm" aria-label="Preview table">
+            <TableHeader>
+              <TableColumn isRowHeader>Employee</TableColumn>
+              <TableColumn>Department</TableColumn>
+              <TableColumn>Status</TableColumn>
+            </TableHeader>
+            <TableBody>
+              <TableRow id="1">
+                <TableCell>Ada Lovelace</TableCell>
+                <TableCell>Engineering</TableCell>
+                <TableCell><Chip variant="subtle" color="lime">active</Chip></TableCell>
+              </TableRow>
+              <TableRow id="2">
+                <TableCell>Grace Hopper</TableCell>
+                <TableCell>Engineering</TableCell>
+                <TableCell><Chip variant="subtle" color="yellow">probation</Chip></TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+
+          <Pagination page={1} totalPages={5} onChange={() => {}} />
+
+          <div className="flex flex-col gap-2 border-t border-separator-border pt-4">
+            <p className="text-caption-1-semibold text-text-tertiary">Loading states</p>
+            <Skeleton shape="text" className="w-2/3" />
+            <Skeleton shape="text" className="w-1/2" />
+            <Skeleton className="h-16 w-full rounded-2xl" />
+          </div>
         </div>
       </SectionCard>
 
@@ -293,7 +362,10 @@ export function ComponentGallery() {
               <ColorWell aria-label="Brand colour" defaultValue="#3b82f6" />
               <ColorWell aria-label="Accent colour" defaultValue="#16a34a" showAlpha />
             </div>
-            <DateCalendar aria-label="Calendar date" />
+            {/* Fixed-width month panel: scroll inside its cell rather than widen the page. */}
+            <div className="max-w-full overflow-x-auto">
+              <DateCalendar aria-label="Calendar date" />
+            </div>
             <DateRangePicker aria-label="Date range" />
             <ComboBox
               label="Assign to"

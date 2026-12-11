@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,7 +12,7 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { FormField } from "@workspace/ui/components/patterns/form-field";
 import { api, ApiError } from "@workspace/api-client/client";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 
 const schema = z.object({
   tenant_slug: z.string().trim().min(1, "Workspace is required"),
@@ -105,7 +105,7 @@ export function LoginView({
             One workforce platform, from hire to exit.
           </h1>
           <p className="mt-5 max-w-md text-body-medium text-text-secondary">
-            Employee records, organisation structure, attendance, leave and approvals
+            Employee records, organization structure, attendance, leave and approvals
             in a single tenant-isolated system.
           </p>
           <ul className="mt-8 flex flex-col gap-3">
@@ -123,7 +123,7 @@ export function LoginView({
         </div>
 
         <p className="text-caption-1-regular text-text-tertiary">
-          MyHRMSAdmin Â· Enterprise Human Resource Management
+          MyHRMSAdmin · Enterprise Human Resource Management
         </p>
       </section>
 
@@ -141,7 +141,7 @@ export function LoginView({
           </h2>
           <p className="mt-1 text-body-regular text-text-secondary">
             {variant === "platform"
-              ? "SaaS operator access: manage customer organisations and their databases."
+              ? "SaaS operator access: manage customer organizations and their databases."
               : "Use your workspace credentials to continue."}
           </p>
 
@@ -194,7 +194,7 @@ export function LoginView({
               disabled={isSubmitting}
               trailingIcon={RiArrowRightLine}
             >
-              {isSubmitting ? "Signing inâ€¦" : "Sign in"}
+              {isSubmitting ? "Signing in…" : "Sign in"}
             </Button>
           </form>
 

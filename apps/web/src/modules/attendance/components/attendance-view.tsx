@@ -32,7 +32,8 @@ import {
   useCorrections,
 } from "@workspace/api-client/hooks";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
+import { AttendanceAnalytics } from "@/modules/analytics/components/attendance-analytics";
 
 const RECORD_TONE: Record<AttendanceRecord["status"], StatusTone> = {
   present: "success",
@@ -194,6 +195,8 @@ export function AttendanceView() {
           </>
         }
       />
+
+      <AttendanceAnalytics />
 
       {error && (
         <p role="alert" className="rounded-xl border border-border-error-default px-3 py-2 text-body-2-medium text-text-error-primary">

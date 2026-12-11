@@ -18,6 +18,7 @@ import { api, ApiError } from "@workspace/api-client/client";
 import { usePlatformOrganizations } from "@workspace/api-client/hooks";
 
 import { toastApiError } from "../../lib/errors";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DB_TONE } from "../../lib/tones";
 import { CreateOrganizationForm } from "./create-organization-form";
 
@@ -33,6 +34,8 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
   const [events, setEvents] = useState<Array<{ id: number; event: string; created_at: string }>>([]);
   const [backups, setBackups] = useState<Array<{ file: string; size: number }>>([]);
   const [detailsBusy, setDetailsBusy] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState<{ id: string; file: string } | null>(null);
+  const [confirmSuspend, setConfirmSuspend] = useState<{ id: string; purge: boolean } | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
   const fail = (err: unknown) => toastApiError(err, "Platform request failed");
@@ -68,7 +71,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     mutationFn: ({ id, status }: { id: string; status: "active" | "suspended" }) =>
       api.setPlatformOrganizationStatus(id, status),
     onSuccess: (_data, vars) => {
-      toast(vars.status === "suspended" ? "Organization suspended" : "Organization activated");
+      toast.success(vars.status === "suspended" ? "Organization suspended successfully." : "Organization activated successfully.");
       refresh();
     },
     onError: fail,
@@ -77,7 +80,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
   const provisionMutation = useMutation({
     mutationFn: (id: string) => api.provisionPlatformOrganization(id),
     onSuccess: () => {
-      toast("Provisioning completed");
+      toast.success("Organization provisioned successfully.");
       refresh();
     },
     onError: fail,
@@ -86,7 +89,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
   const migrateMutation = useMutation({
     mutationFn: (id: string) => api.migratePlatformTenant(id),
     onSuccess: (result) => {
-      toast(`Schema at version ${result.data.schema_version}`);
+      toast.success(`Schema at version ${result.data.schema_version} applied.`);
       refresh();
     },
     onError: fail,
@@ -95,10 +98,11 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
   const migrateAllMutation = useMutation({
     mutationFn: () => api.migrateAllPlatformTenants(),
     onSuccess: (result) => {
-      toast(
-        `Migrated ${result.data.migrated.length} tenant(s)` +
-          (result.data.failed.length > 0 ? `, ${result.data.failed.length} failed` : ""),
-      );
+      const parts = [`Migrated ${result.data.migrated.length} tenant(s)`];
+      if (result.data.failed.length > 0) {
+        parts.push(`${result.data.failed.length} failed`);
+      }
+      toast.success(`${parts.join(", ")}.`);
       refresh();
     },
     onError: fail,
@@ -107,7 +111,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
   const backupMutation = useMutation({
     mutationFn: (id: string) => api.backupPlatformTenant(id),
     onSuccess: () => {
-      toast("Backup created");
+      toast.success("Backup created successfully.");
       if (detailsId) void loadDetails(detailsId);
     },
     onError: fail,
@@ -115,7 +119,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
 
   const restoreMutation = useMutation({
     mutationFn: ({ id, file }: { id: string; file: string }) => api.restorePlatformTenant(id, file),
-    onSuccess: () => toast("Backup restored"),
+    onSuccess: () => toast.success("Backup restored successfully."),
     onError: fail,
   });
 
@@ -123,7 +127,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     mutationFn: ({ id, purge }: { id: string; purge: boolean }) =>
       api.decommissionPlatformOrganization(id, purge),
     onSuccess: () => {
-      toast("Organization server suspended");
+      toast.success("Organization suspended successfully.");
       setDetailsId(null);
       refresh();
     },
@@ -138,7 +142,11 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
   const checkHealth = async (id: string) => {
     try {
       const result = await api.platformOrganizationHealth(id);
-      toast(result.data.healthy ? `${result.data.database} is healthy` : `${result.data.database} is unreachable`);
+      if (result.data.healthy) {
+        toast.success(`${result.data.database} is healthy.`);
+      } else {
+        toast.error(`${result.data.database} is unreachable.`);
+      }
     } catch (err) {
       fail(err);
     }
@@ -416,9 +424,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
                         size="xs"
                         disabled={restoreMutation.isPending || !detailsId}
                         onClick={() => {
-                          if (detailsId && window.confirm(`Restore ${backup.file}? Current data will be replaced.`)) {
-                            restoreMutation.mutate({ id: detailsId, file: backup.file });
-                          }
+                          if (detailsId) setConfirmRestore({ id: detailsId, file: backup.file });
                         }}
                       >
                         Restore
@@ -436,12 +442,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
             size="small"
             disabled={decommissionMutation.isPending || !detailsId}
             onClick={() => {
-              if (
-                detailsId &&
-                window.confirm("Suspend this organization's server? Data is kept and can be re-provisioned.")
-              ) {
-                decommissionMutation.mutate({ id: detailsId, purge: false });
-              }
+              if (detailsId) setConfirmSuspend({ id: detailsId, purge: false });
             }}
           >
             Suspend server
@@ -451,6 +452,29 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
           </Button>
         </ModalFooter>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmRestore !== null}
+        title="Restore backup?"
+        description={`Current data will be replaced by "${confirmRestore?.file ?? ""}".`}
+        confirmLabel="Restore backup"
+        onCancel={() => setConfirmRestore(null)}
+        onConfirm={() => {
+          if (confirmRestore) restoreMutation.mutate({ id: confirmRestore.id, file: confirmRestore.file });
+          setConfirmRestore(null);
+        }}
+      />
+      <ConfirmDialog
+        open={confirmSuspend !== null}
+        title="Suspend this organization's server?"
+        description="Data is kept and can be re-provisioned."
+        confirmLabel="Suspend server"
+        onCancel={() => setConfirmSuspend(null)}
+        onConfirm={() => {
+          if (confirmSuspend) decommissionMutation.mutate({ id: confirmSuspend.id, purge: confirmSuspend.purge });
+          setConfirmSuspend(null);
+        }}
+      />
     </>
   );
 }

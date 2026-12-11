@@ -71,6 +71,7 @@ parked in `notify.dead_letters`).
 | POST | `/` | `employee.create` | create record (+ optional `account_email/password/roles`) |
 | GET | `/?status&department_id&search&page&per_page` | `employee.view` | list; managers see direct reports |
 | GET | `/:id` | `employee.view` | detail; managers only for reports |
+| GET | `/analytics` | `employee.view` | server-side workforce aggregates: totals, status mix, department distribution, twelve-month headcount |
 | PATCH | `/:id/status` | `employee.status.manage` | `{status, reason?}`; writes history + outbox |
 | PATCH | `/:id/transfer` | `employee.update` | `{department_id?, company_id?, manager_id?, effective_from}` |
 
@@ -221,6 +222,48 @@ state hint.
 Template task `offset_days` is applied to the case start date (negative works for
 offboarding). Completion is refused with 409 while any required task is open.
 Employee identity is resolved from the employee service.
+
+## MyHRMSAdmin product control plane (`/api/v1/platform/studio`)
+
+All routes require the platform `super_admin` role. Metadata lives in the
+platform database only; tenant HR data is never read here.
+
+| Method | Path | Description |
+|---|---|---|
+| GET/POST | `/modules` | List modules with API/feature/tenant counts; create a draft module |
+| GET/PATCH | `/modules/{code}` | Module detail (features, APIs, tenants, releases); edit metadata |
+| POST | `/modules/{code}/lifecycle` | Set lifecycle; publication requires a validated release |
+| POST | `/modules/{code}/generate` | Write Rust/TSX/SQL scaffolding into `MODULE_SCAFFOLD_DIR`, hash artifacts, record a `generated` release |
+| POST | `/modules/{code}/validate` | Hash-check artifacts, then run real `rustfmt --check` and `cargo check` in an isolated crate |
+| POST | `/modules/{code}/test` | Run `cargo test` on the validated crate |
+| POST | `/modules/{code}/publish` | Publish only after tested stage; sets module lifecycle to `published` |
+| GET/POST | `/apis` | List/register API definitions (method, path, service, permission, schemas) |
+| PATCH | `/apis/{id}` | Edit definition, permission, rate limit or status |
+| POST | `/apis/{id}/test` | Execute a request through the gateway with the caller's token; logs status/latency |
+| GET/POST | `/services` | Service registry (14 real services seeded); register a service |
+| PATCH | `/services/{identifier}` | Edit service metadata and status |
+| GET/POST | `/features` | Feature registry; create feature flags |
+| PATCH | `/features/{code}` | Edit feature status/version/dependencies |
+| GET | `/releases` | Release history with stages |
+| GET | `/entitlements/{tenant_id}/{module_code}` | Effective entitlement = plan inclusion + explicit tenant override |
+| GET | `/metrics` | Real counts for platform charts (categories, APIs, services, plans, tenants) |
+| GET/POST | `/schema/entities` | List entity definitions / create a draft entity |
+| GET/POST | `/schema/entities/{id}/columns` | List/add validated columns (whitelisted types and identifiers) |
+| GET | `/schema/entities/{id}/preview` | Preview generated DDL |
+| POST | `/schema/entities/{id}/generate` | Record a versioned, generated migration |
+| POST | `/schema/entities/{id}/apply` | Apply to `platform` DB or one explicit `tenant_id`; DDL allow-list enforced |
+| GET | `/schema/migrations` | Generated/applied migration history |
+| GET/POST | `/billing/plans` | List/create subscription plans |
+| GET/PUT | `/billing/plans/{code}/modules` | View/set a plan's module entitlements |
+| POST | `/billing/sync-entitlements` | Materialise plan modules into tenant assignments; explicit overrides are preserved |
+| GET/POST | `/integrations` | Integration registry; secrets are encrypted with `HRMS_SECRET_KEY` |
+| PATCH | `/integrations/{id}` | Edit endpoint/config/status or rotate the secret |
+| POST | `/integrations/{id}/test` | Send a signed `integration.test` event (`x-hrms-signature`, `x-hrms-timestamp`) |
+| GET | `/integrations/{id}/deliveries` | Delivery attempts with status, HTTP code, duration and errors |
+
+Generating scaffolding writes real source files; it never executes or compiles
+arbitrary code from a browser request. A module cannot be published until CI has
+integrated, formatted, built and tested the generated source.
 
 ## Health
 

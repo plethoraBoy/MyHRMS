@@ -37,7 +37,8 @@ import {
 } from "@workspace/api-client/hooks";
 
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
+import { PayrollAnalytics } from "@/modules/analytics/components/payroll-analytics";
 
 const RUN_TONE: Record<PayrollRunRow["status"], StatusTone> = {
   draft: "neutral",
@@ -98,7 +99,7 @@ export function PayrollView() {
     mutationFn: () => api.createPayrollRun({ year: Number(runYear), month: Number(runMonth) }),
     onSuccess: (result) => {
       setError(null);
-      toast("Payroll run created");
+      toast.success("Payroll run created successfully.");
       refresh();
       setViewRunId(result.data.id);
     },
@@ -108,7 +109,7 @@ export function PayrollView() {
   const processRun = useMutation({
     mutationFn: (id: string) => api.processPayrollRun(id),
     onSuccess: () => {
-      toast("Payroll processed");
+      toast.success("Payroll processed successfully.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to process run"),
@@ -117,7 +118,7 @@ export function PayrollView() {
   const approveRun = useMutation({
     mutationFn: (id: string) => api.approvePayrollRun(id),
     onSuccess: () => {
-      toast("Payroll run approved");
+      toast.success("Payroll run approved successfully.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to approve run"),
@@ -126,7 +127,7 @@ export function PayrollView() {
   const finalizeRun = useMutation({
     mutationFn: (id: string) => api.finalizePayrollRun(id),
     onSuccess: () => {
-      toast("Payroll run finalized");
+      toast.success("Payroll run finalized successfully.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to finalize run"),
@@ -268,6 +269,8 @@ export function PayrollView() {
           </PermissionGate>
         }
       />
+
+      <PayrollAnalytics />
 
       {error && !createRun.isPending && (
         <p role="alert" className="rounded-xl border border-border-error-default px-3 py-2 text-body-2-medium text-text-error-primary">

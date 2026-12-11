@@ -30,7 +30,8 @@ import {
 } from "@workspace/api-client/hooks";
 
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
+import { RecruitmentAnalytics } from "@/modules/analytics/components/recruitment-analytics";
 
 const REQUISITION_TONE: Record<RequisitionRow["status"], StatusTone> = {
   draft: "neutral",
@@ -95,7 +96,7 @@ export function RecruitmentView() {
     onSuccess: () => {
       setTitle("");
       setDescription("");
-      toast("Requisition created");
+      toast.success("Requisition created successfully.");
       setError(null);
       refresh();
     },
@@ -118,7 +119,7 @@ export function RecruitmentView() {
     mutationFn: () => api.createApplication({ requisition_id: applyRequisition, candidate_id: applyCandidate }),
     onSuccess: () => {
       setApplyCandidate("");
-      toast("Application created");
+      toast.success("Application created successfully.");
       setError(null);
       refresh();
     },
@@ -183,6 +184,8 @@ export function RecruitmentView() {
         title="Recruitment"
         description="Requisitions, candidate pipeline, interviews and offers."
       />
+
+      <RecruitmentAnalytics />
 
       {error && (
         <p role="alert" className="rounded-xl border border-border-error-default px-3 py-2 text-body-2-medium text-text-error-primary">

@@ -3,7 +3,8 @@
 
 use hrms_common::ApiError;
 use hrms_database::{
-    TenantPools, connect_and_migrate, run_migrations, schema_version, tenant_db_name,
+    TenantPools, connect_and_migrate, encrypt_secret, pool_for_tenant, resolve_secret,
+    run_migrations, schema_version, tenant_db_name,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -176,4 +177,101 @@ async fn tenant_pools_resolve_isolated_databases(master: PgPool) {
     pool_b.close().await;
     drop_database(&master, &db_a).await;
     drop_database(&master, &db_b).await;
+}
+
+#[sqlx::test]
+async fn failed_provisioning_is_rolled_back_and_never_activated(master: PgPool) {
+    run_migrations(&master).await.expect("migrate master");
+    let tenant_id = Uuid::new_v4();
+    let slug = format!("cloud{}", tenant_id.simple());
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Cloud Org', $2)")
+        .bind(tenant_id)
+        .bind(&slug)
+        .execute(&master)
+        .await
+        .unwrap();
+
+    // A cloud provider without credentials or a provisioning command must fail
+    // explicitly, not silently provision a shared database.
+    unsafe {
+        std::env::set_var("TENANT_DB_PROVIDER", "aws_rds");
+        std::env::remove_var("TENANT_DB_PROVISION_COMMAND");
+    }
+    let result = hrms_database::provision_tenant_database(&master, tenant_id, &slug).await;
+    unsafe {
+        std::env::remove_var("TENANT_DB_PROVIDER");
+    }
+    assert!(result.is_err());
+
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM shared.tenant_databases WHERE tenant_id = $1")
+            .bind(tenant_id)
+            .fetch_one(&master)
+            .await
+            .unwrap();
+    assert_eq!(status, "failed");
+    let servers: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM shared.database_servers WHERE tenant_id = $1")
+            .bind(tenant_id)
+            .fetch_one(&master)
+            .await
+            .unwrap();
+    assert_eq!(servers, 0);
+}
+
+#[sqlx::test]
+async fn encrypted_tenant_credentials_route_to_their_server(master: PgPool) {
+    run_migrations(&master).await.expect("migrate master");
+    let suffix = Uuid::new_v4().simple().to_string();
+    let db_name = format!("hrms_secret_{suffix}");
+    create_database(&master, &db_name).await;
+    let tenant_url = with_db(&base_url(), &db_name);
+    let tenant_id = Uuid::new_v4();
+
+    let tenant = connect_and_migrate(&tenant_url)
+        .await
+        .expect("migrate tenant");
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Secret Org', $2)")
+        .bind(tenant_id)
+        .bind(format!("secret-{suffix}"))
+        .execute(&tenant)
+        .await
+        .unwrap();
+    tenant.close().await;
+
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Secret Org', $2)")
+        .bind(tenant_id)
+        .bind(format!("secret-{suffix}"))
+        .execute(&master)
+        .await
+        .unwrap();
+    let secret_ref = encrypt_secret(&master, &tenant_url)
+        .await
+        .expect("encrypt credentials");
+    assert!(secret_ref.starts_with("enc:"));
+    sqlx::query(
+        "INSERT INTO shared.tenant_databases (tenant_id, db_name, status, secret_ref)
+         VALUES ($1, $2, 'active', $3)",
+    )
+    .bind(tenant_id)
+    .bind(&db_name)
+    .bind(&secret_ref)
+    .execute(&master)
+    .await
+    .unwrap();
+
+    // Routing decrypts the stored credential and connects to that organisation's server.
+    let routed = pool_for_tenant(&master, tenant_id, 2)
+        .await
+        .expect("route by encrypted credential");
+    let current: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&routed)
+        .await
+        .unwrap();
+    assert_eq!(current, db_name);
+    let resolved = resolve_secret(&master, &secret_ref).await.unwrap();
+    assert!(resolved.starts_with("postgres://") && resolved.ends_with(&db_name));
+
+    routed.close().await;
+    drop_database(&master, &db_name).await;
 }

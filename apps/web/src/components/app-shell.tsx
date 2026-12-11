@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -27,7 +27,7 @@ import { useUnreadNotificationCount } from "@workspace/api-client/hooks";
 
 import { api } from "@workspace/api-client/client";
 
-import { useAuth } from "@/lib/auth-store";
+import { useAuth } from "@/stores/auth-store";
 import { type NavItem, isPlatformWorkspace, titleFor, visibleSectionsForWorkspace } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
 
@@ -91,7 +91,14 @@ function NavList({
     });
   };
 
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  // Longest matching href wins: "/platform" must not light up on "/platform/billing".
+  const activeHref = sections
+    .flatMap((section) => section.items)
+    .map((item) => item.href)
+    .filter((href) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)))
+    .sort((a, b) => b.length - a.length)[0];
+
+  const isActive = (href: string) => href === activeHref;
 
   const renderLink = ({ href, label, icon: Icon }: NavItem) => {
     const active = isActive(href);
@@ -262,7 +269,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        <div className="mt-2 flex-1">
+        <div className="mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2">
           <NavList pathname={pathname} sections={sections} collapsed={collapsed} />
         </div>
       </aside>

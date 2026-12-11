@@ -48,13 +48,12 @@ fn secret_key() -> String {
 
 pub async fn encrypt_secret(master: &Db, plaintext: &str) -> Result<String, ApiError> {
     let key = secret_key();
-    let encrypted: String =
-        sqlx::query_scalar("SELECT encode(pgp_sym_encrypt($1, $2), 'base64')")
-            .bind(plaintext)
-            .bind(key)
-            .fetch_one(master)
-            .await
-            .map_err(map_db_error)?;
+    let encrypted: String = sqlx::query_scalar("SELECT encode(pgp_sym_encrypt($1, $2), 'base64')")
+        .bind(plaintext)
+        .bind(key)
+        .fetch_one(master)
+        .await
+        .map_err(map_db_error)?;
     Ok(format!("enc:{encrypted}"))
 }
 
@@ -64,14 +63,12 @@ pub async fn resolve_secret(master: &Db, secret_ref: &str) -> Result<String, Api
     }
     if let Some(encrypted) = secret_ref.strip_prefix("enc:") {
         let key = secret_key();
-        return sqlx::query_scalar(
-            "SELECT pgp_sym_decrypt(decode($1, 'base64'), $2)",
-        )
-        .bind(encrypted)
-        .bind(key)
-        .fetch_one(master)
-        .await
-        .map_err(map_db_error);
+        return sqlx::query_scalar("SELECT pgp_sym_decrypt(decode($1, 'base64'), $2)")
+            .bind(encrypted)
+            .bind(key)
+            .fetch_one(master)
+            .await
+            .map_err(map_db_error);
     }
     Err(ApiError::Internal)
 }
@@ -79,7 +76,13 @@ pub async fn resolve_secret(master: &Db, secret_ref: &str) -> Result<String, Api
 fn sanitize_identifier(value: &str) -> String {
     value
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -198,7 +201,10 @@ async fn ensure_local_server(
     let image = env("TENANT_DB_IMAGE").unwrap_or_else(|| "postgres:17-alpine".into());
 
     let status = docker(&[
-        arg("inspect"), arg("-f"), arg("{{.State.Status}}"), container.clone(),
+        arg("inspect"),
+        arg("-f"),
+        arg("{{.State.Status}}"),
+        container.clone(),
     ])
     .await;
     match status {
@@ -208,20 +214,34 @@ async fn ensure_local_server(
         }
         Err(_) => {
             docker(&[
-                arg("run"), arg("-d"), arg("--name"), container.clone(),
-                arg("-e"), format!("POSTGRES_USER={admin_user}"),
-                arg("-e"), format!("POSTGRES_PASSWORD={admin_password}"),
-                arg("-p"), format!("{port}:5432"),
-                arg("-v"), format!("{volume}:/var/lib/postgresql/data"),
-                arg("--label"), arg("hrms.managed=true"),
-                arg("--label"), format!("hrms.tenant_id={tenant_id}"),
+                arg("run"),
+                arg("-d"),
+                arg("--name"),
+                container.clone(),
+                arg("-e"),
+                format!("POSTGRES_USER={admin_user}"),
+                arg("-e"),
+                format!("POSTGRES_PASSWORD={admin_password}"),
+                arg("-p"),
+                format!("{port}:5432"),
+                arg("-v"),
+                format!("{volume}:/var/lib/postgresql/data"),
+                arg("--label"),
+                arg("hrms.managed=true"),
+                arg("--label"),
+                format!("hrms.tenant_id={tenant_id}"),
                 arg(&image),
             ])
             .await?;
         }
     }
     tracing::info!(%tenant_id, port, container, "dedicated postgres container ready");
-    Ok(ServerEndpoint { host: host.to_string(), port, admin_user, admin_password })
+    Ok(ServerEndpoint {
+        host: host.to_string(),
+        port,
+        admin_user,
+        admin_password,
+    })
 }
 
 async fn ensure_command_server(
@@ -256,7 +276,9 @@ async fn ensure_command_server(
     };
     Ok(ServerEndpoint {
         host: field("host")?,
-        port: field("port")?.parse().map_err(|_| "invalid port".to_string())?,
+        port: field("port")?
+            .parse()
+            .map_err(|_| "invalid port".to_string())?,
         admin_user: field("username")?,
         admin_password: field("password")?,
     })
@@ -301,9 +323,13 @@ async fn create_tenant_database(
             .await
             .map_err(|e| e.to_string())?;
     let sql = if role_exists {
-        format!("ALTER ROLE \"{role}\" WITH LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE")
+        format!(
+            "ALTER ROLE \"{role}\" WITH LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE"
+        )
     } else {
-        format!("CREATE ROLE \"{role}\" WITH LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE")
+        format!(
+            "CREATE ROLE \"{role}\" WITH LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE"
+        )
     };
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .execute(admin)
@@ -317,10 +343,12 @@ async fn create_tenant_database(
             .await
             .map_err(|e| e.to_string())?;
     if !db_exists {
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE \"{db_name}\" OWNER \"{role}\"")))
-            .execute(admin)
-            .await
-            .map_err(|e| e.to_string())?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE DATABASE \"{db_name}\" OWNER \"{role}\""
+        )))
+        .execute(admin)
+        .await
+        .map_err(|e| e.to_string())?;
     }
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "REVOKE ALL ON DATABASE \"{db_name}\" FROM PUBLIC"
@@ -346,13 +374,12 @@ pub(crate) async fn provision_server(
     slug: &str,
     db_name: &str,
 ) -> Result<(Uuid, String), String> {
-    let existing: Option<(Uuid, String, i32)> = sqlx::query_as(
-        "SELECT id, host, port FROM shared.database_servers WHERE tenant_id = $1",
-    )
-    .bind(tenant_id)
-    .fetch_optional(master)
-    .await
-    .map_err(|e| e.to_string())?;
+    let existing: Option<(Uuid, String, i32)> =
+        sqlx::query_as("SELECT id, host, port FROM shared.database_servers WHERE tenant_id = $1")
+            .bind(tenant_id)
+            .fetch_optional(master)
+            .await
+            .map_err(|e| e.to_string())?;
 
     let provider = provider_kind();
     let host = tenant_host();
@@ -363,7 +390,14 @@ pub(crate) async fn provision_server(
                 .execute(master)
                 .await
                 .map_err(|e| e.to_string())?;
-            (id, if port > 0 { port } else { allocate_port(master).await.map_err(|e| format!("{e:?}"))? })
+            (
+                id,
+                if port > 0 {
+                    port
+                } else {
+                    allocate_port(master).await.map_err(|e| format!("{e:?}"))?
+                },
+            )
         }
         None => {
             let port = allocate_port(master).await.map_err(|e| format!("{e:?}"))?;
@@ -388,7 +422,9 @@ pub(crate) async fn provision_server(
     )
     .bind(tenant_id)
     .bind(server_id)
-    .bind(sqlx::types::Json(serde_json::json!({ "provider": provider, "host": host, "port": port })))
+    .bind(sqlx::types::Json(
+        serde_json::json!({ "provider": provider, "host": host, "port": port }),
+    ))
     .execute(master)
     .await
     .map_err(|e| e.to_string())?;
@@ -488,13 +524,12 @@ pub async fn verify_tenant_database(pool: &Db, tenant_id: Uuid) -> Result<i64, A
     if required < 6 {
         return Err(ApiError::Internal);
     }
-    let (tenants, foreign): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(*) FILTER (WHERE id <> $1) FROM org.tenants",
-    )
-    .bind(tenant_id)
-    .fetch_one(pool)
-    .await
-    .map_err(map_db_error)?;
+    let (tenants, foreign): (i64, i64) =
+        sqlx::query_as("SELECT count(*), count(*) FILTER (WHERE id <> $1) FROM org.tenants")
+            .bind(tenant_id)
+            .fetch_one(pool)
+            .await
+            .map_err(map_db_error)?;
     if tenants != 1 || foreign != 0 {
         return Err(ApiError::Internal);
     }

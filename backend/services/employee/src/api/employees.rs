@@ -1,0 +1,396 @@
+use axum::Json;
+use axum::extract::{Extension, Path, Query};
+use axum::http::StatusCode;
+use chrono::NaiveDate;
+use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
+use hrms_database::{Db, enqueue_event, map_db_error};
+use hrms_security::{AuthUser, require};
+use uuid::Uuid;
+
+use super::Clients;
+use super::dto::{CreateEmployeeRequest, Employee, EmployeeQuery, StatusRequest, TransferRequest};
+use crate::policy::is_manager_only;
+
+pub(super) async fn create_employee(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
+    Json(body): Json<CreateEmployeeRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<Employee>>)> {
+    require(&user, "employee.create")?;
+    let number = non_empty(&body.employee_number, "employee_number")?;
+    let first = non_empty(&body.first_name, "first_name")?;
+    let last = non_empty(&body.last_name, "last_name")?;
+    let designation = non_empty(&body.designation, "designation")?;
+    if body.joining_date > chrono::Utc::now().date_naive() {
+        return Err(ApiError::Validation(
+            "joining_date cannot be in the future".into(),
+        ));
+    }
+    if let Some(dob) = body.date_of_birth
+        && dob >= body.joining_date
+    {
+        return Err(ApiError::Validation(
+            "date_of_birth must precede joining_date".into(),
+        ));
+    }
+
+    // Validate the company across the organization service boundary.
+    let client = reqwest::Client::new();
+    let company = client
+        .get(format!(
+            "{}/internal/companies/{}?tenant_id={}",
+            clients.org_url,
+            body.company_id,
+            user.tenant_id()
+        ))
+        .header("x-internal-token", &clients.internal_token)
+        .send()
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    if !company.status().is_success() {
+        return Err(ApiError::Validation(
+            "company not found in your tenant".into(),
+        ));
+    }
+    if let Some(manager) = body.manager_id {
+        let found: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM emp.employees WHERE id = $1 AND tenant_id = $2")
+                .bind(manager)
+                .bind(user.tenant_id())
+                .fetch_optional(&db)
+                .await
+                .map_err(map_db_error)?;
+        if found.is_none() {
+            return Err(ApiError::Validation(
+                "manager not found in your tenant".into(),
+            ));
+        }
+    }
+    if let Some(dept) = body.department_id {
+        let found: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM org.departments WHERE id = $1 AND tenant_id = $2 AND company_id = $3",
+        )
+        .bind(dept)
+        .bind(user.tenant_id())
+        .bind(body.company_id)
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?;
+        if found.is_none() {
+            return Err(ApiError::Validation(
+                "department not found in this company".into(),
+            ));
+        }
+    }
+
+    // shortcut: if the following employee insert fails, the provisioned login user
+    // remains orphaned; add a compensating delete when user provisioning is transactional.
+    let mut user_id = None;
+    if let Some(email) = body.account_email {
+        let password = body.account_password.ok_or_else(|| {
+            ApiError::Validation("account_password is required with account_email".into())
+        })?;
+        let roles = body
+            .account_roles
+            .unwrap_or_else(|| vec!["employee".into()]);
+        let created = client
+            .post(format!("{}/internal/users", clients.auth_url))
+            .header("x-internal-token", &clients.internal_token)
+            .json(&serde_json::json!({
+                "tenant_id": user.tenant_id(),
+                "email": email,
+                "full_name": format!("{} {}", first, last),
+                "password": password,
+                "roles": roles,
+            }))
+            .send()
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        if !created.status().is_success() {
+            return Err(if created.status() == StatusCode::CONFLICT {
+                ApiError::Conflict("account email already exists".into())
+            } else {
+                ApiError::Validation(
+                    "account creation failed: check email and password length".into(),
+                )
+            });
+        }
+        let payload: ApiResponse<serde_json::Value> =
+            created.json().await.map_err(|_| ApiError::Internal)?;
+        user_id = Some(
+            Uuid::parse_str(payload.data["user_id"].as_str().unwrap_or(""))
+                .map_err(|_| ApiError::Internal)?,
+        );
+    }
+
+    let row = sqlx::query_as::<_, Employee>(
+        r#"INSERT INTO emp.employees
+           (tenant_id, user_id, employee_number, first_name, middle_name, last_name,
+            date_of_birth, joining_date, employment_type, designation, company_id,
+            department_id, manager_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           RETURNING id, tenant_id, user_id, employee_number, first_name, middle_name,
+                     last_name, date_of_birth, joining_date, employment_type, status,
+                     designation, company_id, department_id, manager_id, created_at"#,
+    )
+    .bind(user.tenant_id())
+    .bind(user_id)
+    .bind(number)
+    .bind(first)
+    .bind(body.middle_name)
+    .bind(last)
+    .bind(body.date_of_birth)
+    .bind(body.joining_date)
+    .bind(body.employment_type.unwrap_or_else(|| "full_time".into()))
+    .bind(designation)
+    .bind(body.company_id)
+    .bind(body.department_id)
+    .bind(body.manager_id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    record_history(&mut *tx, &row, "create", body.joining_date).await?;
+    enqueue_event(
+        &mut *tx,
+        row.tenant_id,
+        "employee",
+        row.id,
+        "employee.created",
+        serde_json::json!({ "employee_id": row.id, "number": row.employee_number }),
+    )
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+pub(super) async fn list_employees(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Query(query): Query<EmployeeQuery>,
+) -> ApiResult<Json<ApiResponse<Vec<Employee>>>> {
+    require(&user, "employee.view")?;
+    let (_, per_page) = query.page.validated()?;
+    let scoped = is_manager_only(&user.0.roles);
+    let my_id: Uuid = if scoped {
+        sqlx::query_scalar("SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2")
+            .bind(user.user_id())
+            .bind(user.tenant_id())
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .unwrap_or(Uuid::nil())
+    } else {
+        Uuid::nil()
+    };
+    let rows = sqlx::query_as::<_, Employee>(
+        r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
+                  last_name, date_of_birth, joining_date, employment_type, status,
+                  designation, company_id, department_id, manager_id, created_at
+           FROM emp.employees
+           WHERE tenant_id = $1
+             AND ($2::text IS NULL OR status = $2)
+             AND ($3::uuid IS NULL OR department_id = $3)
+             AND ($4::text IS NULL OR first_name || ' ' || last_name ILIKE '%' || $4 || '%'
+                  OR employee_number ILIKE '%' || $4 || '%')
+             AND ($5::boolean = false OR manager_id = $6)
+           ORDER BY employee_number LIMIT $7 OFFSET $8"#,
+    )
+    .bind(user.tenant_id())
+    .bind(query.status)
+    .bind(query.department_id)
+    .bind(query.search)
+    .bind(scoped)
+    .bind(my_id)
+    .bind(per_page)
+    .bind(query.page.offset())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+pub(super) async fn get_employee(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Employee>>> {
+    require(&user, "employee.view")?;
+    let row = sqlx::query_as::<_, Employee>(
+        r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
+                  last_name, date_of_birth, joining_date, employment_type, status,
+                  designation, company_id, department_id, manager_id, created_at
+           FROM emp.employees WHERE id = $1 AND tenant_id = $2"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    if is_manager_only(&user.0.roles) {
+        let mine: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2",
+        )
+        .bind(user.user_id())
+        .bind(user.tenant_id())
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?;
+        if row.manager_id != mine {
+            return Err(ApiError::Forbidden);
+        }
+    }
+    Ok(Json(ApiResponse::new(row)))
+}
+
+pub(super) async fn update_status(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<StatusRequest>,
+) -> ApiResult<Json<ApiResponse<Employee>>> {
+    require(&user, "employee.status.manage")?;
+    const ALLOWED: [&str; 4] = ["active", "probation", "suspended", "terminated"];
+    if !ALLOWED.contains(&body.status.as_str()) {
+        return Err(ApiError::Validation("invalid employment status".into()));
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let before: Option<Employee> = sqlx::query_as::<_, Employee>(
+        r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
+                  last_name, date_of_birth, joining_date, employment_type, status,
+                  designation, company_id, department_id, manager_id, created_at
+           FROM emp.employees WHERE id = $1 AND tenant_id = $2 FOR UPDATE"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let before = before.ok_or(ApiError::NotFound)?;
+    let after = sqlx::query_as::<_, Employee>(
+        r#"UPDATE emp.employees SET status = $3 WHERE id = $1 AND tenant_id = $2
+           RETURNING id, tenant_id, user_id, employee_number, first_name, middle_name,
+                     last_name, date_of_birth, joining_date, employment_type, status,
+                     designation, company_id, department_id, manager_id, created_at"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .bind(&body.status)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let snapshot = serde_json::json!({
+        "before_status": before.status,
+        "after_status": after.status,
+        "reason": body.reason,
+        "actor_id": user.user_id(),
+    });
+    sqlx::query(
+        r#"INSERT INTO emp.employment_history (tenant_id, employee_id, change_type, snapshot)
+           VALUES ($1, $2, 'status', $3)"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(snapshot)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    enqueue_event(
+        &mut *tx,
+        user.tenant_id(),
+        "employee",
+        id,
+        "employee.status_changed",
+        serde_json::json!({ "status": after.status }),
+    )
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(after)))
+}
+
+/// Effective-dated change: the old employment record is preserved as history,
+/// never overwritten in place.
+pub(super) async fn transfer(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<TransferRequest>,
+) -> ApiResult<Json<ApiResponse<Employee>>> {
+    require(&user, "employee.update")?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let before: Option<Employee> = sqlx::query_as::<_, Employee>(
+        r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
+                  last_name, date_of_birth, joining_date, employment_type, status,
+                  designation, company_id, department_id, manager_id, created_at
+           FROM emp.employees WHERE id = $1 AND tenant_id = $2 FOR UPDATE"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let before = before.ok_or(ApiError::NotFound)?;
+    let after = sqlx::query_as::<_, Employee>(
+        r#"UPDATE emp.employees
+           SET company_id = COALESCE($3, company_id),
+               department_id = COALESCE($4, department_id),
+               manager_id = COALESCE($5, manager_id)
+           WHERE id = $1 AND tenant_id = $2
+           RETURNING id, tenant_id, user_id, employee_number, first_name, middle_name,
+                     last_name, date_of_birth, joining_date, employment_type, status,
+                     designation, company_id, department_id, manager_id, created_at"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .bind(body.company_id)
+    .bind(body.department_id)
+    .bind(body.manager_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    sqlx::query(
+        r#"INSERT INTO emp.employment_history
+           (tenant_id, employee_id, change_type, snapshot, effective_from)
+           VALUES ($1, $2, 'transfer', $3, $4)"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(serde_json::json!({
+        "before": { "company_id": before.company_id, "department_id": before.department_id,
+                    "manager_id": before.manager_id },
+        "after": { "company_id": after.company_id, "department_id": after.department_id,
+                   "manager_id": after.manager_id },
+    }))
+    .bind(body.effective_from)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(after)))
+}
+
+async fn record_history<'e, E>(tx: E, row: &Employee, kind: &str, date: NaiveDate) -> ApiResult<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query(
+        r#"INSERT INTO emp.employment_history
+           (tenant_id, employee_id, change_type, snapshot, effective_from)
+           VALUES ($1, $2, $3, $4, $5)"#,
+    )
+    .bind(row.tenant_id)
+    .bind(row.id)
+    .bind(kind)
+    .bind(serde_json::to_value(row).map_err(|_| ApiError::Internal)?)
+    .bind(date)
+    .execute(tx)
+    .await
+    .map_err(map_db_error)?;
+    Ok(())
+}
