@@ -753,6 +753,9 @@ export const api = {
 
   platformOrganizations: () => request<{ data: PlatformOrganization[] }>("/api/v1/platform/organizations"),
 
+  platformOrganization: (id: string) =>
+    request<{ data: PlatformOrganization }>(`/api/v1/platform/organizations/${id}`),
+
   createPlatformOrganization: (body: {
     name: string;
     slug: string;

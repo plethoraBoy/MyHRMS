@@ -329,6 +329,14 @@ export function usePlatformOrganizationHealth(id: string | null) {
   });
 }
 
+export function usePlatformOrganization(id: string | null) {
+  return useQuery({
+    queryKey: ["platform", "organizations", id],
+    queryFn: () => api.platformOrganization(id as string),
+    enabled: id !== null,
+  });
+}
+
 export function usePlatformProvisioningJobs(enabled = true) {
   return useQuery({
     queryKey: ["platform", "provisioning-jobs"],
