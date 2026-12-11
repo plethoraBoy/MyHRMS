@@ -1,0 +1,121 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
+import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Input } from "@workspace/ui/components/base/input/input";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
+import { ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { api } from "@workspace/api-client/client";
+import { useSupportTicket, useSupportTicketComments } from "@workspace/api-client/hooks";
+
+import { toastApiError } from "../../lib/errors";
+
+export function SupportTicketDetailView({ id }: { id: string }) {
+  const queryClient = useQueryClient();
+  const ticket = useSupportTicket(id);
+  const comments = useSupportTicketComments(id);
+  const row = ticket.data?.data;
+  const commentRows = comments.data?.data ?? [];
+  const [comment, setComment] = useState("");
+
+  const update = useMutation({
+    mutationFn: (status: string) => api.updateSupportTicket(id, { status }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["platform"] }),
+    onError: (err) => toastApiError(err, "Unable to update ticket"),
+  });
+  const addComment = useMutation({
+    mutationFn: () => api.addSupportComment(id, { body: comment, internal: false }),
+    onSuccess: () => {
+      setComment("");
+      queryClient.invalidateQueries({ queryKey: ["platform", "support-comments", id] });
+    },
+    onError: (err) => toastApiError(err, "Unable to post comment"),
+  });
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={row?.title ?? "Support ticket"}
+        description={row ? `${row.organisation ?? "Platform"} - ${row.category} - ${row.priority}` : "Ticket details"}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="small" onClick={() => history.back()}>
+              Back
+            </Button>
+            {row && row.status !== "resolved" && row.status !== "closed" && (
+              <Button variant="primary" size="small" disabled={update.isPending} onClick={() => update.mutate("resolved")}>
+                Resolve
+              </Button>
+            )}
+            {row && (row.status === "resolved" || row.status === "closed") && (
+              <Button variant="secondary" size="small" disabled={update.isPending} onClick={() => update.mutate("open")}>
+                Reopen
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      <SectionCard title="Ticket">
+        {ticket.isLoading ? (
+          <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+        ) : ticket.isError || !row ? (
+          <ErrorState message="This ticket could not be loaded." />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
+            {[
+              { label: "Status", value: row.status },
+              { label: "Priority", value: row.priority },
+              { label: "Assignee", value: row.assignee ?? "-" },
+              { label: "Category", value: row.category },
+              { label: "SLA due", value: row.sla_due_at ? new Date(row.sla_due_at).toLocaleString() : "-" },
+              { label: "Created", value: new Date(row.created_at).toLocaleString() },
+            ].map((item) => (
+              <div key={item.label} className="flex flex-col gap-1">
+                <p className="text-caption-1-regular text-text-tertiary">{item.label}</p>
+                <p className="truncate text-body-2-medium text-text-primary">{item.value}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Comments" description="Internal notes are visible only in the platform console.">
+        <div className="flex flex-col gap-3 p-5">
+          {comments.isLoading ? (
+            <Skeleton shape="text" className="w-2/3" />
+          ) : commentRows.length === 0 ? (
+            <p className="text-body-2-regular text-text-secondary">No comments yet.</p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {commentRows.map((item) => (
+                <li key={item.id} className="rounded-xl border border-border-button-default p-3">
+                  <p className="text-body-2-regular text-text-primary">{item.body}</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    {item.author} - {new Date(item.created_at).toLocaleString()}
+                    {item.internal ? " - internal" : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap items-end gap-2">
+            <Input label="Add a comment" value={comment} onChange={setComment} className="min-w-64 flex-1" />
+            <Button
+              variant="secondary"
+              size="small"
+              disabled={!comment.trim() || addComment.isPending}
+              onClick={() => addComment.mutate()}
+            >
+              Post
+            </Button>
+          </div>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}

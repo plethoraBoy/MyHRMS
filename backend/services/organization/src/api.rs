@@ -269,7 +269,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         )
         .route(
             "/api/v1/platform/support/tickets/{id}",
-            axum::routing::patch(update_support_ticket),
+            get(support_ticket).patch(update_support_ticket),
         )
         .route(
             "/api/v1/platform/support/tickets/{id}/comments",
@@ -1473,6 +1473,23 @@ async fn create_support_ticket(
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }
 
+async fn support_ticket(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<SupportTicketRow>>> {
+    require_platform(&user, &db).await?;
+    let row = sqlx::query_as::<_, SupportTicketRow>(sqlx::AssertSqlSafe(format!(
+        "{TICKET_SELECT} WHERE s.id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
 async fn update_support_ticket(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -1483,13 +1500,14 @@ async fn update_support_ticket(
     if let Some(status) = &body.status
         && !["open", "in_progress", "waiting", "resolved", "closed"]
             .contains(&status.to_lowercase().as_str())
-        {
-            return Err(ApiError::Validation("invalid status".into()));
-        }
+    {
+        return Err(ApiError::Validation("invalid status".into()));
+    }
     if let Some(priority) = &body.priority
-        && !["low", "normal", "high", "urgent"].contains(&priority.to_lowercase().as_str()) {
-            return Err(ApiError::Validation("invalid priority".into()));
-        }
+        && !["low", "normal", "high", "urgent"].contains(&priority.to_lowercase().as_str())
+    {
+        return Err(ApiError::Validation("invalid priority".into()));
+    }
     let affected = sqlx::query(
         r#"UPDATE shared.support_tickets
            SET status = COALESCE($2, status),

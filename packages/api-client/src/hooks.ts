@@ -418,6 +418,14 @@ export function useSupportTicketComments(id: string | null) {
   });
 }
 
+export function useSupportTicket(id: string | null) {
+  return useQuery({
+    queryKey: ["platform", "support-ticket", id],
+    queryFn: () => api.supportTicket(id as string),
+    enabled: id !== null,
+  });
+}
+
 export function usePlatformAnnouncements(enabled = true) {
   return useQuery({
     queryKey: ["platform", "announcements"],

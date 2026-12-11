@@ -906,6 +906,9 @@ export const api = {
   platformSupportTickets: () =>
     request<{ data: SupportTicketRow[] }>("/api/v1/platform/support/tickets"),
 
+  supportTicket: (id: string) =>
+    request<{ data: SupportTicketRow }>(`/api/v1/platform/support/tickets/${id}`),
+
   createSupportTicket: (body: {
     tenant_id?: string | null;
     title: string;
