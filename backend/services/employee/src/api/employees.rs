@@ -197,11 +197,13 @@ pub(super) async fn create_employee(
     .await;
     if let Err(e) = persisted {
         // Without this the row survives with a deleted user and blocks a retry.
-        let _ = sqlx::query("DELETE FROM emp.employment_history WHERE tenant_id = $1 AND employee_id = $2")
-            .bind(user.tenant_id())
-            .bind(row.id)
-            .execute(&db)
-            .await;
+        let _ = sqlx::query(
+            "DELETE FROM emp.employment_history WHERE tenant_id = $1 AND employee_id = $2",
+        )
+        .bind(user.tenant_id())
+        .bind(row.id)
+        .execute(&db)
+        .await;
         let _ = sqlx::query("DELETE FROM emp.employees WHERE id = $1 AND tenant_id = $2")
             .bind(row.id)
             .bind(user.tenant_id())
