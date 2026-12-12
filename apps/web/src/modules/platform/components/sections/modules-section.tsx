@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RiBuilding2Line } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
@@ -113,6 +113,65 @@ export function ModulesSection() {
           </ul>
         )}
       </SectionCard>
+      <ModuleRequestsSection />
     </>
   );
+}
+
+function ModuleRequestsSection() {
+  const queryClient = useQueryClient();
+  const requests = useQuery({
+    queryKey: ["platform", "module-requests"],
+    queryFn: () => api.platformModuleRequests(),
+  });
+  const decision = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: "approved" | "rejected" }) =>
+      api.decidePlatformModuleRequest(id, status),
+    onSuccess: (_result, input) => {
+      toast.success(input.status === "approved" ? "Module request approved." : "Module request rejected.");
+      void queryClient.invalidateQueries({ queryKey: ["platform", "module-requests"] });
+      void queryClient.invalidateQueries({ queryKey: ["platform", "module-assignments"] });
+      void queryClient.invalidateQueries({ queryKey: ["platform", "module-matrix"] });
+    },
+    onError: failRequest,
+  });
+  const rows = requests.data?.data ?? [];
+
+  return (
+    <SectionCard title="Tenant module requests" description="Review add-on enablement and subscription upgrade requests submitted by tenant administrators. Approval changes module assignment only; subscription upgrades remain a separate billing decision.">
+      {requests.isLoading ? (
+        <div className="p-5"><Skeleton shape="text" className="h-10 w-full" /></div>
+      ) : requests.isError ? (
+        <div className="flex items-center justify-between gap-3 p-5">
+          <p role="alert" className="text-body-2-regular text-text-error-primary">Module requests could not be loaded.</p>
+          <Button variant="secondary" size="xs" onClick={() => void requests.refetch()}>Retry</Button>
+        </div>
+      ) : rows.length === 0 ? (
+        <EmptyState icon={RiBuilding2Line} title="No module requests" body="Requests from tenant administrators will appear here." />
+      ) : (
+        <ul className="divide-y divide-separator-border">
+          {rows.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-body-2-medium text-text-primary">{row.tenant_slug} · {row.module_code}</p>
+                <p className="text-caption-1-regular text-text-tertiary">{row.kind === "upgrade" ? "Subscription upgrade" : "Module enablement"} · {new Date(row.created_at).toLocaleString()}</p>
+                {row.message && <p className="mt-1 text-body-2-regular text-text-secondary">{row.message}</p>}
+              </div>
+              <StatusBadge tone={row.status === "approved" ? "success" : row.status === "rejected" ? "danger" : "warning"}>{row.status}</StatusBadge>
+              {row.status === "pending" && (
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" size="xs" disabled={decision.isPending} onClick={() => decision.mutate({ id: row.id, status: "rejected" })}>Reject</Button>
+                  <Button variant="primary" size="xs" disabled={decision.isPending} onClick={() => decision.mutate({ id: row.id, status: "approved" })}>Approve</Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </SectionCard>
+  );
+}
+
+function failRequest(error: unknown) {
+  toastApiError(error, "Unable to update module request");
 }
