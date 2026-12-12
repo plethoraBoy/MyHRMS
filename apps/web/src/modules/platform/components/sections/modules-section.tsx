@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RiBuilding2Line } from "@remixicon/react";
 
@@ -160,8 +161,18 @@ function ModuleRequestsSection() {
               <StatusBadge tone={row.status === "approved" ? "success" : row.status === "rejected" ? "danger" : "warning"}>{row.status}</StatusBadge>
               {row.status === "pending" && (
                 <div className="flex items-center gap-2">
+                  {row.kind === "upgrade" && (
+                    <Link
+                      href={"/platform/organizations/" + row.tenant_id}
+                      className="rounded-lg px-2 py-1 text-body-2-medium text-text-secondary underline-offset-2 hover:text-text-primary hover:underline"
+                    >
+                      Review billing
+                    </Link>
+                  )}
                   <Button variant="secondary" size="xs" disabled={decision.isPending} onClick={() => decision.mutate({ id: row.id, status: "rejected" })}>Reject</Button>
-                  <Button variant="primary" size="xs" disabled={decision.isPending} onClick={() => decision.mutate({ id: row.id, status: "approved" })}>Approve</Button>
+                  <Button variant="primary" size="xs" disabled={decision.isPending} onClick={() => decision.mutate({ id: row.id, status: "approved" })}>
+                    {row.kind === "upgrade" ? "Mark reviewed" : "Approve"}
+                  </Button>
                 </div>
               )}
             </li>
