@@ -132,7 +132,9 @@ pub(super) async fn apply(
     .await
     .map_err(|e| match &e {
         // Backstop for the check above: two concurrent requests cannot both land.
-        sqlx::Error::Database(db_err) if db_err.constraint() == Some("leave_requests_no_overlap") => {
+        sqlx::Error::Database(db_err)
+            if db_err.constraint() == Some("leave_requests_no_overlap") =>
+        {
             ApiError::Conflict("leave range overlaps an existing request".into())
         }
         _ => map_db_error(e),
