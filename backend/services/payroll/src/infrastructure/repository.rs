@@ -98,13 +98,16 @@ impl PayrollRepository for PgPayrollRepository {
         tenant: Uuid,
         on: NaiveDate,
     ) -> Result<Vec<SalaryComponent>, PayrollError> {
+        // One row per code: a redefined component leaves the old version
+        // effective, and two rows for the same code would collide on the
+        // payslip item unique key and abort the whole run.
         let rows: Vec<ComponentTuple> = sqlx::query_as(
-            r#"SELECT id, code, name, kind, calc_type, amount, percent
+            r#"SELECT DISTINCT ON (code) id, code, name, kind, calc_type, amount, percent
                FROM payroll.salary_components
                WHERE tenant_id = $1 AND is_active
                  AND effective_from <= $2
                  AND (effective_to IS NULL OR effective_to >= $2)
-               ORDER BY code"#,
+               ORDER BY code, effective_from DESC"#,
         )
         .bind(tenant)
         .bind(on)

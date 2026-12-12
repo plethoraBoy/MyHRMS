@@ -1,6 +1,7 @@
 mod categories;
 mod dto;
 mod health;
+mod posh;
 mod tickets;
 
 use axum::extract::Extension;
@@ -35,6 +36,7 @@ pub fn router_with_employee_url(
         employee_url,
         internal_token,
     };
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(health::healthz))
         .route(
@@ -67,12 +69,24 @@ pub fn router_with_employee_url(
             "/api/v1/servicedesk/tickets/{id}/comments",
             post(tickets::add_comment),
         )
+        .route(
+            "/api/v1/servicedesk/posh-cases",
+            get(posh::list_cases).post(posh::create_case),
+        )
+        .route(
+            "/api/v1/servicedesk/posh-cases/{id}/status",
+            post(posh::set_case_status),
+        )
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))
+        .layer(Extension(pools))
 }
 
 /// HR staff (or anyone granted `servicedesk.manage`) see and act on every ticket.

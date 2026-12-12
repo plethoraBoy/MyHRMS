@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { useAuth } from "@/stores/auth-store";
+import { activePreviewGrant } from "@/stores/preview-store";
 
 let inFlightRefresh: Promise<string | null> | null = null;
 
@@ -16,6 +17,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       // same-origin requests against the Next.js server.
       baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080",
       getToken: () => useAuth.getState().accessToken,
+      getSupportGrant: () => activePreviewGrant(),
       onUnauthorized: () => useAuth.getState().clear(),
       // Rotate the refresh token once per 401; concurrent failures share it
       // through the in-flight promise so the single-use token is not replayed.
@@ -32,7 +34,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
             });
             return data.access_token;
           } catch {
-            useAuth.getState().clear();
+            // Another tab rotated the shared token first (server answers 409
+            // and keeps the family alive): adopt its token instead of logging out.
+            const current = useAuth.getState();
+            if (current.refreshToken && current.refreshToken !== refreshToken && current.accessToken) {
+              return current.accessToken;
+            }
+            current.clear();
             return null;
           } finally {
             inFlightRefresh = null;

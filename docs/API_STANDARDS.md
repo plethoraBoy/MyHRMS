@@ -71,6 +71,10 @@ The gateway assigns or forwards `x-request-id` and returns it on the response.
 Services log it with the tenant and user ids. CORS allows `authorization`,
 `content-type`, `idempotency-key` and `x-request-id`.
 
+The gateway also propagates a W3C `traceparent`: a valid incoming value is
+reused, otherwise a new trace is started. Service access logs include the trace
+id. There is no span collector yet.
+
 ## OpenAPI
 
 Every service exposes its spec through `openapi.rs`; the platform console links

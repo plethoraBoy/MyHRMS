@@ -1,3 +1,4 @@
+mod benefits;
 mod dto;
 mod health;
 mod masters;
@@ -26,6 +27,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             .unwrap_or_else(|_| "http://employee:8083".into()),
         internal_token,
     };
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(health::healthz))
         .route("/api/v1/payroll/openapi.json", get(health::openapi_docs))
@@ -59,12 +61,28 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/payroll/statutory-settings",
             get(masters::list_statutory).post(masters::upsert_statutory),
         )
+        .route(
+            "/api/v1/payroll/benefits/plans",
+            get(benefits::list_plans).post(benefits::create_plan),
+        )
+        .route(
+            "/api/v1/payroll/benefits/enrollments",
+            get(benefits::list_enrollments).post(benefits::create_enrollment),
+        )
+        .route(
+            "/api/v1/payroll/benefits/enrollments/{id}/status",
+            post(benefits::set_enrollment_status),
+        )
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))
+        .layer(Extension(pools))
 }
 
 fn to_api(error: PayrollError) -> ApiError {

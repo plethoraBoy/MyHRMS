@@ -436,6 +436,8 @@
 
 .dark {
   /* Foreground */
+  --color-text-secondary:             var(--color-neutral-400);
+  --color-state-success-text:         var(--color-lime-400);
   --color-foreground-full:            var(--color-neutral-700);
   --color-foreground-icon-primary:    var(--color-neutral-50);
   --color-foreground-icon-hover:      var(--color-white);

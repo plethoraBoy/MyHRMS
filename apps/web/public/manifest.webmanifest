@@ -1,0 +1,20 @@
+{
+  "name": "MyHRMS",
+  "short_name": "MyHRMS",
+  "description": "Enterprise HRMS — employee self-service, manager approvals and HR operations.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b1220",
+  "theme_color": "#0b1220",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

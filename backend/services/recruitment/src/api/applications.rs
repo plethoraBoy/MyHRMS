@@ -118,17 +118,21 @@ pub(super) async fn move_stage(
             from.key, to.key
         )));
     }
+    // Compare-and-set on the stage we validated: a concurrent move must not
+    // be silently overwritten (or skip stages).
     let row = sqlx::query_as::<_, ApplicationRow>(
         r#"UPDATE recruit.applications SET stage = $3, updated_at = now()
-           WHERE id = $1 AND tenant_id = $2
+           WHERE id = $1 AND tenant_id = $2 AND stage = $4
            RETURNING id, requisition_id, candidate_id, stage, created_at"#,
     )
     .bind(id)
     .bind(tenant)
     .bind(&to.key)
-    .fetch_one(&db)
+    .bind(&current)
+    .fetch_optional(&db)
     .await
-    .map_err(map_db_error)?;
+    .map_err(map_db_error)?
+    .ok_or_else(|| ApiError::Conflict("the application moved meanwhile; reload".into()))?;
     Ok(Json(ApiResponse::new(row)))
 }
 

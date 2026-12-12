@@ -2,6 +2,7 @@ mod categories;
 mod claims;
 mod dto;
 mod health;
+mod travel;
 
 use axum::extract::Extension;
 use axum::routing::{get, post};
@@ -36,6 +37,7 @@ pub fn router_with_employee_url(
         employee_url,
         internal_token,
     };
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(health::healthz))
         .route("/api/v1/expenses/openapi.json", get(health::openapi_docs))
@@ -57,12 +59,24 @@ pub fn router_with_employee_url(
             "/api/v1/expenses/claims/{id}/status",
             post(claims::set_status),
         )
+        .route(
+            "/api/v1/expenses/travel",
+            get(travel::list_travel).post(travel::create_travel),
+        )
+        .route(
+            "/api/v1/expenses/travel/{id}/status",
+            post(travel::set_travel_status),
+        )
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))
+        .layer(Extension(pools))
 }
 
 async fn resolve_employee_id(clients: &Clients, tenant: Uuid, user_id: Uuid) -> Option<Uuid> {

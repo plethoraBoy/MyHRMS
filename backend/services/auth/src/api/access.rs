@@ -258,6 +258,11 @@ pub(super) async fn grant_all_permissions(
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     require(&user, "auth.access.manage")?;
+    // Granting every permission is a super-admin act; tenant_admin holds this
+    // manage permission too but must not be able to escalate itself.
+    if !user.has_role("super_admin") {
+        return Err(ApiError::Forbidden);
+    }
     ensure_tenant_user(&db, user.tenant_id(), id).await?;
     sqlx::query(
         r#"INSERT INTO auth.user_permissions (user_id, permission_code, granted_by)
@@ -392,6 +397,10 @@ pub(super) async fn create_role(
                 .map_err(map_db_error)?;
         if known.is_none() {
             return Err(ApiError::Validation(format!("unknown permission: {code}")));
+        }
+        // A role creator may only hand out permissions it already holds.
+        if !user.has(code) {
+            return Err(ApiError::Forbidden);
         }
     }
     let mut tx = db.begin().await.map_err(map_db_error)?;

@@ -11,6 +11,27 @@ use super::Clients;
 use super::dto::{CreateEmployeeRequest, Employee, EmployeeQuery, StatusRequest, TransferRequest};
 use crate::policy::is_manager_only;
 
+/// Best-effort compensation: remove a login account provisioned for an
+/// employee create that ultimately failed. Failures are logged, never hidden.
+async fn compensate_login(clients: &Clients, user_id: Option<Uuid>, tenant_id: Uuid) {
+    let Some(uid) = user_id else { return };
+    let result = reqwest::Client::new()
+        .delete(format!(
+            "{}/internal/users/{}?tenant_id={}",
+            clients.auth_url, uid, tenant_id
+        ))
+        .header("x-internal-token", &clients.internal_token)
+        .send()
+        .await;
+    match result {
+        Ok(response) if response.status().is_success() => {}
+        Ok(response) => {
+            tracing::warn!(user_id = %uid, status = %response.status(), "login compensation delete rejected")
+        }
+        Err(e) => tracing::warn!(error = %e, user_id = %uid, "login compensation delete failed"),
+    }
+}
+
 pub(super) async fn create_employee(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -84,8 +105,8 @@ pub(super) async fn create_employee(
         }
     }
 
-    // shortcut: if the following employee insert fails, the provisioned login user
-    // remains orphaned; add a compensating delete when user provisioning is transactional.
+    // The login account is provisioned before the employee row (two databases,
+    // no shared transaction), so every failure below compensates by deleting it.
     let mut user_id = None;
     if let Some(email) = body.account_email {
         let password = body.account_password.ok_or_else(|| {
@@ -148,22 +169,47 @@ pub(super) async fn create_employee(
     .bind(body.department_id)
     .bind(body.manager_id)
     .fetch_one(&db)
-    .await
-    .map_err(map_db_error)?;
+    .await;
+    let row = match row {
+        Ok(row) => row,
+        Err(e) => {
+            compensate_login(&clients, user_id, user.tenant_id()).await;
+            return Err(map_db_error(e));
+        }
+    };
 
-    let mut tx = db.begin().await.map_err(map_db_error)?;
-    record_history(&mut *tx, &row, "create", body.joining_date).await?;
-    enqueue_event(
-        &mut *tx,
-        row.tenant_id,
-        "employee",
-        row.id,
-        "employee.created",
-        serde_json::json!({ "employee_id": row.id, "number": row.employee_number }),
-    )
-    .await
-    .map_err(map_db_error)?;
-    tx.commit().await.map_err(map_db_error)?;
+    let persisted = async {
+        let mut tx = db.begin().await.map_err(map_db_error)?;
+        record_history(&mut *tx, &row, "create", body.joining_date).await?;
+        enqueue_event(
+            &mut *tx,
+            row.tenant_id,
+            "employee",
+            row.id,
+            "employee.created",
+            serde_json::json!({ "employee_id": row.id, "number": row.employee_number }),
+        )
+        .await
+        .map_err(map_db_error)?;
+        tx.commit().await.map_err(map_db_error)?;
+        Ok::<(), ApiError>(())
+    }
+    .await;
+    if let Err(e) = persisted {
+        // Without this the row survives with a deleted user and blocks a retry.
+        let _ = sqlx::query("DELETE FROM emp.employment_history WHERE tenant_id = $1 AND employee_id = $2")
+            .bind(user.tenant_id())
+            .bind(row.id)
+            .execute(&db)
+            .await;
+        let _ = sqlx::query("DELETE FROM emp.employees WHERE id = $1 AND tenant_id = $2")
+            .bind(row.id)
+            .bind(user.tenant_id())
+            .execute(&db)
+            .await;
+        compensate_login(&clients, user_id, user.tenant_id()).await;
+        return Err(e);
+    }
 
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }

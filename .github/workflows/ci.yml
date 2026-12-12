@@ -40,6 +40,10 @@ jobs:
       - name: Tests
         env:
           DATABASE_URL: postgres://hrms:ci-only-password@localhost:5432/hrms
+          JWT_SECRET: ci-only-jwt-secret-at-least-32-bytes
+          INTERNAL_SERVICE_TOKEN: ci-only-internal-token
+          HRMS_SECRET_KEY: ci-only-encryption-key
+          PLATFORM_TENANT_SLUG: platform
         run: cargo test --workspace
 
   frontend:
@@ -52,4 +56,5 @@ jobs:
       - run: corepack enable
       - run: yarn install --immutable
       - run: yarn workspace web typecheck
+      - run: yarn workspace web test
       - run: yarn workspace web build

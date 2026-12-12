@@ -35,19 +35,22 @@ fn tenant_host() -> String {
     env("TENANT_DB_HOST").unwrap_or_else(|| "localhost".into())
 }
 
-/// Key used for credential encryption. In production set HRMS_SECRET_KEY
-/// (a secrets-manager value). The development fallback is derived from the
-/// master connection string and logged as insecure.
-fn secret_key() -> String {
+/// Key used for credential encryption. Production must supply HRMS_SECRET_KEY
+/// from a secrets manager; the derived development key is only for local runs.
+fn secret_key() -> Result<String, ApiError> {
     if let Some(key) = env("HRMS_SECRET_KEY") {
-        return key;
+        return Ok(key);
+    }
+    if crate::is_production() {
+        tracing::error!("HRMS_SECRET_KEY is required in production");
+        return Err(ApiError::Internal);
     }
     tracing::warn!("HRMS_SECRET_KEY is not set; using a development-only encryption key");
-    format!("dev:{}", database_url())
+    Ok(format!("dev:{}", database_url()))
 }
 
 pub async fn encrypt_secret(master: &Db, plaintext: &str) -> Result<String, ApiError> {
-    let key = secret_key();
+    let key = secret_key()?;
     let encrypted: String = sqlx::query_scalar("SELECT encode(pgp_sym_encrypt($1, $2), 'base64')")
         .bind(plaintext)
         .bind(key)
@@ -62,13 +65,29 @@ pub async fn resolve_secret(master: &Db, secret_ref: &str) -> Result<String, Api
         return env(name).ok_or(ApiError::Internal);
     }
     if let Some(encrypted) = secret_ref.strip_prefix("enc:") {
-        let key = secret_key();
-        return sqlx::query_scalar("SELECT pgp_sym_decrypt(decode($1, 'base64'), $2)")
+        // Rotation: new credentials use HRMS_SECRET_KEY, old ones may still be
+        // encrypted with HRMS_SECRET_KEY_PREVIOUS until they are re-encrypted.
+        let mut keys = vec![secret_key()?];
+        if let Some(previous) = env("HRMS_SECRET_KEY_PREVIOUS") {
+            keys.push(previous);
+        }
+        for key in keys {
+            match sqlx::query_scalar::<_, String>(
+                "SELECT pgp_sym_decrypt(decode($1, 'base64'), $2)",
+            )
             .bind(encrypted)
             .bind(key)
             .fetch_one(master)
             .await
-            .map_err(map_db_error);
+            {
+                Ok(value) => return Ok(value),
+                Err(error) => {
+                    tracing::warn!(error = %error, "tenant credential decryption failed with one key");
+                }
+            }
+        }
+        tracing::error!("tenant credential could not be decrypted with the configured keys");
+        return Err(ApiError::Internal);
     }
     Err(ApiError::Internal)
 }
@@ -349,6 +368,25 @@ async fn create_tenant_database(
         .execute(admin)
         .await
         .map_err(|e| e.to_string())?;
+    } else {
+        // Resumable provisioning: a reused local server/volume may already
+        // hold this database under a previous role (e.g. container recreated
+        // after external removal). Reclaim ownership so migrations run.
+        let owner: Option<String> = sqlx::query_scalar(
+            "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = $1",
+        )
+        .bind(db_name)
+        .fetch_optional(admin)
+        .await
+        .map_err(|e| e.to_string())?;
+        if owner.as_deref() != Some(role.as_str()) {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "ALTER DATABASE \"{db_name}\" OWNER TO \"{role}\""
+            )))
+            .execute(admin)
+            .await
+            .map_err(|e| e.to_string())?;
+        }
     }
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "REVOKE ALL ON DATABASE \"{db_name}\" FROM PUBLIC"

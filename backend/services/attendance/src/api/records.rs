@@ -80,13 +80,13 @@ pub(super) async fn check_out(
         r#"SELECT id, employee_id, work_date, check_in_at, check_out_at, status, source,
                   worked_minutes, notes, created_at, updated_at
            FROM att.attendance_records
-           WHERE tenant_id = $1 AND employee_id = $2 AND work_date = $3 AND check_in_at IS NOT NULL
+           WHERE tenant_id = $1 AND employee_id = $2 AND check_in_at IS NOT NULL
              AND check_out_at IS NULL
+           ORDER BY check_in_at DESC
            FOR UPDATE"#,
     )
     .bind(tenant)
     .bind(employee.id)
-    .bind(Utc::now().date_naive())
     .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?

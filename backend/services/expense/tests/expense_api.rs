@@ -104,6 +104,16 @@ async fn send(
     )
 }
 
+async fn seed_tenant(db: &PgPool, tenant: Uuid, slug: &str) {
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, $2, $3)")
+        .bind(tenant)
+        .bind(slug)
+        .bind(slug)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
 fn app(db: PgPool, employee_url: String) -> Router {
     api::router_with_employee_url(db, jwt_config(), INTERNAL.into(), employee_url)
 }
@@ -111,6 +121,7 @@ fn app(db: PgPool, employee_url: String) -> Router {
 #[sqlx::test(migrations = "../../migrations")]
 async fn claim_totals_and_category_limits(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant, "expense-co").await;
     let user = Uuid::new_v4();
     let url = stub_employee_service(Stub {
         employee: Uuid::new_v4(),
@@ -188,7 +199,9 @@ async fn claim_totals_and_category_limits(db: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn approval_flow_permissions_and_scope(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant, "expense-co").await;
     let other_tenant = Uuid::new_v4();
+    seed_tenant(&db, other_tenant, "expense-other").await;
     let employee = Uuid::new_v4();
     let user = Uuid::new_v4();
     let manager_user = Uuid::new_v4();
@@ -304,4 +317,151 @@ async fn approval_flow_permissions_and_scope(db: PgPool) {
         StatusCode::CONFLICT,
         "reimbursed is final"
     );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn travel_request_lifecycle_and_approval(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Travel Co', 'travel-co')")
+        .bind(tenant)
+        .execute(&db)
+        .await
+        .unwrap();
+    let company_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1, 'Travel Co', 'IN') RETURNING id",
+    )
+    .bind(tenant)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    let employee = Uuid::new_v4();
+    let me_user = Uuid::new_v4();
+    let manager_user = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO emp.employees (id, tenant_id, employee_number, first_name, last_name, joining_date, designation, company_id) \
+         VALUES ($1, $2, 'E-1', 'Ada', 'Lovelace', '2026-01-05', 'Engineer', $3)",
+    )
+    .bind(employee)
+    .bind(tenant)
+    .bind(company_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let url = stub_employee_service(Stub {
+        employee,
+        outsider_employee: Uuid::new_v4(),
+        outsider_user: Uuid::new_v4(),
+        manager_employee: Uuid::new_v4(),
+        manager_user,
+    })
+    .await;
+    let me = token(
+        tenant,
+        me_user,
+        &["employee"],
+        &["expense.view", "expense.submit"],
+    );
+    let manager = token(
+        tenant,
+        manager_user,
+        &["manager"],
+        &["expense.view", "expense.approve"],
+    );
+
+    let (status, _travel) = send(
+        app(db.clone(), url.clone()),
+        "POST",
+        "/api/v1/expenses/travel",
+        &me,
+        Some(json!({
+            "purpose": "Client workshop",
+            "destination": "Bengaluru",
+            "travel_start": "2026-12-20",
+            "travel_end": "2026-12-19",
+            "estimated_cost": "20000.00"
+        })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "end before start refused"
+    );
+
+    let (status, travel) = send(
+        app(db.clone(), url.clone()),
+        "POST",
+        "/api/v1/expenses/travel",
+        &me,
+        Some(json!({
+            "purpose": "Client workshop",
+            "destination": "Bengaluru",
+            "travel_start": "2026-12-20",
+            "travel_end": "2026-12-22",
+            "estimated_cost": "20000.00"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{travel}");
+    let travel_id = travel["data"]["id"].as_str().unwrap().to_string();
+
+    let set_status = |token: String, status: &'static str, extra: Value| {
+        let app = app(db.clone(), url.clone());
+        let travel_id = travel_id.clone();
+        async move {
+            let mut body = json!({ "status": status });
+            body.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().cloned().unwrap_or_default());
+            send(
+                app,
+                "POST",
+                &format!("/api/v1/expenses/travel/{travel_id}/status"),
+                &token,
+                Some(body),
+            )
+            .await
+        }
+    };
+
+    assert_eq!(
+        set_status(me.clone(), "approved", json!({})).await.0,
+        StatusCode::CONFLICT,
+        "draft cannot be approved directly"
+    );
+    assert_eq!(
+        set_status(me.clone(), "submitted", json!({})).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        set_status(me.clone(), "approved", json!({})).await.0,
+        StatusCode::FORBIDDEN,
+        "owner cannot approve own trip"
+    );
+    assert_eq!(
+        set_status(
+            manager.clone(),
+            "approved",
+            json!({ "decision_note": "Safe travels" })
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        set_status(me.clone(), "completed", json!({})).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "actual cost required"
+    );
+    let (status, done) = set_status(
+        me.clone(),
+        "completed",
+        json!({ "actual_cost": "18500.00" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["data"]["status"], "completed");
+    assert_eq!(done["data"]["decision_note"], "Safe travels");
 }

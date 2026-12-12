@@ -18,10 +18,17 @@ mod platform_organizations;
 use platform_infrastructure::*;
 use platform_organizations::*;
 
+mod ai;
+mod assets;
 mod billing;
+mod builders;
+mod documents;
+mod modules;
 mod settings;
 mod support;
 mod tenant;
+mod tenant_settings;
+mod workforce;
 use billing::*;
 use settings::*;
 use support::*;
@@ -77,6 +84,7 @@ fn validate_slug(slug: &str) -> ApiResult<String> {
 }
 
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(healthz))
         .route("/health/live", get(healthz))
@@ -90,6 +98,158 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route(
             "/api/v1/organization/departments",
             post(create_department).get(list_departments),
+        )
+        .route(
+            "/api/v1/organization/settings",
+            get(tenant_settings::list_settings).put(tenant_settings::put_settings),
+        )
+        .route(
+            "/api/v1/organization/modules",
+            get(modules::list_tenant_modules),
+        )
+        .route(
+            "/api/v1/organization/module-requests",
+            post(modules::create_module_request),
+        )
+        .route(
+            "/api/v1/assets",
+            post(assets::create_asset).get(assets::list_assets),
+        )
+        .route("/api/v1/assets/{id}", get(assets::get_asset))
+        .route("/api/v1/assets/{id}/assign", post(assets::assign_asset))
+        .route("/api/v1/assets/{id}/return", post(assets::return_asset))
+        .route("/api/v1/assets/{id}/status", post(assets::set_asset_status))
+        .route(
+            "/api/v1/assets/{id}/assignments",
+            get(assets::list_asset_assignments),
+        )
+        .route(
+            "/api/v1/workforce/positions",
+            post(workforce::create_position).get(workforce::list_positions),
+        )
+        .route(
+            "/api/v1/workforce/positions/{id}",
+            patch(workforce::update_position),
+        )
+        .route(
+            "/api/v1/workforce/contractors",
+            post(workforce::create_contractor).get(workforce::list_contractors),
+        )
+        .route(
+            "/api/v1/workforce/contractors/{id}/status",
+            post(workforce::set_contractor_status),
+        )
+        .route(
+            "/api/v1/documents",
+            post(documents::create_document).get(documents::list_documents),
+        )
+        .route(
+            "/api/v1/documents/signature-requests/mine",
+            get(documents::my_signature_requests),
+        )
+        .route(
+            "/api/v1/documents/{id}/versions",
+            get(documents::list_versions).post(documents::add_version),
+        )
+        .route(
+            "/api/v1/documents/{id}/versions/{version}/content",
+            get(documents::download_version),
+        )
+        .route(
+            "/api/v1/documents/templates",
+            get(documents::list_templates).post(documents::create_template),
+        )
+        .route(
+            "/api/v1/documents/templates/{id}/generate",
+            post(documents::generate_from_template),
+        )
+        .route(
+            "/api/v1/documents/{id}/signature-requests",
+            get(documents::list_signature_requests).post(documents::create_signature_request),
+        )
+        .route(
+            "/api/v1/documents/signature-requests/{id}/respond",
+            post(documents::respond_signature),
+        )
+        .route(
+            "/api/v1/ai/settings",
+            get(ai::get_settings).put(ai::put_settings),
+        )
+        .route("/api/v1/ai/duplicates", get(ai::duplicates))
+        .route("/api/v1/ai/payroll-anomalies", get(ai::payroll_anomalies))
+        .route(
+            "/api/v1/ai/attendance-anomalies",
+            get(ai::attendance_anomalies),
+        )
+        .route("/api/v1/ai/attrition", get(ai::attrition))
+        .route("/api/v1/ai/skills-gap", post(ai::skills_gap))
+        .route("/api/v1/ai/survey-sentiment", post(ai::survey_sentiment))
+        .route("/api/v1/ai/case-classify", post(ai::case_classify))
+        .route("/api/v1/ai/document-classify", post(ai::document_classify))
+        .route(
+            "/api/v1/ai/interview-questions",
+            post(ai::interview_questions),
+        )
+        .route("/api/v1/ai/candidate-summary", post(ai::candidate_summary))
+        .route("/api/v1/ai/policy-ask", post(ai::policy_ask))
+        .route("/api/v1/ai/resume-extract", post(ai::resume_extract))
+        .route("/api/v1/ai/letter", post(ai::letter))
+        .route(
+            "/api/v1/ai/document-intelligence",
+            post(ai::document_intelligence),
+        )
+        .route("/api/v1/ai/nl-report", post(ai::nl_report))
+        .route(
+            "/api/v1/ai/analytics-explanation",
+            get(ai::analytics_explanation),
+        )
+        .route("/api/v1/ai/workflow-suggest", post(ai::workflow_suggest))
+        .route(
+            "/api/v1/forms",
+            post(builders::create_form).get(builders::list_forms),
+        )
+        .route(
+            "/api/v1/forms/{id}/submissions",
+            post(builders::submit_form).get(builders::list_submissions),
+        )
+        .route("/api/v1/reports/presets", get(builders::list_presets))
+        .route("/api/v1/reports/execute", post(builders::execute_report))
+        .route(
+            "/api/v1/reports",
+            post(builders::save_report).get(builders::list_saved_reports),
+        )
+        .route(
+            "/api/v1/reports/{id}/execute",
+            post(builders::execute_saved_report),
+        )
+        .route(
+            "/api/v1/dashboards",
+            post(builders::create_dashboard).get(builders::list_dashboards),
+        )
+        .route(
+            "/api/v1/dashboards/{id}/execute",
+            post(builders::execute_dashboard),
+        )
+        .route(
+            "/api/v1/workflows",
+            post(builders::create_workflow).get(builders::list_workflows),
+        )
+        .route(
+            "/api/v1/workflows/{id}/instances",
+            post(builders::start_instance),
+        )
+        .route(
+            "/api/v1/workflows/{id}/publish",
+            post(builders::publish_workflow),
+        )
+        .route("/api/v1/workflow-instances", get(builders::list_instances))
+        .route(
+            "/api/v1/workflow-instances/{id}/history",
+            get(builders::instance_history),
+        )
+        .route(
+            "/api/v1/workflow-instances/{id}/advance",
+            post(builders::advance_instance),
         )
         .route("/internal/companies/{id}", get(internal_company))
         .route(
@@ -221,9 +381,17 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
+        // TenantPools must be inside the router as well as in main(): without
+        // it the middleware (and its entitlement checks) silently no-ops,
+        // which is how tests missed entitlement regressions. main() layers
+        // its own pools around this; both wrap the same master pool.
+        .layer(Extension(pools))
 }
 
 /// Prometheus-style pool/database metrics for observability dashboards.
@@ -335,12 +503,9 @@ async fn platform_service_health(
     Ok(Json(ApiResponse::new(rows)))
 }
 
-async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await {
-        StatusCode::OK
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    }
+/// Liveness: process up only. readyz verifies the database.
+async fn healthz() -> StatusCode {
+    StatusCode::OK
 }
 async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
     if health(&db).await {

@@ -115,3 +115,49 @@ pub(super) async fn list_certifications(
             .collect(),
     )))
 }
+
+/// Compliance calendar feed: certifications expiring within 90 days or
+/// already expired, scoped like the certifications list.
+pub(super) async fn upcoming_compliance(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
+) -> ApiResult<Json<ApiResponse<Vec<serde_json::Value>>>> {
+    require(&user, "learning.view")?;
+    let scope = scope(&clients, &user).await?;
+    let ids = scope.clone().unwrap_or_default();
+    let rows = sqlx::query_as::<_, CertificationRow>(
+        r#"SELECT id, employee_id, name, issuer, issued_on, expires_on, created_at
+           FROM learn.certifications
+           WHERE tenant_id = $1
+             AND ($2::boolean = true OR employee_id = ANY($3))
+             AND expires_on IS NOT NULL
+             AND expires_on <= CURRENT_DATE + INTERVAL '90 days'
+           ORDER BY expires_on LIMIT 200"#,
+    )
+    .bind(user.tenant_id())
+    .bind(scope.is_none())
+    .bind(&ids)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let today = Utc::now().date_naive();
+    Ok(Json(ApiResponse::new(
+        rows.into_iter()
+            .map(|row| {
+                let state = certification_state(row.expires_on, today);
+                serde_json::json!({
+                    "id": row.id, "employee_id": row.employee_id, "name": row.name,
+                    "issuer": row.issuer, "expires_on": row.expires_on,
+                    "days_remaining": row.expires_on.map(|d| (d - today).num_days()),
+                    "state": match state {
+                        CertificationState::Valid => "valid",
+                        CertificationState::ExpiringSoon { .. } => "expiring_soon",
+                        CertificationState::Expired => "expired",
+                        CertificationState::NoExpiry => "no_expiry",
+                    }
+                })
+            })
+            .collect(),
+    )))
+}

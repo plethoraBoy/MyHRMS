@@ -167,7 +167,7 @@ pub(super) async fn submit_manager(
     let row = sqlx::query_as::<_, ReviewRow>(
         r#"UPDATE perf.reviews
            SET manager_assessment = $3, rating = $4, status = $5, updated_at = now()
-           WHERE id = $1 AND tenant_id = $2
+           WHERE id = $1 AND tenant_id = $2 AND status = $6
            RETURNING id, cycle_id, employee_id, reviewer_id, self_assessment, manager_assessment, rating, status, created_at"#,
     )
     .bind(id)
@@ -175,9 +175,11 @@ pub(super) async fn submit_manager(
     .bind(non_empty(&body.manager_assessment, "manager_assessment")?)
     .bind(body.rating)
     .bind(ReviewStatus::Completed.as_str())
-    .fetch_one(&mut *tx)
+    .bind(&review.status)
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(map_db_error)?;
+    .map_err(map_db_error)?
+    .ok_or_else(|| ApiError::Conflict("review was completed meanwhile".into()))?;
     enqueue_event(
         &mut *tx,
         user.tenant_id(),

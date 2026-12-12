@@ -70,6 +70,13 @@ export function useNotifications(params: { unread?: boolean; page?: number; per_
   });
 }
 
+export function useNotificationPreferences() {
+  return useQuery({
+    queryKey: ["notifications", "preferences"],
+    queryFn: () => api.notificationPreferences(),
+  });
+}
+
 export function useUnreadNotificationCount() {
   return useQuery({
     queryKey: ["notifications", "unread-count"],
@@ -467,6 +474,138 @@ export function useSupportAccessGrants(enabled = true) {
   return useQuery({
     queryKey: ["platform", "support-access-grants"],
     queryFn: () => api.platformSupportAccessGrants(),
+    enabled,
+  });
+}
+
+export function useAssets(params: { status?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["assets", params], queryFn: () => api.assets(params) });
+}
+
+export function useWorkforcePositions(params: { company_id?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["workforce", "positions", params], queryFn: () => api.workforcePositions(params) });
+}
+
+export function useContractors(params: { company_id?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["workforce", "contractors", params], queryFn: () => api.contractors(params) });
+}
+
+export function useRecognitions(params: { page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["engagement", "recognitions", params], queryFn: () => api.recognitions(params) });
+}
+
+export function useEngagementSurveys() {
+  return useQuery({ queryKey: ["engagement", "surveys"], queryFn: () => api.engagementSurveys() });
+}
+
+export function useEmployeeSkills(employeeId: string | null) {
+  return useQuery({
+    queryKey: ["performance", "skills", employeeId],
+    queryFn: () => api.employeeSkills(employeeId as string),
+    enabled: employeeId !== null,
+  });
+}
+
+export function useSuccessionPlans() {
+  return useQuery({ queryKey: ["performance", "succession"], queryFn: () => api.successionPlans() });
+}
+
+export function useBenefitPlans() {
+  return useQuery({ queryKey: ["benefits", "plans"], queryFn: () => api.benefitPlans() });
+}
+
+export function useBenefitEnrollments(params: { employee_id?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["benefits", "enrollments", params], queryFn: () => api.benefitEnrollments(params) });
+}
+
+export function usePoshCases(params: { status?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["posh", "cases", params], queryFn: () => api.poshCases(params) });
+}
+
+export function useDocuments(params: { category?: string; search?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["documents", params], queryFn: () => api.documents(params) });
+}
+
+export function useTravelRequests(params: { status?: string; page?: number; per_page?: number } = {}) {
+  return useQuery({ queryKey: ["expenses", "travel", params], queryFn: () => api.travelRequests(params) });
+}
+
+export function useLeaveDelegations() {
+  return useQuery({ queryKey: ["leave", "delegations"], queryFn: () => api.leaveDelegations() });
+}
+
+export function useComplianceCalendar(enabled = true) {
+  return useQuery({
+    queryKey: ["learning", "compliance"],
+    queryFn: () => api.complianceCalendar(),
+    enabled,
+  });
+}
+
+export function useDynamicForms() {
+  return useQuery({ queryKey: ["forms"], queryFn: () => api.dynamicForms() });
+}
+
+export function useSavedReports(enabled = true) {
+  return useQuery({ queryKey: ["reports", "saved"], queryFn: () => api.savedReports(), enabled });
+}
+
+export function useDashboards(enabled = true) {
+  return useQuery({ queryKey: ["reports", "dashboards"], queryFn: () => api.dashboards(), enabled });
+}
+
+export function useWorkflows() {
+  return useQuery({ queryKey: ["workflows"], queryFn: () => api.workflows() });
+}
+
+export function useWorkflowInstances() {
+  return useQuery({ queryKey: ["workflows", "instances"], queryFn: () => api.workflowInstances() });
+}
+
+export function useDocumentTemplates(enabled = true) {
+  return useQuery({
+    queryKey: ["documents", "templates"],
+    queryFn: () => api.documentTemplates(),
+    enabled,
+  });
+}
+
+export function useTenantSettings(enabled = true) {
+  return useQuery({
+    queryKey: ["tenant", "settings"],
+    queryFn: () => api.tenantSettings(),
+    enabled,
+  });
+}
+
+export function useCustomFieldDefinitions(enabled = true) {
+  return useQuery({
+    queryKey: ["employees", "custom-field-definitions"],
+    queryFn: () => api.customFieldDefinitions(),
+    enabled,
+  });
+}
+
+export function useTenantModules(enabled = true) {
+  return useQuery({
+    queryKey: ["tenant", "modules"],
+    queryFn: () => api.tenantModules(),
+    enabled,
+  });
+}
+
+export function useAiSettings(enabled = true) {
+  return useQuery({
+    queryKey: ["ai", "settings"],
+    queryFn: () => api.aiSettings(),
+    enabled,
+  });
+}
+
+export function useNotificationTemplates(enabled = true) {
+  return useQuery({
+    queryKey: ["notifications", "templates"],
+    queryFn: () => api.notificationTemplates(),
     enabled,
   });
 }

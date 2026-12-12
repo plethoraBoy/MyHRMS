@@ -705,3 +705,82 @@ async fn refresh_tokens_rotate_and_reuse_revokes_the_family(db: PgPool) {
         "rotated token is revoked too"
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn update_me_and_change_password(db: PgPool) {
+    let tenant = seed_tenant(&db, "acme").await;
+    let user = seed_user(&db, tenant, "employee@acme.test", &["employee"]).await;
+    let token = token_for(tenant, user, &["employee"], &[]);
+
+    let (status, body) = send_json(
+        app(db.clone()),
+        "PATCH",
+        "/api/v1/auth/me",
+        Some(&token),
+        Some(serde_json::json!({
+            "full_name": "Ada Lovelace",
+            "job_title": "HR Manager",
+            "language": "de",
+            "timezone": "Europe/Berlin",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["full_name"], "Ada Lovelace");
+    assert_eq!(body["data"]["job_title"], "HR Manager");
+    assert_eq!(body["data"]["timezone"], "Europe/Berlin");
+
+    // Wrong current password is rejected; the right one rotates the hash and
+    // kills existing refresh sessions.
+    let (status, _) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/change-password",
+        serde_json::json!({ "current_password": "nope-nope-nope", "new_password": "new-password-456" }),
+    )
+    .await;
+    // No Authorization header on post_json: 401 before the password check.
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/change-password",
+        Some(&token),
+        Some(serde_json::json!({ "current_password": "nope-nope-nope", "new_password": "new-password-456" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, body) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/change-password",
+        Some(&token),
+        Some(
+            serde_json::json!({ "current_password": PASSWORD, "new_password": "new-password-456" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, _) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("acme", "employee@acme.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "old password no longer works"
+    );
+
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("acme", "employee@acme.test", "new-password-456"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["full_name"], "Ada Lovelace");
+}

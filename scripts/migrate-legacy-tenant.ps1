@@ -24,11 +24,13 @@ param(
     [Parameter(Mandatory = $true)][string]$TenantId,
     [string]$CheckpointFile,
     [string]$DbUser = "hrms",
+    [string]$DockerContext = "kiri",
     [switch]$ReconcileOnly
 )
 
 $ErrorActionPreference = "Stop"
-$docker = @("--context", "kiri")
+$docker = @("--context", $DockerContext)
+$script:failed = 0
 if (-not $CheckpointFile) {
     $CheckpointFile = Join-Path $env:TEMP "hrms-legacy-migration-$TenantId.json"
 }
@@ -83,10 +85,10 @@ foreach ($table in $tables) {
         # stdin (which normalizes line endings and corrupts COPY text format).
         $dataFile = Join-Path $env:TEMP "hrms-migration-row.txt"
         $dumpSql = "COPY (SELECT * FROM $table WHERE tenant_id = '$TenantId') TO STDOUT"
-        $dumpCmd = "docker --context kiri exec $SourceContainer psql -U $DbUser -d $SourceDatabase -q -c `"$dumpSql`" > `"$dataFile`""
+        $dumpCmd = "docker --context $DockerContext exec $SourceContainer psql -U $DbUser -d $SourceDatabase -q -c `"$dumpSql`" > `"$dataFile`""
         cmd /c $dumpCmd
         if ($LASTEXITCODE -ne 0) { throw "dump failed for $table" }
-        $loadCmd = "docker --context kiri exec -i $TargetContainer psql -U $DbUser -d $TargetDatabase -q -v ON_ERROR_STOP=1 -c `"SET session_replication_role = replica`" -c `"DELETE FROM $table WHERE tenant_id = '$TenantId'`" -c `"COPY $table FROM STDIN`" < `"$dataFile`""
+        $loadCmd = "docker --context $DockerContext exec -i $TargetContainer psql -U $DbUser -d $TargetDatabase -q -v ON_ERROR_STOP=1 -c `"SET session_replication_role = replica`" -c `"DELETE FROM $table WHERE tenant_id = '$TenantId'`" -c `"COPY $table FROM STDIN`" < `"$dataFile`""
         cmd /c $loadCmd
         if ($LASTEXITCODE -ne 0) { throw "load failed for $table" }
         Remove-Item $dataFile -Force
@@ -99,11 +101,13 @@ foreach ($table in $tables) {
         Write-Output "PASS $table ($sourceCount rows)"
     } else {
         Write-Output "FAIL $table source=$sourceCount target=$targetCount"
+        $script:failed++
     }
     $checkpoint[$table] = $sourceCount
 }
 
 $checkpoint | ConvertTo-Json | Set-Content -Encoding utf8 $CheckpointFile
 Write-Output "Checkpoint: $CheckpointFile"
-Write-Output "DONE"
+Write-Output "DONE ($script:failed table(s) failed reconciliation)"
+if ($script:failed -gt 0) { exit 1 }
 

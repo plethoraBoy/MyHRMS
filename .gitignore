@@ -16,3 +16,6 @@ test-results/
 .playwright-mcp/
 backend/backups/
 backend/generated/
+.bla-hardened/
+backend/release/
+.blarc

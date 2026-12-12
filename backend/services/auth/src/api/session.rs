@@ -1,15 +1,25 @@
 use axum::Json;
 use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
 use hrms_database::{Db, map_db_error};
-use hrms_security::{AuthUser, JwtConfig, verify_password};
+use hrms_security::{AuthUser, JwtConfig, hash_password, verify_password};
 use uuid::Uuid;
 
-use super::dto::{LoginRequest, LoginResponse, RefreshRequest, SessionRow, UserRow};
+use super::dto::{
+    ChangePasswordRequest, LoginRequest, LoginResponse, RefreshRequest, SessionRow,
+    UpdateMeRequest, UserRow,
+};
 use super::{issue_refresh, new_refresh_token, refresh_hash, register_failure, write_audit};
 use crate::policy;
+
+/// Real Argon2id hash of a throwaway value, computed once: burns the same CPU
+/// as a real check when the email does not exist, so timing reveals nothing.
+fn dummy_hash() -> &'static str {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DUMMY.get_or_init(|| hash_password("timing-equalizer").unwrap_or_default())
+}
 
 pub(super) async fn login(
     Extension(db): Extension<Db>,
@@ -51,7 +61,11 @@ pub(super) async fn login(
     .await
     .map_err(map_db_error)?;
 
-    let row = row.ok_or(ApiError::Unauthorized)?;
+    let Some(row) = row else {
+        // Equalize timing with the real path so a missing email is not faster.
+        let _ = verify_password(&body.password, dummy_hash());
+        return Err(ApiError::Unauthorized);
+    };
     let now = Utc::now();
     if policy::is_locked(row.locked_until, now) {
         return Err(ApiError::Locked(
@@ -82,16 +96,19 @@ pub(super) async fn login(
         } else {
             let mut stored = row.mfa_recovery_codes.clone();
             if crate::mfa::consume_recovery_code(&mut stored, code) {
-                sqlx::query(
-                    "UPDATE auth.users SET mfa_recovery_codes = $1 WHERE id = $2 AND tenant_id = $3",
+                // Compare-and-set on the old set: a concurrent login with the
+                // same code must not also succeed.
+                let updated = sqlx::query(
+                    "UPDATE auth.users SET mfa_recovery_codes = $1 WHERE id = $2 AND tenant_id = $3 AND mfa_recovery_codes = $4",
                 )
                 .bind(&stored)
                 .bind(row.id)
                 .bind(row.tenant_id)
+                .bind(&row.mfa_recovery_codes)
                 .execute(&login_db)
                 .await
                 .map_err(map_db_error)?;
-                true
+                updated.rows_affected() == 1
             } else {
                 false
             }
@@ -186,8 +203,8 @@ pub(super) async fn refresh(
     let hash = refresh_hash(&body.refresh_token);
 
     let mut tx = tenant_db.begin().await.map_err(map_db_error)?;
-    let found: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
-        r#"SELECT id, user_id, revoked_at IS NOT NULL
+    let found: Option<(Uuid, Uuid, bool, Option<Uuid>)> = sqlx::query_as(
+        r#"SELECT id, user_id, revoked_at IS NOT NULL, replaced_by
            FROM auth.refresh_tokens
            WHERE token_hash = $1 AND expires_at > now()
            FOR UPDATE"#,
@@ -196,11 +213,30 @@ pub(super) async fn refresh(
     .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?;
-    let Some((token_id, user_id, revoked)) = found else {
+    let Some((token_id, user_id, revoked, replaced_by)) = found else {
         tx.rollback().await.ok();
         return Err(ApiError::Unauthorized);
     };
     if revoked {
+        // Two tabs refreshing the same token is benign: hand back the live
+        // successor. Only a reuse whose successor is gone looks like theft.
+        let successor_alive: bool = match replaced_by {
+            Some(next) => sqlx::query_scalar::<_, bool>(
+                "SELECT revoked_at IS NULL AND expires_at > now() FROM auth.refresh_tokens WHERE id = $1",
+            )
+            .bind(next)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map_db_error)?
+            .unwrap_or(false),
+            None => false,
+        };
+        if successor_alive {
+            tx.rollback().await.ok();
+            return Err(ApiError::Conflict(
+                "another tab already refreshed this session".into(),
+            ));
+        }
         sqlx::query(
             "UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
         )
@@ -327,13 +363,162 @@ pub(super) async fn revoke_session(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(super) async fn me(user: AuthUser) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
-    Ok(Json(ApiResponse::new(serde_json::json!({
+type ProfileRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<DateTime<Utc>>,
+);
+
+async fn profile_row(db: &Db, user: &AuthUser) -> ApiResult<ProfileRow> {
+    sqlx::query_as::<_, ProfileRow>(
+        r#"SELECT email, full_name, job_title, language, timezone, password_changed_at
+           FROM auth.users WHERE id = $1 AND tenant_id = $2"#,
+    )
+    .bind(user.user_id())
+    .bind(user.tenant_id())
+    .fetch_one(db)
+    .await
+    .map_err(map_db_error)
+}
+
+fn profile_json(user: &AuthUser, row: &ProfileRow) -> serde_json::Value {
+    serde_json::json!({
         "user_id": user.user_id(),
         "tenant_id": user.tenant_id(),
+        "email": row.0,
+        "full_name": row.1,
+        "job_title": row.2,
+        "language": row.3,
+        "timezone": row.4,
+        "password_changed_at": row.5,
         "roles": user.0.roles,
         "permissions": user.0.perms,
-    }))))
+    })
+}
+
+pub(super) async fn me(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    let row = profile_row(&db, &user).await?;
+    Ok(Json(ApiResponse::new(profile_json(&user, &row))))
+}
+
+pub(super) async fn update_me(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<UpdateMeRequest>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    let current = profile_row(&db, &user).await?;
+    let field =
+        |value: &Option<String>, fallback: &str, max: usize, name: &str| -> ApiResult<String> {
+            match value {
+                None => Ok(fallback.to_owned()),
+                Some(v) => {
+                    let v = v.trim();
+                    if v.is_empty() || v.chars().count() > max {
+                        return Err(ApiError::Validation(format!(
+                            "{name} must be 1-{max} characters"
+                        )));
+                    }
+                    Ok(v.to_owned())
+                }
+            }
+        };
+    let full_name = field(&body.full_name, &current.1, 200, "full_name")?;
+    // Job title may be cleared; language/timezone fall back to the stored value.
+    let job_title = match &body.job_title {
+        Some(v) if v.trim().chars().count() <= 120 => v.trim().to_owned(),
+        Some(_) => return Err(ApiError::Validation("job_title is too long".into())),
+        None => current.2.clone(),
+    };
+    let language = field(&body.language, &current.3, 35, "language")?;
+    let timezone = field(&body.timezone, &current.4, 64, "timezone")?;
+    sqlx::query(
+        r#"UPDATE auth.users SET full_name = $1, job_title = $2, language = $3, timezone = $4
+           WHERE id = $5 AND tenant_id = $6"#,
+    )
+    .bind(&full_name)
+    .bind(&job_title)
+    .bind(&language)
+    .bind(&timezone)
+    .bind(user.user_id())
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "profile.updated",
+        "user",
+        user.user_id(),
+        None,
+    )
+    .await;
+    let row = profile_row(&db, &user).await?;
+    Ok(Json(ApiResponse::new(profile_json(&user, &row))))
+}
+
+pub(super) async fn change_password(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<ChangePasswordRequest>,
+) -> ApiResult<StatusCode> {
+    if body.new_password.len() < 12 {
+        return Err(ApiError::Validation(
+            "new_password must be at least 12 characters".into(),
+        ));
+    }
+    if body.current_password == body.new_password {
+        return Err(ApiError::Validation(
+            "new_password must differ from current_password".into(),
+        ));
+    }
+    let stored: String =
+        sqlx::query_scalar("SELECT password_hash FROM auth.users WHERE id = $1 AND tenant_id = $2")
+            .bind(user.user_id())
+            .bind(user.tenant_id())
+            .fetch_one(&db)
+            .await
+            .map_err(map_db_error)?;
+    if !verify_password(&body.current_password, &stored)? {
+        return Err(ApiError::Unauthorized);
+    }
+    let hash = hash_password(&body.new_password)?;
+    sqlx::query(
+        "UPDATE auth.users SET password_hash = $1, password_changed_at = now() WHERE id = $2 AND tenant_id = $3",
+    )
+    .bind(&hash)
+    .bind(user.user_id())
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    // Every refresh token dies with the password change; the current access
+    // token expires within its TTL (stateless JWT).
+    sqlx::query(
+        "UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user.user_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "password.changed",
+        "user",
+        user.user_id(),
+        None,
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(super) async fn logout(user: AuthUser, Extension(db): Extension<Db>) -> ApiResult<StatusCode> {

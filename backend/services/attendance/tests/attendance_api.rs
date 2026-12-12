@@ -90,6 +90,14 @@ async fn send(
     )
 }
 
+async fn seed_tenant(db: &PgPool, tenant: Uuid) {
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Att Co', 'att-co')")
+        .bind(tenant)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
 fn app(db: PgPool, employee_url: String) -> Router {
     api::router_with_employee_url(db, jwt_config(), INTERNAL.into(), employee_url)
 }
@@ -101,6 +109,7 @@ const MANAGER_USER: Uuid = Uuid::from_u128(2);
 async fn check_in_is_unique_per_day_and_check_out_computes_totals(db: PgPool) {
     let url = stub_employee_service(MANAGER_USER).await;
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let token = token(tenant, USER, &["employee"], &["attendance.view"]);
 
     let (status, first) = send(
@@ -141,6 +150,7 @@ async fn check_in_is_unique_per_day_and_check_out_computes_totals(db: PgPool) {
 async fn reads_are_scoped_to_self_and_reports(db: PgPool) {
     let url = stub_employee_service(MANAGER_USER).await;
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let token = token(tenant, USER, &["employee"], &["attendance.view"]);
 
     let (status, _) = send(
@@ -169,6 +179,7 @@ async fn reads_are_scoped_to_self_and_reports(db: PgPool) {
 async fn correction_is_approved_by_the_manager_and_updates_the_record(db: PgPool) {
     let url = stub_employee_service(MANAGER_USER).await;
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let employee = token(
         tenant,
         USER,

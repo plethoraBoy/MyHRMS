@@ -239,6 +239,43 @@ pub(super) async fn set_tenant_module_assignment(
     Json(body): Json<ModuleAssignmentBody>,
 ) -> ApiResult<StatusCode> {
     require_platform(&user, &db).await?;
+    if body.enabled {
+        // Enabling validates the marketplace contract: the module must exist,
+        // be published, declare a backend service, and have every dependency
+        // already enabled for this tenant (directly or via its plan).
+        let module: Option<(String, Option<String>, serde_json::Value)> = sqlx::query_as(
+            "SELECT lifecycle, backend_service, dependencies FROM shared.product_modules WHERE code = $1",
+        )
+        .bind(&code)
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?;
+        let (lifecycle, backend_service, dependencies) = module.ok_or(ApiError::NotFound)?;
+        if !matches!(lifecycle.as_str(), "published" | "active" | "deployed") {
+            return Err(ApiError::Conflict(format!(
+                "module {code} is not published (lifecycle: {lifecycle})"
+            )));
+        }
+        if backend_service.as_deref().unwrap_or("").trim().is_empty() {
+            return Err(ApiError::Conflict(format!(
+                "module {code} declares no backend service"
+            )));
+        }
+        if let Some(deps) = dependencies.as_array() {
+            for dep in deps {
+                let Some(dep_code) = dep.as_str() else {
+                    continue;
+                };
+                let dep_enabled =
+                    hrms_database::evaluate_module_entitlement(&db, tenant_id, dep_code).await?;
+                if !dep_enabled {
+                    return Err(ApiError::Conflict(format!(
+                        "dependency {dep_code} of module {code} is not enabled for this tenant"
+                    )));
+                }
+            }
+        }
+    }
     sqlx::query(
         r#"INSERT INTO shared.tenant_module_assignments (tenant_id, module_code, enabled, limits)
            VALUES ($1, $2, $3, $4)

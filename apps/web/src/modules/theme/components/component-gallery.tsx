@@ -152,8 +152,8 @@ export function ComponentGallery() {
       <SectionCard title="Buttons & actions" description="Icon, link, grouped and segmented.">
         <div className="flex flex-col gap-5 p-5">
           <div className="flex flex-wrap items-center gap-3">
-            <IconButton icon={RiAddLine} aria-label="Add" />
-            <LinkButton href="#">Documentation</LinkButton>
+            <IconButton icon={RiAddLine} aria-label="Add" onClick={() => toast.info("Design-system specimen")} />
+            <Button variant="secondary" onClick={() => toast.info("Design-system specimen")}>Documentation</Button>
             <ButtonGroup aria-label="Text formatting">
               <ButtonGroupItem selected>
                 <RiBold className="size-4" aria-hidden />
@@ -209,16 +209,14 @@ export function ComponentGallery() {
           </div>
 
           <Divider>Section divider</Divider>
-
-          <Button variant="secondary" size="small">After the divider</Button>
         </div>
       </SectionCard>
 
       <SectionCard title="Overlays, menus & feedback" description="Popover, dropdown, drawer, toast and banners.">
         <div className="flex flex-col gap-5 p-5">
           <Breadcrumb>
-            <BreadcrumbItem href="#">HR</BreadcrumbItem>
-            <BreadcrumbItem href="#">Employees</BreadcrumbItem>
+            <BreadcrumbItem href="/">HR</BreadcrumbItem>
+            <BreadcrumbItem href="/employees">Employees</BreadcrumbItem>
             <BreadcrumbItem current>Ada Lovelace</BreadcrumbItem>
           </Breadcrumb>
 

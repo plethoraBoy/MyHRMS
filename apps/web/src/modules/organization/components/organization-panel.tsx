@@ -27,6 +27,9 @@ export function OrganizationPanel() {
 
   const [companyName, setCompanyName] = useState("");
   const [companyCountry, setCompanyCountry] = useState("IN");
+  const [companyTimezone, setCompanyTimezone] = useState("Asia/Kolkata");
+  const [companyLocale, setCompanyLocale] = useState("en");
+  const [companyCurrency, setCompanyCurrency] = useState("INR");
   const [companyOpen, setCompanyOpen] = useState(false);
   const [departmentName, setDepartmentName] = useState("");
   const [departmentCode, setDepartmentCode] = useState("");
@@ -43,7 +46,14 @@ export function OrganizationPanel() {
   };
 
   const createCompany = useMutation({
-    mutationFn: () => api.createCompany({ name: companyName, country_code: companyCountry }),
+    mutationFn: () =>
+      api.createCompany({
+        name: companyName,
+        country_code: companyCountry,
+        timezone: companyTimezone || undefined,
+        locale: companyLocale || undefined,
+        currency: companyCurrency || undefined,
+      }),
     onSuccess: () => {
       setCompanyName("");
       setFormError(null);
@@ -126,6 +136,11 @@ export function OrganizationPanel() {
                   onChange={(v) => setCompanyCountry(v.toUpperCase().slice(0, 2))}
                   hint="Two-letter ISO code, e.g. IN, US, GB."
                 />
+                <div className="grid grid-cols-3 gap-3">
+                  <Input label="Timezone" value={companyTimezone} onChange={setCompanyTimezone} placeholder="Asia/Kolkata" />
+                  <Input label="Locale" value={companyLocale} onChange={setCompanyLocale} placeholder="en" />
+                  <Input label="Currency" value={companyCurrency} onChange={(v) => setCompanyCurrency(v.toUpperCase().slice(0, 3))} placeholder="INR" />
+                </div>
                 {formError && <p className="text-body-2-medium text-text-error-primary">{formError}</p>}
               </ModalBody>
               <ModalFooter>

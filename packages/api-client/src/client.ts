@@ -1,5 +1,32 @@
 ﻿import type {
   AccessPermissionRow,
+  AssetRow,
+  AssetAssignmentRow,
+  PositionRow,
+  ContractorRow,
+  RecognitionRow,
+  EngagementSurveyRow,
+  EngagementResponseRow,
+  EmployeeSkillRow,
+  SuccessionPlanRow,
+  BenefitPlanRow,
+  BenefitEnrollmentRow,
+  PoshCaseRow,
+  DocumentRow,
+  DocumentVersionRow,
+  SignatureRequestRow,
+  TravelRequestRow,
+  DynamicFormRow,
+  FormSubmissionRow,
+  SavedReportRow,
+  DashboardRow,
+  WorkflowRow,
+  WorkflowInstanceRow,
+  ReportResultRow,
+  NotificationTemplateRow,
+  DocumentTemplateRow,
+  CustomFieldDefinitionRow,
+  CustomValueRow,
   AccessRoleRow,
   AccessUserRow,
   AttendanceCorrection,
@@ -30,6 +57,7 @@
   LeaveBalance,
   LeaveType,
   NotificationItem,
+  NotificationPreferences,
   OfferRow,
   Page,
   PayrollRunRow,
@@ -56,7 +84,7 @@
   ReviewRow,
   CompetencyRow,
   SalaryComponentRow,
-  SessionUser,
+  MeProfile,
   StageRow,
   ApplicationRow,
   CandidateRow,
@@ -74,6 +102,11 @@ export interface ApiClientConfig {
    * Return null when the session cannot be renewed.
    */
   onRefresh?: () => Promise<string | null>;
+  /**
+   * Active tenant-preview support grant. Sent as x-support-grant-id /
+   * x-support-tenant-id on tenant API calls only (never auth/platform paths).
+   */
+  getSupportGrant?: () => { id: string; tenantId: string } | null;
 }
 
 let config: ApiClientConfig = { baseUrl: "", getToken: () => null };
@@ -103,6 +136,8 @@ interface RequestOptions {
   idempotencyKey?: string;
   /** Set on the refresh call itself so a 401 cannot trigger another refresh. */
   skipRefresh?: boolean;
+  /** Validation 401s (e.g. wrong current password) must not sign the user out. */
+  skipAuthHandling?: boolean;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -110,6 +145,13 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
   if (options.idempotencyKey) headers["idempotency-key"] = options.idempotencyKey;
+  // Tenant preview: grant headers route the request to the target tenant DB.
+  // Auth and platform control-plane paths stay on the operator's own tenant.
+  const grant = config.getSupportGrant?.();
+  if (grant && !path.startsWith("/api/v1/auth") && !path.startsWith("/api/v1/platform")) {
+    headers["x-support-grant-id"] = grant.id;
+    headers["x-support-tenant-id"] = grant.tenantId;
+  }
 
   const response = await fetch(`${config.baseUrl}${path}`, {
     method: options.method ?? "GET",
@@ -123,7 +165,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (!response.ok) {
     const code = payload?.error?.code ?? "HTTP_ERROR";
     const message = payload?.error?.message ?? `Request failed (${response.status})`;
-    if (response.status === 401 && token) {
+    if (response.status === 401 && token && !options.skipAuthHandling) {
       if (!options.skipRefresh && config.onRefresh) {
         const renewed = await config.onRefresh();
         if (renewed) return request<T>(path, { ...options, skipRefresh: true });
@@ -168,7 +210,17 @@ export const api = {
       skipRefresh: true,
     }),
 
-  me: () => request<{ data: SessionUser }>("/api/v1/auth/me"),
+  me: () => request<{ data: MeProfile }>("/api/v1/auth/me"),
+
+  updateMe: (body: { full_name?: string; job_title?: string; language?: string; timezone?: string }) =>
+    request<{ data: MeProfile }>("/api/v1/auth/me", { method: "PATCH", body }),
+
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>("/api/v1/auth/change-password", {
+      method: "POST",
+      body: { current_password, new_password },
+      skipAuthHandling: true,
+    }),
 
   logout: () => request<void>("/api/v1/auth/logout", { method: "POST" }),
 
@@ -199,7 +251,7 @@ export const api = {
   companies: () =>
     request<{ data: Company[] }>(`/api/v1/organization/companies${query({ page: 1, per_page: 100 })}`),
 
-  createCompany: (body: { name: string; country_code: string }) =>
+  createCompany: (body: { name: string; country_code: string; timezone?: string; locale?: string; currency?: string }) =>
     request<{ data: Company }>("/api/v1/organization/companies", { method: "POST", body }),
 
   departments: (companyId?: string) =>
@@ -281,6 +333,15 @@ export const api = {
 
   markAllNotificationsRead: () =>
     request<void>("/api/v1/notifications/read-all", { method: "POST" }),
+
+  notificationPreferences: () =>
+    request<{ data: Partial<NotificationPreferences> }>("/api/v1/notifications/preferences"),
+
+  updateNotificationPreferences: (prefs: NotificationPreferences) =>
+    request<{ data: NotificationPreferences }>("/api/v1/notifications/preferences", {
+      method: "PUT",
+      body: prefs,
+    }),
 
   attendanceToday: () => request<{ data: AttendanceRecord | null }>("/api/v1/attendance/today"),
 
@@ -689,6 +750,31 @@ export const api = {
     request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}/validate`, {
       method: "POST",
     }),
+  tenantModules: () =>
+    request<{ data: { plan: string | null; tenant_id: string; modules: Array<Record<string, unknown>>; features: Array<Record<string, unknown>> } }>(
+      "/api/v1/organization/modules",
+    ),
+
+  createTenantModuleRequest: (body: { module_code: string; kind?: string; message?: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/organization/module-requests", { method: "POST", body }),
+
+  organizationModuleMatrix: (id: string) =>
+    request<{ data: { tenant_id: string; plan: string | null; modules: Array<Record<string, unknown>> } }>(
+      `/api/v1/platform/studio/organizations/${id}/module-matrix`,
+    ),
+
+  platformModuleRequests: () =>
+    request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/module-requests"),
+
+  decideModuleRequest: (id: string, status: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/module-requests/${id}`, {
+      method: "PATCH",
+      body: { status },
+    }),
+
+  studioModuleManifest: (code: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}/manifest`),
+
   studioTestRelease: (code: string) =>
     request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/modules/${code}/test`, {
       method: "POST",
@@ -700,6 +786,10 @@ export const api = {
   studioApis: () => request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/studio/apis"),
   studioCreateApi: (body: Record<string, unknown>) =>
     request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/apis", { method: "POST", body }),
+  studioGenerateApi: (id: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/apis/${id}/generate`, {
+      method: "POST",
+    }),
   studioTestApi: (id: string, body: Record<string, unknown>) =>
     request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/apis/${id}/test`, {
       method: "POST", body,
@@ -957,6 +1047,364 @@ export const api = {
     request<{ data: ProvisioningJobRow }>(`/api/v1/platform/provisioning/jobs/${id}/retry`, {
       method: "POST",
     }),
+
+  assets: (params: { status?: string; category?: string; search?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: AssetRow[] }>(`/api/v1/assets${query(params)}`),
+
+  createAsset: (body: {
+    asset_tag: string;
+    name: string;
+    category?: string;
+    serial_number?: string;
+    purchase_date?: string;
+    purchase_cost?: string;
+    currency?: string;
+    condition?: string;
+    notes?: string;
+  }) => request<{ data: AssetRow }>("/api/v1/assets", { method: "POST", body }),
+
+  assignAsset: (id: string, body: { employee_id: string; notes?: string }) =>
+    request<{ data: AssetAssignmentRow }>(`/api/v1/assets/${id}/assign`, { method: "POST", body }),
+
+  returnAsset: (id: string) =>
+    request<{ data: AssetRow }>(`/api/v1/assets/${id}/return`, { method: "POST", body: {} }),
+
+  setAssetStatus: (id: string, body: { status: string }) =>
+    request<{ data: AssetRow }>(`/api/v1/assets/${id}/status`, { method: "POST", body }),
+
+  workforcePositions: (params: { company_id?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: PositionRow[] }>(`/api/v1/workforce/positions${query(params)}`),
+
+  createPosition: (body: {
+    company_id: string;
+    department_id?: string;
+    title: string;
+    level?: string;
+    headcount_planned: number;
+    annual_budget?: string;
+    currency?: string;
+  }) => request<{ data: PositionRow }>("/api/v1/workforce/positions", { method: "POST", body }),
+
+  updatePosition: (id: string, body: { headcount_planned?: number; annual_budget?: string; status?: string; level?: string }) =>
+    request<{ data: PositionRow }>(`/api/v1/workforce/positions/${id}`, { method: "PATCH", body }),
+
+  contractors: (params: { company_id?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: ContractorRow[] }>(`/api/v1/workforce/contractors${query(params)}`),
+
+  createContractor: (body: {
+    company_id: string;
+    vendor_name: string;
+    worker_name: string;
+    role_title: string;
+    manager_employee_id?: string;
+    start_date: string;
+    end_date: string;
+    daily_rate: string;
+    currency?: string;
+  }) => request<{ data: ContractorRow }>("/api/v1/workforce/contractors", { method: "POST", body }),
+
+  setContractorStatus: (id: string, body: { status: string }) =>
+    request<{ data: ContractorRow }>(`/api/v1/workforce/contractors/${id}/status`, { method: "POST", body }),
+
+  recognitions: (params: { page?: number; per_page?: number } = {}) =>
+    request<{ data: RecognitionRow[] }>(`/api/v1/performance/recognitions${query(params)}`),
+
+  createRecognition: (body: { receiver_employee_id: string; category?: string; message: string; points?: number }) =>
+    request<{ data: RecognitionRow }>("/api/v1/performance/recognitions", { method: "POST", body }),
+
+  engagementSurveys: () =>
+    request<{ data: EngagementSurveyRow[] }>("/api/v1/performance/engagement/surveys"),
+
+  createEngagementSurvey: (body: { title: string; description?: string; opens_on?: string; closes_on?: string }) =>
+    request<{ data: EngagementSurveyRow }>("/api/v1/performance/engagement/surveys", { method: "POST", body }),
+
+  setEngagementSurveyStatus: (id: string, body: { status: string }) =>
+    request<{ data: EngagementSurveyRow }>(`/api/v1/performance/engagement/surveys/${id}/status`, { method: "POST", body }),
+
+  submitEngagementResponse: (surveyId: string, body: { score: number; comment?: string }) =>
+    request<{ data: EngagementResponseRow }>(`/api/v1/performance/engagement/surveys/${surveyId}/responses`, { method: "POST", body }),
+
+  engagementResults: (surveyId: string) =>
+    request<{ data: { responses: number; average_score: number | null } }>(
+      `/api/v1/performance/engagement/surveys/${surveyId}/results`,
+    ),
+
+  employeeSkills: (employeeId: string) =>
+    request<{ data: EmployeeSkillRow[] }>(`/api/v1/performance/skills${query({ employee_id: employeeId })}`),
+
+  createEmployeeSkill: (body: { employee_id: string; skill: string; proficiency: number; assessed_on?: string; notes?: string }) =>
+    request<{ data: EmployeeSkillRow }>("/api/v1/performance/skills", { method: "POST", body }),
+
+  successionPlans: () =>
+    request<{ data: SuccessionPlanRow[] }>("/api/v1/performance/succession"),
+
+  createSuccessionPlan: (body: { position_title: string; candidate_employee_id: string; readiness?: string; notes?: string }) =>
+    request<{ data: SuccessionPlanRow }>("/api/v1/performance/succession", { method: "POST", body }),
+
+  benefitPlans: () =>
+    request<{ data: BenefitPlanRow[] }>("/api/v1/payroll/benefits/plans"),
+
+  createBenefitPlan: (body: {
+    name: string;
+    plan_type?: string;
+    currency?: string;
+    monthly_employer_cost: string;
+    monthly_employee_cost?: string;
+  }) => request<{ data: BenefitPlanRow }>("/api/v1/payroll/benefits/plans", { method: "POST", body }),
+
+  benefitEnrollments: (params: { employee_id?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: BenefitEnrollmentRow[] }>(`/api/v1/payroll/benefits/enrollments${query(params)}`),
+
+  createBenefitEnrollment: (body: { plan_id: string; employee_id: string; enrolled_on?: string }) =>
+    request<{ data: BenefitEnrollmentRow }>("/api/v1/payroll/benefits/enrollments", { method: "POST", body }),
+
+  setBenefitEnrollmentStatus: (id: string, body: { status: string }) =>
+    request<{ data: BenefitEnrollmentRow }>(`/api/v1/payroll/benefits/enrollments/${id}/status`, { method: "POST", body }),
+
+  poshCases: (params: { status?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: PoshCaseRow[] }>(`/api/v1/servicedesk/posh-cases${query(params)}`),
+
+  createPoshCase: (body: {
+    subject_employee_id?: string;
+    category?: string;
+    summary: string;
+    received_on?: string;
+    target_close_on?: string;
+  }) => request<{ data: PoshCaseRow }>("/api/v1/servicedesk/posh-cases", { method: "POST", body }),
+
+  setPoshCaseStatus: (id: string, body: { status: string; outcome?: string }) =>
+    request<{ data: PoshCaseRow }>(`/api/v1/servicedesk/posh-cases/${id}/status`, { method: "POST", body }),
+
+  documents: (params: { category?: string; search?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: DocumentRow[] }>(`/api/v1/documents${query(params)}`),
+
+  createDocument: (body: {
+    name: string;
+    category?: string;
+    mime_type: string;
+    content_base64: string;
+    change_note?: string;
+    owner_employee_id?: string;
+  }) => request<{ data: DocumentRow }>("/api/v1/documents", { method: "POST", body }),
+
+  documentContent: (id: string, version: number) =>
+    request<{ data: { name: string; mime_type: string; version: number; content_base64: string } }>(
+      `/api/v1/documents/${id}/versions/${version}/content`,
+    ),
+
+  mySignatureRequests: () =>
+    request<{ data: SignatureRequestRow[] }>("/api/v1/documents/signature-requests/mine"),
+
+  documentVersions: (id: string) =>
+    request<{ data: DocumentVersionRow[] }>(`/api/v1/documents/${id}/versions`),
+
+  addDocumentVersion: (id: string, body: { content_base64: string; change_note?: string }) =>
+    request<{ data: DocumentVersionRow }>(`/api/v1/documents/${id}/versions`, { method: "POST", body }),
+
+  documentSignatureRequests: (id: string) =>
+    request<{ data: SignatureRequestRow[] }>(`/api/v1/documents/${id}/signature-requests`),
+
+  requestDocumentSignature: (id: string, body: { user_id: string }) =>
+    request<{ data: SignatureRequestRow }>(`/api/v1/documents/${id}/signature-requests`, { method: "POST", body }),
+
+  respondDocumentSignature: (requestId: string, body: { action: string; signature_text?: string }) =>
+    request<{ data: SignatureRequestRow }>(`/api/v1/documents/signature-requests/${requestId}/respond`, { method: "POST", body }),
+
+  travelRequests: (params: { status?: string; page?: number; per_page?: number } = {}) =>
+    request<{ data: TravelRequestRow[] }>(`/api/v1/expenses/travel${query(params)}`),
+
+  createTravelRequest: (body: {
+    purpose: string;
+    destination: string;
+    travel_start: string;
+    travel_end: string;
+    estimated_cost: string;
+    currency?: string;
+  }) => request<{ data: TravelRequestRow }>("/api/v1/expenses/travel", { method: "POST", body }),
+
+  setTravelStatus: (id: string, body: { status: string; decision_note?: string; actual_cost?: string }) =>
+    request<{ data: TravelRequestRow }>(`/api/v1/expenses/travel/${id}/status`, { method: "POST", body }),
+
+  aiPolicyAsk: (body: { question: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/policy-ask", { method: "POST", body }),
+
+  aiResumeExtract: (body: { text: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/resume-extract", { method: "POST", body }),
+
+  aiLetter: (body: { full_name: string; subject: string; template_type?: string; details?: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/letter", { method: "POST", body }),
+
+  aiDocumentIntelligence: (body: { document_id: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/document-intelligence", { method: "POST", body }),
+
+  aiNlReport: (body: { question: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/nl-report", { method: "POST", body }),
+
+  aiAnalyticsExplanation: () =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/analytics-explanation"),
+
+  aiWorkflowSuggest: (body: { goal: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/workflow-suggest", { method: "POST", body }),
+
+  tenantSettings: () =>
+    request<{ data: Record<string, string> }>("/api/v1/organization/settings"),
+
+  putTenantSettings: (values: Record<string, string>) =>
+    request<{ data: Record<string, string> }>("/api/v1/organization/settings", {
+      method: "PUT",
+      body: { values },
+    }),
+
+  customFieldDefinitions: () =>
+    request<{ data: CustomFieldDefinitionRow[] }>("/api/v1/employees/custom-fields"),
+
+  createCustomFieldDefinition: (body: {
+    field_key: string;
+    label: string;
+    field_type?: string;
+    options?: string[];
+    sort_order?: number;
+  }) => request<{ data: CustomFieldDefinitionRow }>("/api/v1/employees/custom-fields", { method: "POST", body }),
+
+  employeeCustomValues: (id: string) =>
+    request<{ data: CustomValueRow[] }>(`/api/v1/employees/${id}/custom-values`),
+
+  putEmployeeCustomValues: (id: string, values: Record<string, string>) =>
+    request<{ data: CustomValueRow[] }>(`/api/v1/employees/${id}/custom-values`, {
+      method: "PUT",
+      body: { values },
+    }),
+
+  aiSettings: () => request<{ data: Record<string, unknown> }>("/api/v1/ai/settings"),
+
+  putAiSettings: (body: { enabled?: boolean; provider?: string; model?: string; monthly_quota?: number }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/settings", { method: "PUT", body }),
+
+  aiDuplicates: () => request<{ data: Record<string, unknown> }>("/api/v1/ai/duplicates"),
+
+  aiPayrollAnomalies: () =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/payroll-anomalies"),
+
+  aiAttendanceAnomalies: () =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/attendance-anomalies"),
+
+  aiAttrition: () => request<{ data: Record<string, unknown> }>("/api/v1/ai/attrition"),
+
+  aiSkillsGap: (body: { employee_id: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/skills-gap", { method: "POST", body }),
+
+  aiSurveySentiment: (body: { survey_id: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/survey-sentiment", { method: "POST", body }),
+
+  aiCaseClassify: (body: { subject: string; description: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/case-classify", { method: "POST", body }),
+
+  aiDocumentClassify: (body: { document_id: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/document-classify", { method: "POST", body }),
+
+  aiInterviewQuestions: (body: { role: string; skills?: string[] }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/interview-questions", { method: "POST", body }),
+
+  aiCandidateSummary: (body: { text: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/ai/candidate-summary", { method: "POST", body }),
+
+  publishWorkflow: (id: string) =>
+    request<{ data: WorkflowRow }>(`/api/v1/workflows/${id}/publish`, { method: "POST", body: {} }),
+
+  workflowHistory: (id: string) =>
+    request<{ data: Array<Record<string, unknown>> }>(`/api/v1/workflow-instances/${id}/history`),
+
+  exportEmployeesCsv: () =>
+    request<{ data: string }>("/api/v1/employees/export.csv"),
+
+  importEmployeesCsv: (body: { csv: string }) =>
+    request<{ data: { total: number; created: number; failed: number; errors: Array<{ row: number; error: string }> } }>(
+      "/api/v1/employees/import",
+      { method: "POST", body },
+    ),
+
+  leaveDelegations: () =>
+    request<{ data: Array<{ id: string; delegate_user_id: string; starts_on: string; ends_on: string; reason: string }> }>(
+      "/api/v1/leave/delegations",
+    ),
+
+  createLeaveDelegation: (body: { delegate_user_id: string; starts_on: string; ends_on: string; reason?: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/leave/delegations", { method: "POST", body }),
+
+  deleteLeaveDelegation: (id: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/leave/delegations/${id}`, { method: "DELETE" }),
+
+  documentTemplates: () =>
+    request<{ data: DocumentTemplateRow[] }>("/api/v1/documents/templates"),
+
+  createDocumentTemplate: (body: { name: string; category?: string; body_template: string }) =>
+    request<{ data: DocumentTemplateRow }>("/api/v1/documents/templates", { method: "POST", body }),
+
+  generateFromTemplate: (id: string, body: { name: string; variables?: Record<string, unknown>; owner_employee_id?: string }) =>
+    request<{ data: DocumentRow }>(`/api/v1/documents/templates/${id}/generate`, { method: "POST", body }),
+
+  complianceCalendar: () =>
+    request<{ data: Array<Record<string, unknown>> }>("/api/v1/learning/compliance/upcoming"),
+
+  dynamicForms: () => request<{ data: DynamicFormRow[] }>("/api/v1/forms"),
+
+  createDynamicForm: (body: { title: string; description?: string; fields: unknown }) =>
+    request<{ data: DynamicFormRow }>("/api/v1/forms", { method: "POST", body }),
+
+  submitDynamicForm: (id: string, body: { data: Record<string, unknown> }) =>
+    request<{ data: FormSubmissionRow }>(`/api/v1/forms/${id}/submissions`, { method: "POST", body }),
+
+  formSubmissions: (id: string) =>
+    request<{ data: FormSubmissionRow[] }>(`/api/v1/forms/${id}/submissions`),
+
+  reportPresets: () => request<{ data: { presets: string[] } }>("/api/v1/reports/presets"),
+
+  executeReport: (body: { preset: string; filters?: Record<string, unknown> }) =>
+    request<{ data: { preset: string; rows: ReportResultRow[] } }>("/api/v1/reports/execute", { method: "POST", body }),
+
+  savedReports: () => request<{ data: SavedReportRow[] }>("/api/v1/reports"),
+
+  saveReport: (body: { name: string; preset: string; filters?: Record<string, unknown> }) =>
+    request<{ data: SavedReportRow }>("/api/v1/reports", { method: "POST", body }),
+
+  executeSavedReport: (id: string) =>
+    request<{ data: { preset: string; rows: ReportResultRow[] } }>(`/api/v1/reports/${id}/execute`, { method: "POST", body: {} }),
+
+  dashboards: () => request<{ data: DashboardRow[] }>("/api/v1/dashboards"),
+
+  createDashboard: (body: { name: string; widgets: unknown }) =>
+    request<{ data: DashboardRow }>("/api/v1/dashboards", { method: "POST", body }),
+
+  executeDashboard: (id: string) =>
+    request<{ data: { widgets: Array<{ title: string; preset: string; rows: ReportResultRow[] }> } }>(
+      `/api/v1/dashboards/${id}/execute`,
+      { method: "POST", body: {} },
+    ),
+
+  workflows: () => request<{ data: WorkflowRow[] }>("/api/v1/workflows"),
+
+  createWorkflow: (body: { name: string; subject_type?: string; steps: unknown }) =>
+    request<{ data: WorkflowRow }>("/api/v1/workflows", { method: "POST", body }),
+
+  startWorkflowInstance: (id: string, body: { subject_id?: string }) =>
+    request<{ data: WorkflowInstanceRow }>(`/api/v1/workflows/${id}/instances`, { method: "POST", body }),
+
+  workflowInstances: () => request<{ data: WorkflowInstanceRow[] }>("/api/v1/workflow-instances"),
+
+  advanceWorkflowInstance: (id: string, body: { action: string }) =>
+    request<{ data: WorkflowInstanceRow }>(`/api/v1/workflow-instances/${id}/advance`, { method: "POST", body }),
+
+  notificationTemplates: () =>
+    request<{ data: NotificationTemplateRow[] }>("/api/v1/notifications/templates"),
+
+  upsertNotificationTemplate: (body: { template_key: string; title: string; body: string; is_active?: boolean }) =>
+    request<{ data: NotificationTemplateRow }>("/api/v1/notifications/templates", { method: "POST", body }),
+
+  deleteNotificationTemplate: (id: string) =>
+    request<{ data: { deleted: boolean } }>(`/api/v1/notifications/templates/${id}`, { method: "DELETE" }),
+
+  previewNotificationTemplate: (body: { title: string; body: string; variables?: Record<string, unknown> }) =>
+    request<{ data: { title: string; body: string } }>("/api/v1/notifications/templates/preview", { method: "POST", body }),
 };
 
 export type { AuditEntry };

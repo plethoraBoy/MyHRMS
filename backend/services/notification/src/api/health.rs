@@ -18,6 +18,7 @@ pub(super) async fn openapi_docs() -> Json<serde_json::Value> {
         env!("CARGO_PKG_VERSION"),
         &[
             "/api/v1/notifications",
+            "/api/v1/notifications/preferences",
             "/api/v1/notifications/unread-count",
             "/api/v1/notifications/read-all",
             "/api/v1/notifications/{id}/read",
@@ -26,12 +27,10 @@ pub(super) async fn openapi_docs() -> Json<serde_json::Value> {
     .await
 }
 
-pub(super) async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await {
-        StatusCode::OK
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    }
+/// Liveness: the process is up. Dependencies are checked by readyz instead,
+/// so a database outage cannot restart-loop healthy instances.
+pub(super) async fn healthz() -> StatusCode {
+    StatusCode::OK
 }
 
 pub(super) async fn readyz(Extension(db): Extension<Db>) -> StatusCode {

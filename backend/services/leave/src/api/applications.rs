@@ -130,7 +130,13 @@ pub(super) async fn apply(
     .bind(user.user_id())
     .fetch_one(&mut *tx)
     .await
-    .map_err(map_db_error)?;
+    .map_err(|e| match &e {
+        // Backstop for the check above: two concurrent requests cannot both land.
+        sqlx::Error::Database(db_err) if db_err.constraint() == Some("leave_requests_no_overlap") => {
+            ApiError::Conflict("leave range overlaps an existing request".into())
+        }
+        _ => map_db_error(e),
+    })?;
 
     sqlx::query(
         r#"INSERT INTO leave.approval_actions
@@ -205,6 +211,10 @@ pub(super) async fn decide(
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
+    // A retry may have committed while we waited on the row lock; replay it.
+    if let Some(cached) = idempotency::get(&mut *tx, tenant, "leave.decision", &key).await? {
+        return Ok(Json(ApiResponse::new(cached)));
+    }
     if request.status != "pending" {
         return Err(ApiError::Conflict(
             "leave request is no longer pending".into(),
@@ -216,7 +226,23 @@ pub(super) async fn decide(
 
     let manager_user_id = resolve_manager(&clients, tenant, request.employee_id).await;
     if !policy::can_approve(user.user_id(), manager_user_id, elevated) {
-        return Err(ApiError::Forbidden);
+        // Approval delegation: the manager may hand approval rights to a
+        // delegate for a fixed window (leave.approval_delegations). Elevated
+        // roles handled above remain the escalation path.
+        let delegated: bool = sqlx::query_scalar(
+            r#"SELECT EXISTS (SELECT 1 FROM leave.approval_delegations
+               WHERE tenant_id = $1 AND delegator_user_id = $2 AND delegate_user_id = $3
+                 AND CURRENT_DATE BETWEEN starts_on AND ends_on)"#,
+        )
+        .bind(tenant)
+        .bind(manager_user_id)
+        .bind(user.user_id())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        if !delegated {
+            return Err(ApiError::Forbidden);
+        }
     }
 
     let new_status = if decision == "approve" {
@@ -310,6 +336,56 @@ pub(super) async fn decide(
     idempotency::put(&mut *tx, tenant, "leave.decision", &key, &response).await?;
     tx.commit().await.map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(response)))
+}
+
+/// Withdraw a pending request so its reserved balance is released.
+pub(super) async fn cancel(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require(&user, "leave.view")?;
+    let tenant = user.tenant_id();
+    let elevated = is_elevated(&user.0.roles);
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let row: Option<(String, Uuid)> = sqlx::query_as(
+        "SELECT status, requested_by FROM leave.leave_requests WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+    )
+    .bind(id)
+    .bind(tenant)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let (status, requested_by) = row.ok_or(ApiError::NotFound)?;
+    if requested_by != user.user_id() && !elevated {
+        return Err(ApiError::Forbidden);
+    }
+    if status != "pending" {
+        return Err(ApiError::Conflict(
+            "only pending requests can be cancelled".into(),
+        ));
+    }
+    sqlx::query("UPDATE leave.leave_requests SET status = 'cancelled' WHERE id = $1 AND tenant_id = $2 AND status = 'pending'")
+        .bind(id)
+        .bind(tenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    sqlx::query(
+        r#"INSERT INTO leave.approval_actions
+           (tenant_id, request_id, actor_id, action, previous_status, new_status)
+           VALUES ($1,$2,$3,'cancel','pending','cancelled')"#,
+    )
+    .bind(tenant)
+    .bind(id)
+    .bind(user.user_id())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "id": id, "status": "cancelled" }),
+    )))
 }
 
 pub(super) async fn list_applications(

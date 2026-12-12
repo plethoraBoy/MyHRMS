@@ -1,10 +1,18 @@
 import {
+  RiApps2Line,
   RiBookOpenLine,
   RiBriefcaseLine,
   RiBuilding2Line,
+  RiBarChartLine,
   RiCalendarCheckLine,
+  RiCalendarLine,
+  RiComputerLine,
+  RiFlowChart,
+  RiInputField,
   RiDashboardLine,
   RiDatabase2Line,
+  RiFileTextLine,
+  RiFlightTakeoffLine,
   RiHeartPulseLine,
   RiKey2Line,
   RiRefreshLine,
@@ -13,10 +21,12 @@ import {
   RiPaletteLine,
   RiQuestionAnswerLine,
   RiSettings3Line,
+  RiShieldKeyholeLine,
   RiTeamLine,
   RiTimeLine,
   RiUserAddLine,
   RiUserStarLine,
+  RiUserHeartLine,
 } from "@remixicon/react";
 
 import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
@@ -45,6 +55,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
       { href: "/employees", label: "Employees", icon: RiTeamLine, permission: PERMISSIONS.employeeView, tenantOnly: true },
       { href: "/onboarding", label: "Onboarding", icon: RiUserAddLine, permission: PERMISSIONS.onboardingView, tenantOnly: true },
       { href: "/recruitment", label: "Recruitment", icon: RiBriefcaseLine, permission: PERMISSIONS.recruitmentView, tenantOnly: true },
+      { href: "/workforce", label: "Workforce Planning", icon: RiTeamLine, permission: PERMISSIONS.workforceView, tenantOnly: true },
     ],
   },
   {
@@ -52,8 +63,10 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/attendance", label: "Attendance", icon: RiTimeLine, permission: PERMISSIONS.attendanceView, tenantOnly: true },
       { href: "/leave", label: "Leave", icon: RiCalendarCheckLine, permission: PERMISSIONS.leaveView, tenantOnly: true },
+      { href: "/calendar", label: "Calendar", icon: RiCalendarLine, permission: PERMISSIONS.leaveView, tenantOnly: true },
       { href: "/performance", label: "Performance", icon: RiUserStarLine, permission: PERMISSIONS.performanceView, tenantOnly: true },
       { href: "/learning", label: "Learning", icon: RiBookOpenLine, permission: PERMISSIONS.learningView, tenantOnly: true },
+      { href: "/engagement", label: "Engagement", icon: RiUserHeartLine, permission: PERMISSIONS.engagementView, tenantOnly: true },
     ],
   },
   {
@@ -61,14 +74,23 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine, permission: PERMISSIONS.payrollView, tenantOnly: true },
       { href: "/expenses", label: "Expenses", icon: RiMoneyDollarCircleLine, permission: PERMISSIONS.expenseView, tenantOnly: true },
+      { href: "/travel", label: "Travel", icon: RiFlightTakeoffLine, permission: PERMISSIONS.expenseView, tenantOnly: true },
+      { href: "/benefits", label: "Benefits", icon: RiHeartPulseLine, permission: PERMISSIONS.benefitsView, tenantOnly: true },
     ],
   },
   {
     label: "Workspace",
     items: [
       { href: "/servicedesk", label: "Service Desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView, tenantOnly: true },
+      { href: "/assets", label: "Assets", icon: RiComputerLine, permission: PERMISSIONS.assetView, tenantOnly: true },
+      { href: "/documents", label: "Documents", icon: RiFileTextLine, permission: PERMISSIONS.documentsView, tenantOnly: true },
+      { href: "/forms", label: "Forms", icon: RiInputField, permission: PERMISSIONS.documentsView, tenantOnly: true },
+      { href: "/reports", label: "Reports", icon: RiBarChartLine, permission: PERMISSIONS.reportsExport, tenantOnly: true },
+      { href: "/workflows", label: "Workflows", icon: RiFlowChart, permission: PERMISSIONS.documentsView, tenantOnly: true },
+      { href: "/posh", label: "POSH Cases", icon: RiShieldKeyholeLine, permission: PERMISSIONS.poshView, tenantOnly: true },
       { href: "/theme", label: "Theme", icon: RiPaletteLine, platformOnly: true },
       { href: "/settings", label: "Settings", icon: RiSettings3Line },
+      { href: "/settings/modules", label: "Modules & Add-ons", icon: RiApps2Line, permission: PERMISSIONS.organizationManage, tenantOnly: true },
       { href: "/access", label: "Users", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
       { href: "/platform", label: "Platform", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
     ],
@@ -165,12 +187,25 @@ export function visibleSections(
 }
 
 // The two workspaces use independent sidebars: the platform operator sees the
-// SaaS console; customer workspaces see their HR modules.
+// SaaS console; customer workspaces see their HR modules. While a support
+// grant preview is active, the operator browses the tenant's menus instead,
+// filtered by the preview role's permissions.
 export function visibleSectionsForWorkspace(
   permissions: readonly string[],
   roles: readonly string[],
   tenantSlug: string | undefined,
+  previewPermissions?: readonly string[],
 ) {
+  if (previewPermissions) {
+    return NAV_SECTIONS.map((section) => ({
+      ...section,
+      items: section.items.filter(
+        (item) =>
+          !item.platformOnly &&
+          (!item.permission || hasPermission(previewPermissions, item.permission)),
+      ),
+    })).filter((section) => section.items.length > 0);
+  }
   return isPlatformWorkspace(tenantSlug)
     ? PLATFORM_SECTIONS.map((section) => ({
         ...section,

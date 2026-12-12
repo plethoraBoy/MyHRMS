@@ -257,6 +257,9 @@ async fn offer_requires_approval_then_acceptance_hires(db: PgPool) {
 async fn another_tenant_cannot_see_or_use_my_requisition(db: PgPool) {
     let tenant_a = Uuid::new_v4();
     let tenant_b = Uuid::new_v4();
+    // seed_application seeds tenant_a itself; tenant_b needs its row so the
+    // entitlement engine recognizes it as a real (foreign) tenant.
+    let company_b = seed_company(&db, tenant_b).await;
     let admin_a = token(tenant_a, ALL);
     let admin_b = token(tenant_b, ALL);
     let (requisition, _) = seed_application(&db, tenant_a, &admin_a).await;
@@ -281,7 +284,6 @@ async fn another_tenant_cannot_see_or_use_my_requisition(db: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    let company_b = seed_company(&db, tenant_b).await;
     let (_, cand) = send(
         app(db.clone()),
         "POST",

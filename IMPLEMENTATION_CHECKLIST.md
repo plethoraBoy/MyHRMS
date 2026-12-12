@@ -37,7 +37,7 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 101 tests pass (unit + PostgreSQL-backed integration) |
+| `cargo test --workspace` | 129 tests pass (unit + PostgreSQL-backed integration) |
 | `cargo clippy --workspace --all-targets -D warnings` | clean (no warnings) |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |
@@ -65,11 +65,28 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 - Onboarding/offboarding is implemented; documents, reporting/analytics and integration
   modules are not. Documents need an S3-compatible storage backend first.
 - No S3-compatible document storage, no Kubernetes manifests.
-- Stateless JWT: logout cannot revoke a token before expiry; add a refresh-token /
-  revocation store for real session management.
+- Access tokens are stateless until expiry (≤15 min); logout revokes the
+  refresh-token family and sessions can be listed/revoked, but an already-issued
+  access token cannot be individually revoked.
 - Leave balances open at full annual accrual on first application; no accrual
   scheduler, carry-forward or HR adjustments.
 - Frontend component tests (Vitest) are not configured; Playwright covers the main flow.
 - Pagination totals are not exposed by list endpoints (prev/next UI).
-- Employee provisioning is not compensated if the employee insert fails after the
-  login account is created.
+- Employee provisioning **is** compensated: `DELETE /internal/users/{id}` in the
+  auth service removes the login if the employee insert/history commit fails.
+- Tenant-pool suspension latency is bounded by a 5s registry cache
+  (`MAPPING_TTL`); login refusal after suspension is immediate.
+- Live two-tenant + studio smoke (provisioning, isolation, suspend/reactivate,
+  API/Module generation lifecycle) verified 2026-12-11 against a local
+  4-service stack (gateway/auth/organization/employee) with per-tenant
+  container databases; the full 14-service compose stack and Playwright E2E
+  were not re-run in that pass.
+- Expansion pass (2026-12-12): assets, workforce planning + contractors,
+  engagement/recognition/skills/succession, benefits, travel, POSH cases,
+  documents + e-sign, dynamic forms, report/dashboard builders, workflow
+  builder, employee CSV import/export, leave delegation, compliance
+  calendar, notification templates, company locale fields, PWA manifest,
+  marketplace seeding + enable validation + manifest endpoint, and the AI
+  HR suite (7 endpoints). Builders are JSON/form editors over fixed server
+  datasets — not drag-and-drop canvases; document binaries live in the
+  tenant DB (bytea) pending S3; external AI is optional (`AI_API_URL`).

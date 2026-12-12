@@ -44,7 +44,8 @@ server/client boundary fails the build.
 Playwright E2E (`apps/web/e2e/workflow.spec.ts`) drives the real API and database:
 login → company/department → employee with login → leave application → HR approval →
 balance update. It needs the full stack running and `E2E_ADMIN_EMAIL` /
-`E2E_ADMIN_PASSWORD` (optionally `E2E_TENANT_SLUG`, `E2E_BASE_URL`):
+`E2E_ADMIN_PASSWORD` (optionally `E2E_TENANT_SLUG`, `E2E_BASE_URL`). Last run against
+the local dorcas tenant: **1 passed** (30s).
 
 ```bash
 yarn workspace web test:e2e

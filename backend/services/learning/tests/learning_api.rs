@@ -98,6 +98,17 @@ async fn send(
     )
 }
 
+async fn seed_tenant(db: &PgPool, tenant: Uuid) {
+    let slug = format!("t-{}", &tenant.simple().to_string()[..12]);
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, $2, $3)")
+        .bind(tenant)
+        .bind(&slug)
+        .bind(&slug)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
 fn app(db: PgPool, employee_url: String) -> Router {
     api::router_with_employee_url(db, jwt_config(), INTERNAL.into(), employee_url)
 }
@@ -105,6 +116,7 @@ fn app(db: PgPool, employee_url: String) -> Router {
 #[sqlx::test(migrations = "../../migrations")]
 async fn capacity_is_enforced_and_status_needs_manage(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let employee = Uuid::new_v4();
     let user = Uuid::new_v4();
     let outsider_user = Uuid::new_v4();
@@ -213,6 +225,7 @@ async fn capacity_is_enforced_and_status_needs_manage(db: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn certifications_are_scoped_and_expiry_is_computed(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let employee = Uuid::new_v4();
     let outsider_user = Uuid::new_v4();
     let url = stub_employee_service(Stub {

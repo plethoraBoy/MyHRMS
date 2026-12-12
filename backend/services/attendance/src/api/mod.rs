@@ -38,6 +38,7 @@ pub fn router_with_employee_url(
         employee_url,
         internal_token: internal_token.clone(),
     };
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(health::healthz))
         .route("/api/v1/attendance/openapi.json", get(health::openapi_docs))
@@ -69,10 +70,14 @@ pub fn router_with_employee_url(
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
         .layer(Extension(clients))
+        .layer(Extension(pools))
 }
 
 async fn resolve_employee(

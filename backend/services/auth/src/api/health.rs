@@ -3,12 +3,10 @@ use axum::extract::Extension;
 use axum::http::StatusCode;
 use hrms_database::{Db, health};
 
-pub(super) async fn healthz(Extension(db): Extension<Db>) -> StatusCode {
-    if health(&db).await {
-        StatusCode::OK
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    }
+/// Liveness: the process is up. Dependencies are checked by readyz instead,
+/// so a database outage cannot restart-loop healthy instances.
+pub(super) async fn healthz() -> StatusCode {
+    StatusCode::OK
 }
 
 pub(super) async fn readyz(Extension(db): Extension<Db>) -> StatusCode {
@@ -37,6 +35,7 @@ pub(super) async fn openapi_docs() -> Json<serde_json::Value> {
             "/api/v1/auth/refresh",
             "/api/v1/auth/logout",
             "/api/v1/auth/me",
+            "/api/v1/auth/change-password",
             "/api/v1/auth/sessions",
             "/api/v1/auth/sessions/{id}",
             "/api/v1/auth/audit",

@@ -7,6 +7,42 @@ export interface SessionUser {
   fullName: string;
   roles: string[];
   permissions: string[];
+  /** Settings > Account profile fields, filled from GET /auth/me and PATCH /auth/me. */
+  jobTitle?: string;
+  language?: string;
+  timezone?: string;
+  passwordChangedAt?: string | null;
+}
+
+/** GET/PATCH /auth/me as the backend serializes it (snake_case wire shape). */
+export interface MeProfile {
+  user_id: string;
+  tenant_id: string;
+  email: string;
+  full_name: string;
+  job_title: string | null;
+  language: string | null;
+  timezone: string | null;
+  password_changed_at: string | null;
+  roles: string[];
+  permissions: string[];
+}
+
+export interface NotificationChannelPrefs {
+  email: boolean;
+  push: boolean;
+  slack: boolean;
+}
+
+/** Settings > Notifications. Stored verbatim as JSON by the notification service. */
+export interface NotificationPreferences {
+  channels: Record<string, NotificationChannelPrefs>;
+  digest: "off" | "daily" | "weekly";
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: string;
+  quiet_hours_end: string;
+  desktop_notifications: boolean;
+  notification_sound: string;
 }
 
 export interface Employee {
@@ -32,6 +68,9 @@ export interface Company {
   id: string;
   name: string;
   country_code: string;
+  timezone: string;
+  locale: string;
+  currency: string;
   created_at: string;
 }
 
@@ -637,4 +676,290 @@ export interface SupportAccessGrantRow {
   expires_at: string;
   revoked_at: string | null;
   created_at: string;
+}
+
+export interface AssetRow {
+  id: string;
+  asset_tag: string;
+  name: string;
+  category: string;
+  serial_number: string | null;
+  purchase_date: string | null;
+  purchase_cost: string | null;
+  currency: string;
+  status: "available" | "assigned" | "maintenance" | "retired";
+  condition: string;
+  notes: string;
+  assigned_employee_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssetAssignmentRow {
+  id: string;
+  asset_id: string;
+  employee_id: string;
+  notes: string;
+  assigned_at: string;
+  returned_at: string | null;
+}
+
+export interface PositionRow {
+  id: string;
+  company_id: string;
+  department_id: string | null;
+  title: string;
+  level: string;
+  headcount_planned: number;
+  filled_count: number;
+  annual_budget: string | null;
+  currency: string;
+  status: "active" | "frozen" | "closed";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContractorRow {
+  id: string;
+  company_id: string;
+  vendor_name: string;
+  worker_name: string;
+  role_title: string;
+  manager_employee_id: string | null;
+  start_date: string;
+  end_date: string;
+  daily_rate: string;
+  currency: string;
+  status: "active" | "ended" | "cancelled";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecognitionRow {
+  id: string;
+  giver_employee_id: string;
+  receiver_employee_id: string;
+  category: string;
+  message: string;
+  points: number;
+  created_at: string;
+}
+
+export interface EngagementSurveyRow {
+  id: string;
+  title: string;
+  description: string;
+  status: "draft" | "open" | "closed";
+  opens_on: string | null;
+  closes_on: string | null;
+  created_at: string;
+}
+
+export interface EngagementResponseRow {
+  id: string;
+  survey_id: string;
+  employee_id: string;
+  score: number;
+  comment: string;
+  created_at: string;
+}
+
+export interface EmployeeSkillRow {
+  id: string;
+  employee_id: string;
+  skill: string;
+  proficiency: number;
+  assessed_on: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface SuccessionPlanRow {
+  id: string;
+  position_title: string;
+  candidate_employee_id: string;
+  readiness: "ready_now" | "ready_1_year" | "ready_2_years" | "development_needed";
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BenefitPlanRow {
+  id: string;
+  name: string;
+  plan_type: string;
+  currency: string;
+  monthly_employer_cost: string;
+  monthly_employee_cost: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface BenefitEnrollmentRow {
+  id: string;
+  plan_id: string;
+  employee_id: string;
+  status: "active" | "cancelled";
+  enrolled_on: string;
+  ended_on: string | null;
+  created_at: string;
+}
+
+export interface PoshCaseRow {
+  id: string;
+  case_ref: string;
+  subject_employee_id: string | null;
+  category: string;
+  status: "received" | "inquiry" | "committee_review" | "resolved" | "closed";
+  summary: string;
+  outcome: string;
+  received_on: string;
+  target_close_on: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentRow {
+  id: string;
+  name: string;
+  category: string;
+  mime_type: string;
+  size_bytes: number;
+  current_version: number;
+  owner_employee_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentVersionRow {
+  id: string;
+  document_id: string;
+  version: number;
+  size_bytes: number;
+  change_note: string;
+  created_by_user_id: string;
+  created_at: string;
+}
+
+export interface SignatureRequestRow {
+  id: string;
+  document_id: string;
+  requested_from_user_id: string;
+  requested_by_user_id: string;
+  status: "pending" | "signed" | "declined";
+  signature_text: string;
+  signed_at: string | null;
+  created_at: string;
+}
+
+export interface TravelRequestRow {
+  id: string;
+  employee_id: string;
+  purpose: string;
+  destination: string;
+  travel_start: string;
+  travel_end: string;
+  estimated_cost: string;
+  actual_cost: string | null;
+  currency: string;
+  status: "draft" | "submitted" | "approved" | "rejected" | "completed" | "cancelled";
+  decision_note: string;
+  created_at: string;
+}
+
+export interface DynamicFormRow {
+  id: string;
+  title: string;
+  description: string;
+  fields: Array<{ key: string; label?: string; type: string; required?: boolean; options?: string[] }>;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface FormSubmissionRow {
+  id: string;
+  form_id: string;
+  submitted_by_user_id: string;
+  data: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface SavedReportRow {
+  id: string;
+  name: string;
+  preset: string;
+  filters: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface DashboardRow {
+  id: string;
+  name: string;
+  widgets: Array<{ preset: string; title?: string }>;
+  created_at: string;
+}
+
+export interface WorkflowRow {
+  id: string;
+  name: string;
+  subject_type: string;
+  steps: Array<{ key?: string; label?: string; permission: string; sla_hours?: number; condition?: { field: string; equals: unknown } }>;
+  is_active: boolean;
+  version: number;
+  is_published: boolean;
+  created_at: string;
+}
+
+export interface WorkflowInstanceRow {
+  id: string;
+  workflow_id: string;
+  subject_type: string;
+  subject_id: string | null;
+  subject_data: Record<string, unknown>;
+  current_step: number;
+  status: "running" | "completed" | "cancelled";
+  due_at: string | null;
+  overdue: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReportResultRow {
+  label: string;
+  value: number;
+}
+
+export interface DocumentTemplateRow {
+  id: string;
+  name: string;
+  category: string;
+  body_template: string;
+  created_at: string;
+}
+
+export interface CustomFieldDefinitionRow {
+  id: string;
+  field_key: string;
+  label: string;
+  field_type: string;
+  options: string[];
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface CustomValueRow {
+  field_key: string;
+  label: string;
+  field_type: string;
+  value: string;
+}
+
+export interface NotificationTemplateRow {
+  id: string;
+  template_key: string;
+  title: string;
+  body: string;
+  is_active: boolean;
+  updated_at: string;
 }

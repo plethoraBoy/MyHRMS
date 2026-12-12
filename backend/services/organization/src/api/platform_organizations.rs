@@ -200,10 +200,18 @@ pub(super) async fn create_tenant_admin(
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct ProvisionRetryAdmin {
+    admin_email: Option<String>,
+    admin_full_name: Option<String>,
+    admin_password: Option<String>,
+}
+
 pub(super) async fn provision_platform_organization(
     user: AuthUser,
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
+    body: Option<Json<ProvisionRetryAdmin>>,
 ) -> ApiResult<Json<ApiResponse<PlatformOrganization>>> {
     require_platform(&user, &db).await?;
     let slug: String = sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
@@ -213,7 +221,34 @@ pub(super) async fn provision_platform_organization(
         .map_err(map_db_error)?
         .ok_or(ApiError::NotFound)?;
     ensure_provisionable(&slug)?;
-    provision_tenant_database(&db, id, &slug).await?;
+    let tenant_url = provision_tenant_database(&db, id, &slug).await?;
+    // A first attempt that failed during provisioning never reached the
+    // subscription-plan insert in the create flow; without a plan row the
+    // entitlement middleware would 403 every module endpoint. Ensure it here.
+    let _ = sqlx::query(
+        "INSERT INTO shared.tenant_subscription_plans (tenant_id, plan, status, limits) \
+         VALUES ($1, 'standard', 'active', '{}') ON CONFLICT (tenant_id) DO NOTHING",
+    )
+    .bind(id)
+    .execute(&db)
+    .await;
+    // Resumable retry: if the first attempt died before the initial admin was
+    // created, the operator can supply the admin details again. Re-creating
+    // an existing admin email is a no-op (unique-violation conflict = exists).
+    if let Some(Json(admin)) = body
+        && let (Some(email), Some(password)) = (admin.admin_email, admin.admin_password)
+    {
+        let full_name = admin
+            .admin_full_name
+            .unwrap_or_else(|| "Tenant Admin".into());
+        match create_tenant_admin(&tenant_url, id, &email, &full_name, &password).await {
+            Ok(()) => {}
+            Err(ApiError::Conflict(_)) => {
+                tracing::info!(tenant_id = %id, "initial admin already exists; retry is idempotent");
+            }
+            Err(e) => return Err(e),
+        }
+    }
     platform_audit(
         &db,
         user.user_id(),

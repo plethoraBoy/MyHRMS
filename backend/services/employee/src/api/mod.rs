@@ -1,4 +1,6 @@
 mod analytics;
+mod bulk;
+mod custom_fields;
 mod dto;
 mod employees;
 mod health;
@@ -23,6 +25,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         org_url: std::env::var("ORG_URL").unwrap_or_else(|_| "http://organization:8082".into()),
         internal_token,
     };
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(health::healthz))
         .route("/api/v1/employees/openapi.json", get(health::openapi_docs))
@@ -38,6 +41,16 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/employees/analytics",
             get(analytics::workforce_analytics),
         )
+        .route(
+            "/api/v1/employees/custom-fields",
+            get(custom_fields::list_definitions).post(custom_fields::create_definition),
+        )
+        .route(
+            "/api/v1/employees/{id}/custom-values",
+            get(custom_fields::get_values).put(custom_fields::put_values),
+        )
+        .route("/api/v1/employees/export.csv", get(bulk::export_employees))
+        .route("/api/v1/employees/import", post(bulk::import_employees))
         .route("/api/v1/employees/{id}", get(employees::get_employee))
         .route(
             "/api/v1/employees/{id}/status",
@@ -64,8 +77,12 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(clients.internal_token.clone())))
         .layer(Extension(clients))
+        .layer(Extension(pools))
 }

@@ -23,6 +23,13 @@ fn entity_id(payload: &Value, field: &str) -> Option<Uuid> {
     recipient(payload, field)
 }
 
+/// Whether this service has a mapping for the event type. Unknown types are
+/// parked in dead letters by the worker instead of being marked delivered, so
+/// a skipped notification is visible and replayable.
+pub fn is_known(event_type: &str) -> bool {
+    matches!(event_type, "leave.requested" | "leave.decided")
+}
+
 /// Event -> notifications. Pure: the worker owns persistence, this owns the
 /// business mapping, and events without a known recipient produce nothing.
 pub fn dispatch(event_type: &str, payload: &Value) -> Vec<Outgoing> {

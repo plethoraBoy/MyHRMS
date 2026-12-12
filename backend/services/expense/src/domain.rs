@@ -53,9 +53,11 @@ pub fn can_transition(from: ClaimStatus, to: ClaimStatus) -> bool {
     )
 }
 
-/// A category may cap each item; an uncapped category accepts any positive amount.
+/// A category may cap each item; an uncapped category accepts any positive
+/// amount. Sub-cent values are rejected: the database stores 2 decimals, so
+/// 0.004 would round to 0.00 and violate the amount check mid-transaction.
 pub fn within_category_limit(limit: Option<Decimal>, amount: Decimal) -> bool {
-    amount > Decimal::ZERO && limit.is_none_or(|max| amount <= max)
+    amount > Decimal::ZERO && amount.round_dp(2) == amount && limit.is_none_or(|max| amount <= max)
 }
 
 pub fn total(items: &[Decimal]) -> Decimal {

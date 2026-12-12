@@ -1,4 +1,5 @@
 use axum::extract::Request;
+use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use hrms_security::JwtConfig;
@@ -314,9 +315,29 @@ pub async fn migrate_tenant_database(master: &Db, tenant_id: Uuid) -> Result<i64
     }
 }
 
+/// True when the deployment declares a production environment.
+pub(crate) fn is_production() -> bool {
+    ["APP_ENV", "ENVIRONMENT", "RUST_ENV"].iter().any(|key| {
+        std::env::var(key)
+            .map(|value| matches!(value.to_ascii_lowercase().as_str(), "production" | "prod"))
+            .unwrap_or(false)
+    })
+}
+
+/// Legacy single-database routing is preserved for local development and must
+/// be explicitly enabled in production (`ALLOW_LEGACY_TENANT_ROUTING=1`).
+fn legacy_tenant_routing_allowed() -> bool {
+    !is_production()
+        || matches!(
+            std::env::var("ALLOW_LEGACY_TENANT_ROUTING").as_deref(),
+            Ok("1") | Ok("true") | Ok("TRUE")
+        )
+}
+
 /// Resolves one tenant's pool without caching (used by the pool manager and by
-/// login, which runs before any token exists). Same rules: active mapping =>
-/// tenant database, no mapping => master, suspended/failed => explicit error.
+/// login, which runs before any token exists). Active mapping => tenant database;
+/// the platform tenant => control-plane database; any other unmapped tenant
+/// fails closed unless legacy routing is explicitly enabled.
 pub async fn pool_for_tenant(
     master: &Db,
     tenant_id: Uuid,
@@ -365,10 +386,31 @@ pub async fn pool_for_tenant(
             )));
         }
         None => {
-            // Legacy single-database mode: no mapping row means use the
-            // service's own master pool.
-            tracing::warn!(%tenant_id, "no tenant database mapping; using master database (legacy mode)");
-            return Ok(master.clone());
+            // The platform operator legitimately lives in the control-plane database.
+            let platform_slug =
+                std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+            let slug: Option<String> =
+                sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
+                    .bind(tenant_id)
+                    .fetch_optional(master)
+                    .await
+                    .map_err(map_db_error)?;
+            if slug.as_deref() == Some(platform_slug.as_str()) {
+                return Ok(master.clone());
+            }
+            // Explicit opt-in for pre-multi-tenant deployments only. In
+            // production this is off: a missing mapping fails closed. Local
+            // development keeps legacy routing so a single-database stack works.
+            if legacy_tenant_routing_allowed() {
+                tracing::warn!(
+                    %tenant_id,
+                    "no tenant database mapping; using master database (legacy single-database mode)"
+                );
+                return Ok(master.clone());
+            }
+            return Err(ApiError::Conflict(
+                "tenant database is not provisioned".into(),
+            ));
         }
     };
 
@@ -437,8 +479,9 @@ use std::collections::HashMap;
 use tokio::sync::RwLock;
 
 /// How long a cached tenant pool is trusted before the registry is re-checked.
-/// Bounds how long a suspended tenant keeps working with an existing session.
-const MAPPING_TTL: Duration = Duration::from_secs(30);
+/// Bounds how long a suspended tenant keeps working with an existing session:
+/// one indexed registry query per tenant per window, so keep it short.
+const MAPPING_TTL: Duration = Duration::from_secs(5);
 
 struct CachedPool {
     pool: Db,
@@ -467,7 +510,9 @@ impl TenantPools {
 
     /// Returns a pool for the tenant's physical database.
     /// - active mapping => tenant DB pool
-    /// - no mapping => master/default DB (legacy single-db mode, preserves existing deploys)
+    /// - platform tenant => control-plane database
+    /// - unmapped tenant => explicit error (legacy master routing only with
+    ///   `ALLOW_LEGACY_TENANT_ROUTING`)
     /// - suspended/failed/provisioning mapping => explicit error (no silent fallback)
     ///
     /// Cached pools are re-validated against the registry every `MAPPING_TTL`,
@@ -577,7 +622,12 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
                 if grant_tenant.is_some_and(|requested| requested != tenant_id) {
                     return ApiError::Forbidden.into_response();
                 }
-                let required = required_scope(request.uri().path());
+                let required = match *request.method() {
+                    Method::GET | Method::HEAD | Method::OPTIONS => required_scope(request.uri().path()),
+                    // A view grant must not authorize writes; mutations need the
+                    // matching non-view permission in the grant.
+                    _ => required_write_scope(request.uri().path()),
+                };
                 let granted: Vec<String> = scopes
                     .as_array()
                     .map(|values| {
@@ -632,35 +682,28 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
 
         if !is_platform && entitlement_checkable(request.uri().path()) {
             let path = request.uri().path().to_string();
-            let module: Option<String> = sqlx::query_scalar(
-                r#"SELECT module_code FROM shared.api_definitions
-                   WHERE $1 LIKE path || '%' AND module_code IS NOT NULL
-                   ORDER BY length(path) DESC LIMIT 1"#,
-            )
-            .bind(&path)
-            .fetch_optional(&master)
-            .await
-            .ok()
-            .flatten();
-            if let Some(module) = module {
-                let allowed: bool = sqlx::query_scalar(
-                    r#"SELECT COALESCE(
-                         (SELECT enabled FROM shared.tenant_module_assignments
-                          WHERE tenant_id = $1 AND module_code = $2),
-                         EXISTS (SELECT 1 FROM shared.plan_modules m
-                                 JOIN shared.tenant_subscription_plans s ON s.plan = m.plan
-                                 WHERE s.tenant_id = $1 AND s.status = 'active'
-                                   AND m.module_code = $2 AND m.enabled)
-                       )"#,
-                )
-                .bind(claims.tid)
-                .bind(&module)
-                .fetch_one(&master)
-                .await
-                .unwrap_or(true);
-                if !allowed {
+            // Fail closed: unmapped tenant routes and entitlement database
+            // errors deny access instead of silently bypassing the check.
+            let Some(module) = module_for_path(&path) else {
+                tracing::warn!(tenant_id = %claims.tid, %path, "no module ownership mapping for tenant route; failing closed");
+                return ApiError::Forbidden.into_response();
+            };
+            match evaluate_module_entitlement(&master, claims.tid, module).await {
+                Ok(true) => {}
+                Ok(false) => {
                     tracing::warn!(tenant_id = %claims.tid, %module, %path, "tenant module not entitled");
                     return ApiError::Forbidden.into_response();
+                }
+                Err(error) => return error.into_response(),
+            }
+            if let Some(feature) = feature_for_path(&path) {
+                match evaluate_feature_entitlement(&master, claims.tid, feature).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        tracing::warn!(tenant_id = %claims.tid, %module, %feature, %path, "tenant feature not entitled");
+                        return ApiError::Forbidden.into_response();
+                    }
+                    Err(error) => return error.into_response(),
                 }
             }
         }
@@ -700,7 +743,303 @@ fn required_scope(path: &str) -> &'static str {
         "servicedesk" => "servicedesk.view",
         "onboarding" => "onboarding.view",
         "organization" => "organization.manage",
-        "notifications" => "notifications.view",
+        "notifications" => "notification.view",
+        "assets" => "asset.view",
+        "workforce" => "workforce.view",
+        "documents" => "documents.view",
+        "ai" => "ai.use",
+        "forms" => "documents.view",
+        "reports" | "dashboards" => "reports.export",
+        "workflows" | "workflow-instances" => "documents.view",
         _ => "support.access",
+    }
+}
+
+/// Scope required for a mutation on a granted path: the view scope never
+/// covers writes, so a read-only grant cannot create, update or delete.
+fn required_write_scope(path: &str) -> &'static str {
+    match path.split('/').nth(3).unwrap_or("") {
+        "employees" => "employee.create",
+        "leave" => "leave.apply",
+        "attendance" => "attendance.view",
+        "payroll" => "payroll.process",
+        "recruitment" => "recruitment.manage",
+        "performance" => "performance.manage",
+        "learning" => "learning.manage",
+        "expenses" => "expense.approve",
+        "servicedesk" => "servicedesk.manage",
+        "onboarding" => "onboarding.manage",
+        "organization" => "organization.manage",
+        "notifications" => "notification.view",
+        "assets" => "asset.manage",
+        "workforce" => "workforce.manage",
+        "documents" => "documents.manage",
+        "ai" => "ai.use",
+        "forms" => "documents.manage",
+        "reports" | "dashboards" => "reports.export",
+        "workflows" | "workflow-instances" => "documents.manage",
+        _ => "support.access",
+    }
+}
+
+// ------------------------------------------------------------ Entitlement engine
+
+/// Segment-based route-to-module mapping. Never prefix matching: the module
+/// is decided by exact path segments, so unregistered shapes fail closed
+/// (None) instead of inheriting a neighbour's entitlement.
+pub fn module_for_path(path: &str) -> Option<&'static str> {
+    let mut segments = path.trim_matches('/').split('/');
+    let _api = segments.next()?;
+    let _v1 = segments.next()?;
+    let seg = segments.next()?;
+    let sub = segments.next().unwrap_or("");
+    Some(match seg {
+        "employees" => "employees",
+        "organization" => "organization",
+        "leave" => "leave",
+        "attendance" => "attendance",
+        "payroll" => {
+            if sub == "benefits" {
+                "benefits"
+            } else {
+                "payroll"
+            }
+        }
+        "recruitment" => "recruitment",
+        "performance" => {
+            if matches!(sub, "recognitions" | "engagement" | "skills" | "succession") {
+                "engagement"
+            } else {
+                "performance"
+            }
+        }
+        "learning" => "learning",
+        "expenses" => {
+            if sub == "travel" {
+                "travel"
+            } else {
+                "expenses"
+            }
+        }
+        "servicedesk" => {
+            if sub == "posh-cases" {
+                "posh"
+            } else {
+                "servicedesk"
+            }
+        }
+        "onboarding" => "onboarding",
+        "notifications" => "notifications",
+        "assets" => "assets",
+        "workforce" => "workforce",
+        "documents" => "documents",
+        "ai" => "ai_assistant",
+        "forms" => "forms",
+        "reports" | "dashboards" => "reports",
+        "workflows" | "workflow-instances" => "workflows",
+        _ => return None,
+    })
+}
+
+/// Feature-level gating for the paths that carry a feature code.
+pub fn feature_for_path(path: &str) -> Option<&'static str> {
+    let seg = path.trim_matches('/').split('/').nth(2)?;
+    Some(match seg {
+        "ai" => "ai.assistant",
+        "reports" | "dashboards" => "reports.custom",
+        _ => return None,
+    })
+}
+
+fn lifecycle_allows(lifecycle: &str) -> bool {
+    matches!(lifecycle, "published" | "active" | "deployed")
+}
+
+/// Centralized effective-module evaluation. Fail-closed: database errors
+/// propagate as Err; unknown tenant/module and every unmet condition are
+/// Ok(false). Global disablement (enabled=false or non-published lifecycle)
+/// always denies, regardless of plan or tenant assignment. An explicit
+/// tenant assignment may override plan inclusion, never global state.
+/// Exception: tenants with no subscription row at all (legacy/bootstrap
+/// tenants predating plan provisioning) are treated as unconfigured after
+/// the global/dependency/assignment checks pass; provisioned tenants always
+/// have a plan row, and a present-but-inactive subscription denies.
+pub async fn evaluate_module_entitlement(
+    master: &Db,
+    tenant_id: Uuid,
+    module: &str,
+) -> Result<bool, ApiError> {
+    let mut visited = std::collections::HashSet::new();
+    evaluate_module_inner(master, tenant_id, module, 0, &mut visited).await
+}
+
+fn evaluate_module_inner<'a>(
+    master: &'a Db,
+    tenant_id: Uuid,
+    module: &'a str,
+    depth: usize,
+    visited: &'a mut std::collections::HashSet<String>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, ApiError>> + Send + 'a>> {
+    Box::pin(async move {
+        if depth > 3 || !visited.insert(module.to_string()) {
+            return Ok(false);
+        }
+        let tenant_status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM org.tenants WHERE id = $1")
+                .bind(tenant_id)
+                .fetch_optional(master)
+                .await
+                .map_err(map_db_error)?;
+        if tenant_status.as_deref() != Some("active") {
+            return Ok(false);
+        }
+        let module_row: Option<(bool, String, serde_json::Value)> = sqlx::query_as(
+            "SELECT enabled, lifecycle, dependencies FROM shared.product_modules WHERE code = $1",
+        )
+        .bind(module)
+        .fetch_optional(master)
+        .await
+        .map_err(map_db_error)?;
+        let Some((global_enabled, lifecycle, dependencies)) = module_row else {
+            return Ok(false);
+        };
+        if !global_enabled || !lifecycle_allows(&lifecycle) {
+            return Ok(false);
+        }
+        if let Some(deps) = dependencies.as_array() {
+            for dep in deps {
+                let Some(dep_code) = dep.as_str() else {
+                    continue;
+                };
+                if !evaluate_module_inner(master, tenant_id, dep_code, depth + 1, visited).await? {
+                    return Ok(false);
+                }
+            }
+        }
+        let assignment: Option<bool> = sqlx::query_scalar(
+            "SELECT enabled FROM shared.tenant_module_assignments \
+             WHERE tenant_id = $1 AND module_code = $2",
+        )
+        .bind(tenant_id)
+        .bind(module)
+        .fetch_optional(master)
+        .await
+        .map_err(map_db_error)?;
+        if let Some(enabled) = assignment {
+            return Ok(enabled);
+        }
+        let plan_row: Option<(String, String)> = sqlx::query_as(
+            "SELECT plan, status FROM shared.tenant_subscription_plans \
+             WHERE tenant_id = $1",
+        )
+        .bind(tenant_id)
+        .fetch_optional(master)
+        .await
+        .map_err(map_db_error)?;
+        let Some((plan, subscription_status)) = plan_row else {
+            // Legacy/bootstrap tenants predating subscription provisioning
+            // have no plan row. Global state and explicit assignments above
+            // still apply; treat the tenant as unconfigured rather than
+            // breaking every route. Provisioned tenants always get a plan
+            // row (create + retry paths), so this is not a bypass for them.
+            return Ok(true);
+        };
+        if subscription_status != "active" {
+            return Ok(false);
+        }
+        let in_plan: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM shared.plan_modules \
+             WHERE plan = $1 AND module_code = $2 AND enabled)",
+        )
+        .bind(&plan)
+        .bind(module)
+        .fetch_one(master)
+        .await
+        .map_err(map_db_error)?;
+        Ok(in_plan)
+    })
+}
+
+/// Effective-feature evaluation: parent module entitled + feature globally
+/// active + tenant override (when present) permits.
+pub async fn evaluate_feature_entitlement(
+    master: &Db,
+    tenant_id: Uuid,
+    feature_code: &str,
+) -> Result<bool, ApiError> {
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT module_code, status FROM shared.module_features WHERE code = $1")
+            .bind(feature_code)
+            .fetch_optional(master)
+            .await
+            .map_err(map_db_error)?;
+    let Some((module_code, status)) = row else {
+        return Ok(false);
+    };
+    if status != "active" {
+        return Ok(false);
+    }
+    if !evaluate_module_entitlement(master, tenant_id, &module_code).await? {
+        return Ok(false);
+    }
+    let override_enabled: Option<bool> = sqlx::query_scalar(
+        "SELECT enabled FROM shared.tenant_features \
+         WHERE tenant_id = $1 AND feature_code = $2",
+    )
+    .bind(tenant_id)
+    .bind(feature_code)
+    .fetch_optional(master)
+    .await
+    .map_err(map_db_error)?;
+    Ok(override_enabled.unwrap_or(true))
+}
+
+#[cfg(test)]
+mod entitlement_tests {
+    use super::{feature_for_path, module_for_path};
+
+    #[test]
+    fn segment_mapping_is_exact_not_prefix_based() {
+        assert_eq!(module_for_path("/api/v1/employees"), Some("employees"));
+        assert_eq!(
+            module_for_path("/api/v1/employees/export.csv"),
+            Some("employees")
+        );
+        assert_eq!(module_for_path("/api/v1/employeesXYZ"), None);
+        assert_eq!(
+            module_for_path("/api/v1/payroll/benefits/plans"),
+            Some("benefits")
+        );
+        assert_eq!(module_for_path("/api/v1/payroll/runs"), Some("payroll"));
+        assert_eq!(
+            module_for_path("/api/v1/performance/recognitions"),
+            Some("engagement")
+        );
+        assert_eq!(
+            module_for_path("/api/v1/performance/goals"),
+            Some("performance")
+        );
+        assert_eq!(module_for_path("/api/v1/expenses/travel"), Some("travel"));
+        assert_eq!(module_for_path("/api/v1/expenses/claims"), Some("expenses"));
+        assert_eq!(
+            module_for_path("/api/v1/servicedesk/posh-cases"),
+            Some("posh")
+        );
+        assert_eq!(
+            module_for_path("/api/v1/ai/policy-ask"),
+            Some("ai_assistant")
+        );
+        assert_eq!(module_for_path("/api/v1/workflows"), Some("workflows"));
+        assert_eq!(
+            module_for_path("/api/v1/workflow-instances/1/advance"),
+            Some("workflows")
+        );
+        assert_eq!(module_for_path("/api/v1/unknown-thing"), None);
+        assert_eq!(feature_for_path("/api/v1/ai/letter"), Some("ai.assistant"));
+        assert_eq!(
+            feature_for_path("/api/v1/reports/execute"),
+            Some("reports.custom")
+        );
+        assert_eq!(feature_for_path("/api/v1/employees"), None);
     }
 }

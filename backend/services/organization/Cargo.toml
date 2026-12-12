@@ -21,7 +21,9 @@ tracing-subscriber.workspace = true
 thiserror.workspace = true
 reqwest.workspace = true
 sha2.workspace = true
+base64 = "0.22"
 
 [dev-dependencies]
+base64 = "0.22"
 tower.workspace = true
 sqlx = { workspace = true, features = ["macros"] }

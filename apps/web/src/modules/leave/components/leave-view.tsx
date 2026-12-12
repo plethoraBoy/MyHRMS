@@ -6,6 +6,7 @@ import type { CalendarDate } from "@internationalized/date";
 import { RiCalendarCheckLine, RiCheckLine, RiCloseLine, RiInboxLine } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Input } from "@workspace/ui/components/base/input/input";
 import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -13,7 +14,7 @@ import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
@@ -21,7 +22,7 @@ import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import type { LeaveApplication } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
-import { useLeaveApplications, useLeaveBalances, useLeaveTypes } from "@workspace/api-client/hooks";
+import { useEmployees, useLeaveApplications, useLeaveBalances, useLeaveDelegations, useLeaveTypes } from "@workspace/api-client/hooks";
 
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useAuth } from "@/stores/auth-store";
@@ -218,6 +219,7 @@ export function LeaveView() {
             rows={rows}
             rowId={(row) => row.id}
             isLoading={applications.isLoading}
+            error={applications.isError ? <ErrorState message="Unable to load leave requests" retry={<Button variant="secondary" size="small" onClick={() => applications.refetch()}>Try again</Button>} /> : undefined}
             empty={
               <EmptyState
                 icon={RiCalendarCheckLine}
@@ -235,6 +237,7 @@ export function LeaveView() {
               columns={approvalColumns}
               rows={pending}
               rowId={(row) => row.id}
+              error={applications.isError ? <ErrorState message="Unable to load approvals" retry={<Button variant="secondary" size="small" onClick={() => applications.refetch()}>Try again</Button>} /> : undefined}
               empty={
                 <EmptyState
                   icon={RiInboxLine}
@@ -246,7 +249,98 @@ export function LeaveView() {
           </TabPanel>
         </PermissionGate>
       </Tabs>
+
+      <LeaveDelegationsPanel />
     </div>
+  );
+}
+
+function LeaveDelegationsPanel() {
+  const user = useAuth((state) => state.user);
+  const permissions = user?.permissions ?? [];
+  const canApprove = permissions.includes(PERMISSIONS.leaveApprove) || permissions.includes("*");
+  const queryClient = useQueryClient();
+  const delegations = useLeaveDelegations();
+  const employees = useEmployees({ page: 1, per_page: 100 });
+  const [delegateId, setDelegateId] = useState("");
+  const [startsOn, setStartsOn] = useState("");
+  const [endsOn, setEndsOn] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const create = useMutation({
+    mutationFn: () =>
+      api.createLeaveDelegation({ delegate_user_id: delegateId, starts_on: startsOn, ends_on: endsOn, reason: reason || undefined }),
+    onSuccess: () => {
+      setDelegateId(""); setStartsOn(""); setEndsOn(""); setReason(""); setError(null);
+      toast.success("Delegation created.");
+      void queryClient.invalidateQueries({ queryKey: ["leave", "delegations"] });
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create delegation"),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api.deleteLeaveDelegation(id),
+    onSuccess: () => {
+      setError(null);
+      toast.success("Delegation revoked.");
+      void queryClient.invalidateQueries({ queryKey: ["leave", "delegations"] });
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to revoke delegation"),
+  });
+
+  if (!canApprove) return null;
+  const rows = delegations.data?.data ?? [];
+  const mine = rows.filter((d) => d.delegate_user_id !== user?.userId);
+
+  return (
+    <SectionCard title="Approval delegation" description="Hand your leave approvals to a delegate for a fixed window (e.g. while you are away).">
+      <div className="flex flex-col gap-4 p-5 pt-0">
+        <div className="grid gap-3 md:grid-cols-4">
+          <Select label="Delegate" selectedKey={delegateId || "none"} onSelectionChange={(key) => setDelegateId(String(key) === "none" ? "" : String(key))}>
+            <SelectItem id="none">Select employee</SelectItem>
+            {(employees.data?.data ?? [])
+              .filter((employee) => employee.user_id && employee.user_id !== user?.userId)
+              .map((employee) => (
+                <SelectItem key={employee.id} id={employee.user_id as string}>
+                  {employee.first_name} {employee.last_name}
+                </SelectItem>
+              ))}
+          </Select>
+          <Input label="From" value={startsOn} onChange={setStartsOn} placeholder="2026-12-20" />
+          <Input label="To" value={endsOn} onChange={setEndsOn} placeholder="2027-01-05" />
+          <Input label="Reason (optional)" value={reason} onChange={setReason} />
+        </div>
+        <div>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={!delegateId || !startsOn || !endsOn || create.isPending}
+            onClick={() => create.mutate()}
+          >
+            {create.isPending ? "Creating…" : "Delegate approvals"}
+          </Button>
+        </div>
+        {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+        {mine.length === 0 ? (
+          <p className="text-body-2-regular text-text-secondary">No delegations. Approvals you delegate will appear here.</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {mine.map((d) => (
+              <li key={d.id} className="flex items-center justify-between rounded-xl border border-border-primary-default p-3">
+                <span className="text-body-2-regular text-text-primary">
+                  Delegate {d.delegate_user_id.slice(0, 8)} · {d.starts_on} → {d.ends_on}
+                  {d.reason ? ` · ${d.reason}` : ""}
+                </span>
+                <Button variant="ghost" size="xs" disabled={remove.isPending} onClick={() => remove.mutate(d.id)}>
+                  Revoke
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </SectionCard>
   );
 }
 
@@ -254,15 +348,17 @@ function ReviewAction({ row, onDone }: { row: LeaveApplication; onDone: () => vo
   const [open, setOpen] = useState(false);
   const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const key = useRef<string | null>(null);
+  // One key per decision: reusing a key across Reject and Approve replays the
+  // first cached outcome and records the wrong decision.
+  const keys = useRef<Record<"approve" | "reject", string>>({ approve: "", reject: "" });
 
   const decide = useMutation({
     mutationFn: (decision: "approve" | "reject") => {
-      key.current ??= crypto.randomUUID();
-      return api.decideLeave(row.id, { decision, comment: comment || undefined }, key.current);
+      keys.current[decision] ||= crypto.randomUUID();
+      return api.decideLeave(row.id, { decision, comment: comment || undefined }, keys.current[decision]);
     },
     onSuccess: () => {
-      key.current = null;
+      keys.current = { approve: "", reject: "" };
       setOpen(false);
       setComment("");
       toast.success("Leave decision recorded successfully.");

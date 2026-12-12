@@ -155,12 +155,13 @@ async fn tenant_pools_resolve_isolated_databases(master: PgPool) {
         Err(ApiError::Conflict(_))
     ));
 
-    // Unmapped tenants keep the legacy master-database behaviour (DATABASE_URL),
-    // never another tenant's database.
+    // Unmapped tenants keep the legacy master-database behaviour outside
+    // production (DATABASE_URL), never another tenant's database. In production
+    // the same call fails closed unless ALLOW_LEGACY_TENANT_ROUTING is set.
     let unmapped = fresh
         .pool_for(Uuid::new_v4())
         .await
-        .expect("legacy fallback");
+        .expect("legacy fallback in development");
     let leaked: i64 =
         sqlx::query_scalar("SELECT count(*) FROM org.companies WHERE name = 'Alpha Co'")
             .fetch_one(&unmapped)

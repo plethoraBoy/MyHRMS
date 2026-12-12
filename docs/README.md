@@ -13,6 +13,7 @@
 | [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md) | BoardUI layers, tokens, typography, patterns |
 | [MODULE_DEVELOPMENT_GUIDE.md](MODULE_DEVELOPMENT_GUIDE.md) | Adding a module end to end |
 | [AUTHORIZATION.md](AUTHORIZATION.md) | Roles, permissions, scope rules |
+| [SECURITY_AUDIT.md](SECURITY_AUDIT.md) | Verified controls, fixed findings, remaining gaps |
 | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) | Environments, provisioning, backups, hardening |
 | [TESTING.md](TESTING.md) | Test layers, commands, manual E2E |
 | [SCOPE.md](SCOPE.md) / [PRODUCT_INVENTORY.md](PRODUCT_INVENTORY.md) | Product scope and inventory |

@@ -12,6 +12,8 @@ Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
     if ($_ -match '^([A-Z_0-9]+)=(.*)$') { $envMap[$matches[1]] = $matches[2] }
 }
 $password = $envMap["BOOTSTRAP_ADMIN_PASSWORD"]
+$platformEmail = if ($envMap["BOOTSTRAP_ADMIN_EMAIL"]) { $envMap["BOOTSTRAP_ADMIN_EMAIL"] } else { "admin@hrms.com" }
+$script:failed = 0
 
 function Call($method, $path, $token, $body, $extraHeaders) {
     $params = @{ Method = $method; Uri = "$base$path"; TimeoutSec = 600 }
@@ -37,10 +39,10 @@ function Login($slug, $email, $pass) {
 }
 
 function Check($label, $condition) {
-    if ($condition) { Write-Output "PASS $label" } else { Write-Output "FAIL $label" }
+    if ($condition) { Write-Output "PASS $label" } else { Write-Output "FAIL $label"; $script:failed++ }
 }
 
-$platform = Login "platform" "admin@hrms.com" $password
+$platform = Login "platform" $platformEmail $password
 Check "platform login" ($null -ne $platform)
 
 $orgs = (Call "GET" "/api/v1/platform/organizations" $platform.access_token $null).data
@@ -131,4 +133,5 @@ foreach ($prefix in @("employees", "leave", "payroll", "attendance", "performanc
     Check "openapi /api/v1/$prefix/openapi.json (paths=$count)" $ok
 }
 
-Write-Output "DONE"
+Write-Output "DONE ($script:failed failure(s))"
+if ($script:failed -gt 0) { exit 1 }

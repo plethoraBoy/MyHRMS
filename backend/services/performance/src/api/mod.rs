@@ -3,6 +3,7 @@ mod dto;
 mod goals;
 mod health;
 mod reviews;
+mod talent;
 
 use axum::extract::Extension;
 use axum::routing::{get, patch, post};
@@ -38,6 +39,7 @@ pub fn router_with_employee_url(
         employee_url,
         internal_token,
     };
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(health::healthz))
         .route(
@@ -87,12 +89,44 @@ pub fn router_with_employee_url(
             "/api/v1/performance/reviews/{id}/competencies",
             post(reviews::rate_competency),
         )
+        .route(
+            "/api/v1/performance/recognitions",
+            get(talent::list_recognitions).post(talent::create_recognition),
+        )
+        .route(
+            "/api/v1/performance/engagement/surveys",
+            get(talent::list_surveys).post(talent::create_survey),
+        )
+        .route(
+            "/api/v1/performance/engagement/surveys/{id}/status",
+            post(talent::set_survey_status),
+        )
+        .route(
+            "/api/v1/performance/engagement/surveys/{id}/responses",
+            post(talent::submit_response),
+        )
+        .route(
+            "/api/v1/performance/engagement/surveys/{id}/results",
+            get(talent::survey_results),
+        )
+        .route(
+            "/api/v1/performance/skills",
+            get(talent::list_skills).post(talent::create_skill),
+        )
+        .route(
+            "/api/v1/performance/succession",
+            get(talent::list_succession).post(talent::create_succession),
+        )
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(clients))
+        .layer(Extension(pools))
 }
 
 async fn resolve_employee_id(clients: &Clients, tenant: Uuid, user_id: Uuid) -> Option<Uuid> {

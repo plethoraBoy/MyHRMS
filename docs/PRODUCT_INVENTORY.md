@@ -29,6 +29,16 @@ Dorcos is an ordinary tenant (slug `dorcas`), never the default organization.
 | `/performance` | performance | `/api/v1/performance` | performance | working |
 | `/learning` | learning | `/api/v1/learning` | learning | working |
 | `/expenses` | expenses | `/api/v1/expenses` | expense | working |
+| `/travel` | travel | `/api/v1/expenses/travel` | expense | working |
+| `/assets` | assets | `/api/v1/assets` | organization | working |
+| `/workforce` | workforce planning | `/api/v1/workforce` | organization | working |
+| `/engagement` | engagement | `/api/v1/performance/recognitions`, `/engagement`, `/skills`, `/succession` | performance | working |
+| `/benefits` | benefits | `/api/v1/payroll/benefits` | payroll | working |
+| `/posh` | POSH cases | `/api/v1/servicedesk/posh-cases` | servicedesk | working (committee-only permissions) |
+| `/documents` | documents + AI assistant | `/api/v1/documents`, `/api/v1/ai` | organization | working |
+| `/forms` | dynamic forms | `/api/v1/forms` | organization | working |
+| `/reports` | reports & dashboards | `/api/v1/reports`, `/api/v1/dashboards` | organization | working (fixed presets) |
+| `/workflows` | workflow builder | `/api/v1/workflows`, `/api/v1/workflow-instances` | organization | working (JSON-defined steps) |
 | `/servicedesk` | servicedesk | `/api/v1/servicedesk` | servicedesk | working |
 | `/onboarding` | onboarding | `/api/v1/onboarding` | onboarding | working |
 | `/notifications` | notifications | `/api/v1/notifications` | notification | working |
@@ -71,12 +81,29 @@ each tenant's dedicated database.
   integration/webhook registry with encrypted secrets and signed test delivery,
   and a centralized semantic notification system (success/danger/warning/
   information/processing toasts, shared ConfirmDialog for destructive actions).
-- Partial: module generation writes real scaffolding and the studio runs
-  rustfmt/cargo check/cargo test before publication, but integrating the
-  generated router into a running service and deploying remain developer steps;
-  invoices are recorded manually, no payment-provider integration; charts exist
-  on the platform page only; entitlement paths are those registered in
-  `shared.api_definitions`.
-- Not implemented: backend service generator,
-  automated deployment pipeline, platform-wide
-  RBAC editor, per-page charts on tenant HR pages.
+- Working (expansion pass): assets/assignments, workforce positions +
+  contractors, engagement recognitions/surveys/skills/succession, benefits
+  plans/enrollments, travel requests, POSH committee cases, versioned
+  documents with e-sign requests, dynamic forms, saved reports/dashboards
+  over fixed presets, JSON-defined multi-step workflows, employee CSV
+  import/export, leave approval delegation, learning compliance calendar,
+  notification templates (applied by the outbox worker), company
+  timezone/locale/currency, PWA manifest, marketplace registry seeding with
+  enable-time dependency/lifecycle validation, module manifest endpoint
+  (`GET /api/v1/platform/studio/modules/{code}/manifest`), and the AI HR
+  suite (policy assistant over tenant documents, document intelligence,
+  resume extraction, NL reporting over presets, analytics explanation,
+  letter drafts, workflow suggestions — all `ai.use`-gated and audit-logged).
+- Partial: module/API generation writes real scaffolding and the studio
+  compiles it before publication, but integrating a generated router into a
+  running service and deploying remain developer steps; builders are
+  JSON/form editors, not drag-and-drop canvases; generated API handlers
+  cover single-resource CRUD patterns; invoices are recorded manually, no
+  payment-provider integration; document binaries are stored in the tenant
+  database (bytea, ~1.4 MB JSON-upload cap) pending S3-compatible storage;
+  AI answers use an external provider only when `AI_API_URL` is configured,
+  otherwise deterministic retrieval/templates are returned and labelled so.
+- Not implemented: automated deployment pipeline, platform-wide RBAC
+  editor, native mobile apps (responsive web + installable PWA instead),
+  email/SMS notification channels, DocuSign-style external e-signatory
+  countersigning (in-app tenant-user signing is implemented).

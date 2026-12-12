@@ -1,0 +1,601 @@
+use axum::Json;
+use axum::extract::{Extension, Path, Query};
+use axum::http::StatusCode;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use chrono::{DateTime, Utc};
+use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
+use hrms_database::{Db, map_db_error};
+use hrms_security::{AuthUser, require};
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+/// JSON bodies are capped at 2 MB service-wide; decoded content must fit
+/// comfortably inside that (base64 inflates by ~4/3). Object storage with
+/// presigned upload is the upgrade path when larger files are required.
+const MAX_CONTENT_BYTES: usize = 1_400_000;
+const MAX_TEXT_CHARS: usize = 200_000;
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct DocumentRow {
+    pub id: Uuid,
+    pub name: String,
+    pub category: String,
+    pub mime_type: String,
+    pub size_bytes: i64,
+    pub current_version: i32,
+    pub owner_employee_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct VersionRow {
+    pub id: Uuid,
+    pub document_id: Uuid,
+    pub version: i32,
+    pub size_bytes: i64,
+    pub change_note: String,
+    pub created_by_user_id: Uuid,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct SignatureRow {
+    pub id: Uuid,
+    pub document_id: Uuid,
+    pub requested_from_user_id: Uuid,
+    pub requested_by_user_id: Uuid,
+    pub status: String,
+    pub signature_text: String,
+    pub signed_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct DocumentCreate {
+    pub name: String,
+    pub category: Option<String>,
+    pub mime_type: String,
+    pub content_base64: String,
+    pub change_note: Option<String>,
+    pub owner_employee_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct VersionCreate {
+    pub content_base64: String,
+    pub change_note: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct DocumentQuery {
+    pub category: Option<String>,
+    pub search: Option<String>,
+    #[serde(flatten)]
+    pub page: PageRequest,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct SignatureCreate {
+    pub user_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct SignatureRespond {
+    pub action: String,
+    pub signature_text: Option<String>,
+}
+
+fn decode_content(encoded: &str) -> ApiResult<Vec<u8>> {
+    let bytes = STANDARD
+        .decode(encoded.trim())
+        .map_err(|_| ApiError::Validation("content_base64 is not valid base64".into()))?;
+    if bytes.len() > MAX_CONTENT_BYTES {
+        return Err(ApiError::Validation(format!(
+            "document exceeds the {MAX_CONTENT_BYTES} byte upload limit"
+        )));
+    }
+    Ok(bytes)
+}
+
+/// Text-like uploads keep an extracted copy for policy search and the AI
+/// assistant. Binary formats (PDF/scans) stay opaque until a parser is wired.
+fn extract_text(mime_type: &str, content: &[u8]) -> String {
+    let text_like = mime_type.starts_with("text/")
+        || mime_type.contains("json")
+        || mime_type.contains("markdown");
+    if !text_like {
+        return String::new();
+    }
+    String::from_utf8_lossy(content)
+        .chars()
+        .take(MAX_TEXT_CHARS)
+        .collect()
+}
+
+async fn load_document(db: &Db, tenant_id: Uuid, id: Uuid) -> ApiResult<DocumentRow> {
+    sqlx::query_as::<_, DocumentRow>(
+        r#"SELECT id, name, category, mime_type, size_bytes, current_version,
+                  owner_employee_id, created_at, updated_at
+           FROM org.documents WHERE id = $1 AND tenant_id = $2"#,
+    )
+    .bind(id)
+    .bind(tenant_id)
+    .fetch_optional(db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)
+}
+
+pub(super) async fn create_document(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<DocumentCreate>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<DocumentRow>>)> {
+    require(&user, "documents.manage")?;
+    let content = decode_content(&body.content_base64)?;
+    let text = extract_text(&body.mime_type, &content);
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO org.documents
+           (tenant_id, name, category, mime_type, size_bytes, owner_employee_id, text_content, created_by_user_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id"#,
+    )
+    .bind(user.tenant_id())
+    .bind(non_empty(&body.name, "name")?)
+    .bind(body.category.unwrap_or_else(|| "general".into()))
+    .bind(non_empty(&body.mime_type, "mime_type")?)
+    .bind(content.len() as i64)
+    .bind(body.owner_employee_id)
+    .bind(&text)
+    .bind(user.user_id())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    sqlx::query(
+        r#"INSERT INTO org.document_versions
+           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id)
+           VALUES ($1,$2,1,$3,$4,$5,$6)"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(&content)
+    .bind(content.len() as i64)
+    .bind(body.change_note.unwrap_or_else(|| "initial upload".into()))
+    .bind(user.user_id())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(
+            load_document(&db, user.tenant_id(), id).await?,
+        )),
+    ))
+}
+
+pub(super) async fn list_documents(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Query(query): Query<DocumentQuery>,
+) -> ApiResult<Json<ApiResponse<Vec<DocumentRow>>>> {
+    require(&user, "documents.view")?;
+    let (_, per_page) = query.page.validated()?;
+    let rows = sqlx::query_as::<_, DocumentRow>(
+        r#"SELECT id, name, category, mime_type, size_bytes, current_version,
+                  owner_employee_id, created_at, updated_at
+           FROM org.documents
+           WHERE tenant_id = $1
+             AND ($2::text IS NULL OR category = $2)
+             AND ($3::text IS NULL OR name ILIKE '%' || $3 || '%')
+           ORDER BY updated_at DESC LIMIT $4 OFFSET $5"#,
+    )
+    .bind(user.tenant_id())
+    .bind(query.category)
+    .bind(query.search)
+    .bind(per_page)
+    .bind(query.page.offset())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+pub(super) async fn list_versions(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<VersionRow>>>> {
+    require(&user, "documents.view")?;
+    let _ = load_document(&db, user.tenant_id(), id).await?;
+    let rows = sqlx::query_as::<_, VersionRow>(
+        r#"SELECT id, document_id, version, size_bytes, change_note, created_by_user_id, created_at
+           FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2
+           ORDER BY version DESC"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+pub(super) async fn add_version(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<VersionCreate>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<VersionRow>>)> {
+    require(&user, "documents.manage")?;
+    let content = decode_content(&body.content_base64)?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let current: Option<(String, i32)> = sqlx::query_as(
+        "SELECT mime_type, current_version FROM org.documents WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let (mime_type, version) = current.ok_or(ApiError::NotFound)?;
+    let next = version + 1;
+    let row = sqlx::query_as::<_, VersionRow>(
+        r#"INSERT INTO org.document_versions
+           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           RETURNING id, document_id, version, size_bytes, change_note, created_by_user_id, created_at"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(next)
+    .bind(&content)
+    .bind(content.len() as i64)
+    .bind(body.change_note.unwrap_or_default())
+    .bind(user.user_id())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let text = extract_text(&mime_type, &content);
+    sqlx::query(
+        r#"UPDATE org.documents
+           SET current_version = $3, size_bytes = $4, text_content = $5, updated_at = now()
+           WHERE id = $1 AND tenant_id = $2"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .bind(next)
+    .bind(content.len() as i64)
+    .bind(&text)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+pub(super) async fn download_version(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path((id, version)): Path<(Uuid, i32)>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require(&user, "documents.view")?;
+    let doc = load_document(&db, user.tenant_id(), id).await?;
+    let content: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT content FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2 AND version = $3",
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(version)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let content = content.ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "name": doc.name,
+        "mime_type": doc.mime_type,
+        "version": version,
+        "content_base64": STANDARD.encode(content),
+    }))))
+}
+
+pub(super) async fn create_signature_request(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SignatureCreate>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<SignatureRow>>)> {
+    require(&user, "documents.manage")?;
+    let _ = load_document(&db, user.tenant_id(), id).await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM auth.users WHERE id = $1 AND tenant_id = $2)",
+    )
+    .bind(body.user_id)
+    .bind(user.tenant_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    if !exists {
+        return Err(ApiError::Validation(
+            "signer user not found in your tenant".into(),
+        ));
+    }
+    let row = sqlx::query_as::<_, SignatureRow>(
+        r#"INSERT INTO org.document_signature_requests
+           (tenant_id, document_id, requested_from_user_id, requested_by_user_id)
+           VALUES ($1,$2,$3,$4)
+           RETURNING id, document_id, requested_from_user_id, requested_by_user_id, status, signature_text, signed_at, created_at"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(body.user_id)
+    .bind(user.user_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+pub(super) async fn list_signature_requests(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<SignatureRow>>>> {
+    let _ = load_document(&db, user.tenant_id(), id).await?;
+    let rows = sqlx::query_as::<_, SignatureRow>(
+        r#"SELECT id, document_id, requested_from_user_id, requested_by_user_id, status, signature_text, signed_at, created_at
+           FROM org.document_signature_requests
+           WHERE tenant_id = $1 AND document_id = $2
+             AND ($3::boolean = true OR requested_from_user_id = $4 OR requested_by_user_id = $4)
+           ORDER BY created_at DESC"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(user.has("documents.manage"))
+    .bind(user.user_id())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    // Signers without documents.view still see their own requests; the query
+    // above already scopes everyone else to rows involving them.
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+pub(super) async fn my_signature_requests(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<SignatureRow>>>> {
+    let rows = sqlx::query_as::<_, SignatureRow>(
+        r#"SELECT id, document_id, requested_from_user_id, requested_by_user_id, status, signature_text, signed_at, created_at
+           FROM org.document_signature_requests
+           WHERE tenant_id = $1 AND requested_from_user_id = $2
+           ORDER BY created_at DESC"#,
+    )
+    .bind(user.tenant_id())
+    .bind(user.user_id())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+pub(super) async fn respond_signature(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SignatureRespond>,
+) -> ApiResult<Json<ApiResponse<SignatureRow>>> {
+    let status = match body.action.trim().to_lowercase().as_str() {
+        "sign" => "signed",
+        "decline" => "declined",
+        _ => {
+            return Err(ApiError::Validation(
+                "action must be sign or decline".into(),
+            ));
+        }
+    };
+    if status == "signed"
+        && body
+            .signature_text
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+    {
+        return Err(ApiError::Validation(
+            "signature_text is required to sign".into(),
+        ));
+    }
+    let updated = sqlx::query(
+        r#"UPDATE org.document_signature_requests
+           SET status = $3, signature_text = $4,
+               signed_at = CASE WHEN $3 = 'signed' THEN now() ELSE signed_at END
+           WHERE id = $1 AND tenant_id = $2 AND requested_from_user_id = $5 AND status = 'pending'"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .bind(status)
+    .bind(body.signature_text.unwrap_or_default())
+    .bind(user.user_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::Conflict(
+            "signature request is not pending for you".into(),
+        ));
+    }
+    let row = sqlx::query_as::<_, SignatureRow>(
+        r#"SELECT id, document_id, requested_from_user_id, requested_by_user_id, status, signature_text, signed_at, created_at
+           FROM org.document_signature_requests WHERE id = $1 AND tenant_id = $2"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+// ------------------------------------------------------------ Document templates
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct DocumentTemplateRow {
+    pub id: Uuid,
+    pub name: String,
+    pub category: String,
+    pub body_template: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct TemplateCreate {
+    pub name: String,
+    pub category: Option<String>,
+    pub body_template: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct TemplateGenerate {
+    pub name: String,
+    pub variables: Option<serde_json::Value>,
+    pub owner_employee_id: Option<Uuid>,
+}
+
+/// Substitutes `{key}` placeholders from primitive variable values; unknown
+/// placeholders stay visible so template mistakes are obvious in the output.
+fn render_document_template(template: &str, variables: &serde_json::Value) -> String {
+    let mut out = template.to_string();
+    if let Some(map) = variables.as_object() {
+        for (key, value) in map {
+            let replacement = match value {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Number(n) => n.to_string(),
+                serde_json::Value::Bool(b) => b.to_string(),
+                _ => continue,
+            };
+            out = out.replace(&format!("{{{key}}}"), &replacement);
+        }
+    }
+    out
+}
+
+pub(super) async fn create_template(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<TemplateCreate>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<DocumentTemplateRow>>)> {
+    require(&user, "documents.manage")?;
+    let row = sqlx::query_as::<_, DocumentTemplateRow>(
+        r#"INSERT INTO org.document_templates (tenant_id, name, category, body_template, created_by_user_id)
+           VALUES ($1,$2,$3,$4,$5)
+           ON CONFLICT (tenant_id, name)
+           DO UPDATE SET category = EXCLUDED.category, body_template = EXCLUDED.body_template
+           RETURNING id, name, category, body_template, created_at"#,
+    )
+    .bind(user.tenant_id())
+    .bind(non_empty(&body.name, "name")?)
+    .bind(body.category.unwrap_or_else(|| "letter".into()))
+    .bind(non_empty(&body.body_template, "body_template")?)
+    .bind(user.user_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+pub(super) async fn list_templates(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<DocumentTemplateRow>>>> {
+    require(&user, "documents.view")?;
+    let rows = sqlx::query_as::<_, DocumentTemplateRow>(
+        r#"SELECT id, name, category, body_template, created_at
+           FROM org.document_templates WHERE tenant_id = $1 ORDER BY name"#,
+    )
+    .bind(user.tenant_id())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Generates a real versioned document from a template in one transaction:
+/// the rendered text becomes version 1 (text/plain), ready for signing.
+pub(super) async fn generate_from_template(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<TemplateGenerate>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<DocumentRow>>)> {
+    require(&user, "documents.manage")?;
+    let template: Option<(String, String)> = sqlx::query_as(
+        "SELECT category, body_template FROM org.document_templates WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (category, body_template) = template.ok_or(ApiError::NotFound)?;
+    let variables = body.variables.unwrap_or_else(|| serde_json::json!({}));
+    let rendered = render_document_template(&body_template, &variables);
+    let content = rendered.as_bytes();
+    if content.len() > MAX_CONTENT_BYTES {
+        return Err(ApiError::Validation(
+            "generated document exceeds the upload size limit".into(),
+        ));
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let doc_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO org.documents
+           (tenant_id, name, category, mime_type, size_bytes, owner_employee_id, text_content, created_by_user_id)
+           VALUES ($1,$2,$3,'text/plain',$4,$5,$6,$7) RETURNING id"#,
+    )
+    .bind(user.tenant_id())
+    .bind(non_empty(&body.name, "name")?)
+    .bind(&category)
+    .bind(content.len() as i64)
+    .bind(body.owner_employee_id)
+    .bind(&rendered)
+    .bind(user.user_id())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    sqlx::query(
+        r#"INSERT INTO org.document_versions
+           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id)
+           VALUES ($1,$2,1,$3,$4,'generated from template',$5)"#,
+    )
+    .bind(user.tenant_id())
+    .bind(doc_id)
+    .bind(content)
+    .bind(content.len() as i64)
+    .bind(user.user_id())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(
+            load_document(&db, user.tenant_id(), doc_id).await?,
+        )),
+    ))
+}
+
+#[cfg(test)]
+mod template_tests {
+    use super::render_document_template;
+
+    #[test]
+    fn renders_placeholders_and_keeps_unknown_visible() {
+        let vars = serde_json::json!({ "name": "Ada", "days": 21 });
+        assert_eq!(
+            render_document_template("Dear {name}, allowance: {days} days ({missing})", &vars),
+            "Dear Ada, allowance: 21 days ({missing})"
+        );
+    }
+}

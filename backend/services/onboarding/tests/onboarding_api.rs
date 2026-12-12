@@ -104,6 +104,17 @@ async fn send(
     )
 }
 
+async fn seed_tenant(db: &PgPool, tenant: Uuid) {
+    let slug = format!("t-{}", &tenant.simple().to_string()[..12]);
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, $2, $3)")
+        .bind(tenant)
+        .bind(&slug)
+        .bind(&slug)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
 fn app(db: PgPool, employee_url: String) -> Router {
     api::router_with_employee_url(db, jwt_config(), INTERNAL.into(), employee_url)
 }
@@ -111,6 +122,7 @@ fn app(db: PgPool, employee_url: String) -> Router {
 #[sqlx::test(migrations = "../../migrations")]
 async fn template_case_creation_and_scope(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let user = Uuid::new_v4();
     let outsider_user = Uuid::new_v4();
     let me_employee = Uuid::new_v4();
@@ -130,8 +142,10 @@ async fn template_case_creation_and_scope(db: PgPool) {
     );
     let me = token(tenant, user, &["employee"], &["onboarding.view"]);
     let outsider = token(tenant, outsider_user, &["employee"], &["onboarding.view"]);
+    let foreign_tenant = Uuid::new_v4();
+    seed_tenant(&db, foreign_tenant).await;
     let foreign_hr = token(
-        Uuid::new_v4(),
+        foreign_tenant,
         Uuid::new_v4(),
         &["hr_manager"],
         &["onboarding.view", "onboarding.manage"],
@@ -244,6 +258,7 @@ async fn template_case_creation_and_scope(db: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn task_permissions_auto_completion_and_guards(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let user = Uuid::new_v4();
     let outsider_user = Uuid::new_v4();
     let me_employee = Uuid::new_v4();

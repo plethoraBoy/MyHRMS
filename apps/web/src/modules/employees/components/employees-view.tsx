@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseDate, type CalendarDate } from "@internationalized/date";
 import { RiAddLine, RiDownloadLine, RiTeamLine } from "@remixicon/react";
 
@@ -20,12 +20,13 @@ import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-
 import { FormField } from "@workspace/ui/components/patterns/form-field";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import { downloadCsv, humanize, toCsv } from "@workspace/shared/format";
 import type { Employee } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
-import { useCompanies, useDepartments, useEmployees } from "@workspace/api-client/hooks";
+import { useCompanies, useCustomFieldDefinitions, useDepartments, useEmployees } from "@workspace/api-client/hooks";
 
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useAuth } from "@/stores/auth-store";
@@ -100,16 +101,19 @@ export function EmployeesView() {
 
   const companies = useCompanies();
   const departments = useDepartments();
+  // One extra row tells us if a next page exists; an exact multiple would
+  // otherwise enable Next on the last page and show a phantom empty page.
   const employees = useEmployees({
     page,
-    per_page: PER_PAGE,
+    per_page: PER_PAGE + 1,
     status: status === "all" ? undefined : status,
     department_id: departmentId === "all" ? undefined : departmentId,
     search: debouncedSearch || undefined,
   });
 
-  const rows = employees.data?.data ?? [];
-  const hasNext = rows.length === PER_PAGE;
+  const fetched = employees.data?.data ?? [];
+  const rows = fetched.slice(0, PER_PAGE);
+  const hasNext = fetched.length > PER_PAGE;
 
   const {
     control,
@@ -153,22 +157,33 @@ export function EmployeesView() {
     return (id: string | null) => (id ? map.get(id) ?? "—" : "Unassigned");
   }, [departments.data]);
 
-  const exportCsv = () => {
-    downloadCsv(
-      `employees-page-${page}.csv`,
-      toCsv(
-        ["employee_number", "first_name", "last_name", "designation", "status", "department", "joining_date"],
-        rows.map((e) => [
-          e.employee_number,
-          e.first_name,
-          e.last_name,
-          e.designation,
-          e.status,
-          departmentName(e.department_id),
-          e.joining_date,
-        ]),
-      ),
-    );
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importResult, setImportResult] = useState<string | null>(null);
+
+  const importCsv = useMutation({
+    mutationFn: async () => api.importEmployeesCsv({ csv: await (importFile as File).text() }),
+    onSuccess: (result) => {
+      const summary = `Imported ${result.data.created} of ${result.data.total} rows (${result.data.failed} failed).`;
+      setImportResult(
+        result.data.errors.length > 0
+          ? `${summary}\n${result.data.errors.map((e) => `Row ${e.row}: ${e.error}`).join("\n")}`
+          : summary,
+      );
+      toast.success(summary);
+      void queryClient.invalidateQueries({ queryKey: ["employees"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Import failed"),
+  });
+
+  const exportCsv = async () => {
+    try {
+      const result = await api.exportEmployeesCsv();
+      downloadCsv("employees.csv", result.data);
+      toast.success("Employee CSV exported.");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Export failed");
+    }
   };
 
   const columns: DataTableColumn<Employee>[] = [
@@ -214,11 +229,48 @@ export function EmployeesView() {
               variant="secondary"
               size="small"
               leadingIcon={RiDownloadLine}
-              onClick={exportCsv}
-              disabled={rows.length === 0}
+              onClick={() => void exportCsv()}
             >
               Export CSV
             </Button>
+            <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.employeeCreate}>
+              <ModalTrigger isOpen={importOpen} onOpenChange={setImportOpen}>
+                <Button variant="secondary" size="small" leadingIcon={RiDownloadLine}>
+                  Import CSV
+                </Button>
+                <Modal size="md" aria-label="Import employees">
+                  <ModalHeader
+                    title="Import employees"
+                    description="CSV columns: employee_number, first_name, last_name, joining_date, designation, company_id (optional: department_id, manager_id, date_of_birth, employment_type, account_email, account_password, account_roles separated by ';'). Rows are validated individually; failures are reported per row."
+                  />
+                  <ModalBody className="flex flex-col gap-4 py-2">
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      aria-label="CSV file"
+                      onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
+                    />
+                    {importFile && (
+                      <p className="text-caption-1-regular text-text-secondary">{importFile.name}</p>
+                    )}
+                    {importResult && (
+                      <pre className="whitespace-pre-wrap rounded-xl bg-background-secondary-default p-3 text-caption-1-regular">
+                        {importResult}
+                      </pre>
+                    )}
+                  </ModalBody>
+                  <ModalFooter>
+                    <Button
+                      variant="primary"
+                      disabled={!importFile || importCsv.isPending}
+                      onClick={() => importCsv.mutate()}
+                    >
+                      {importCsv.isPending ? "Importing…" : "Import"}
+                    </Button>
+                  </ModalFooter>
+                </Modal>
+              </ModalTrigger>
+            </PermissionGate>
             <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.employeeCreate}>
               <ModalTrigger isOpen={open} onOpenChange={setOpen}>
                 <Button variant="primary" size="small" leadingIcon={RiAddLine}>
@@ -435,6 +487,143 @@ export function EmployeesView() {
           </div>
         }
       />
+
+      <CustomFieldsPanel employees={rows} />
     </div>
+  );
+}
+
+function CustomFieldsPanel({ employees }: { employees: Employee[] }) {
+  const user = useAuth((state) => state.user);
+  const permissions = user?.permissions ?? [];
+  const canCreate = permissions.includes(PERMISSIONS.employeeCreate) || permissions.includes("*");
+  const canUpdate = permissions.includes(PERMISSIONS.employeeUpdate) || permissions.includes("*");
+  const queryClient = useQueryClient();
+  const definitions = useCustomFieldDefinitions();
+
+  const [employeeId, setEmployeeId] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [newKey, setNewKey] = useState("");
+  const [newLabel, setNewLabel] = useState("");
+  const [newType, setNewType] = useState("text");
+  const [newOptions, setNewOptions] = useState("");
+
+  const valuesQuery = useQuery({
+    queryKey: ["employees", "custom-values", employeeId],
+    queryFn: () => api.employeeCustomValues(employeeId),
+    enabled: employeeId !== "",
+  });
+
+  const fail = (err: unknown, fallback: string) =>
+    setError(err instanceof ApiError ? err.message : fallback);
+
+  const defineField = useMutation({
+    mutationFn: () =>
+      api.createCustomFieldDefinition({
+        field_key: newKey.trim(),
+        label: newLabel.trim(),
+        field_type: newType,
+        options: newType === "select" ? newOptions.split(",").map((o) => o.trim()).filter(Boolean) : undefined,
+      }),
+    onSuccess: () => {
+      setNewKey(""); setNewLabel(""); setNewOptions(""); setError(null);
+      toast.success("Custom field defined.");
+      void queryClient.invalidateQueries({ queryKey: ["employees", "custom-field-definitions"] });
+    },
+    onError: (err) => fail(err, "Unable to define field"),
+  });
+
+  const save = useMutation({
+    mutationFn: () => api.putEmployeeCustomValues(employeeId, values),
+    onSuccess: () => {
+      setError(null);
+      toast.success("Custom fields saved.");
+      void queryClient.invalidateQueries({ queryKey: ["employees", "custom-values", employeeId] });
+    },
+    onError: (err) => fail(err, "Unable to save custom fields"),
+  });
+
+  const defs = definitions.data?.data ?? [];
+  const currentValues = valuesQuery.data?.data ?? [];
+
+  return (
+    <SectionCard title="Custom fields" description="Tenant-defined employee fields (e.g. badge number, relocation city) beyond the standard record.">
+      <div className="flex flex-col gap-4 p-5 pt-0">
+        <Select
+          label="Employee"
+          selectedKey={employeeId || "none"}
+          onSelectionChange={(key) => {
+            setEmployeeId(String(key) === "none" ? "" : String(key));
+            setValues({});
+          }}
+          className="w-72"
+        >
+          <SelectItem id="none">Select employee</SelectItem>
+          {employees.map((employee) => (
+            <SelectItem key={employee.id} id={employee.id}>
+              {employee.first_name} {employee.last_name}
+            </SelectItem>
+          ))}
+        </Select>
+
+        {employeeId && defs.length === 0 && (
+          <p className="text-body-2-regular text-text-secondary">
+            No custom fields defined yet{canCreate ? " — define one below" : ""}.
+          </p>
+        )}
+
+        {employeeId && defs.length > 0 && (
+          <div className="grid gap-3 md:grid-cols-2">
+            {defs.map((def) => {
+              const existing = currentValues.find((v) => v.field_key === def.field_key)?.value ?? "";
+              return (
+                <Input
+                  key={def.id}
+                  label={def.label}
+                  value={values[def.field_key] ?? existing}
+                  onChange={(v) => setValues((prev) => ({ ...prev, [def.field_key]: v }))}
+                  placeholder={def.field_type === "select" ? def.options.join(", ") : ""}
+                />
+              );
+            })}
+          </div>
+        )}
+
+        {employeeId && defs.length > 0 && canUpdate && (
+          <div>
+            <Button variant="primary" size="small" disabled={save.isPending} onClick={() => save.mutate()}>
+              {save.isPending ? "Saving…" : "Save custom fields"}
+            </Button>
+          </div>
+        )}
+
+        {canCreate && (
+          <div className="flex flex-wrap items-end gap-2 border-t border-separator-border pt-4">
+            <Input label="Field key" value={newKey} onChange={setNewKey} placeholder="badge_number" />
+            <Input label="Label" value={newLabel} onChange={setNewLabel} placeholder="Badge number" />
+            <Select label="Type" selectedKey={newType} onSelectionChange={(key) => setNewType(String(key))} className="w-36">
+              <SelectItem id="text">text</SelectItem>
+              <SelectItem id="number">number</SelectItem>
+              <SelectItem id="date">date</SelectItem>
+              <SelectItem id="select">select</SelectItem>
+            </Select>
+            {newType === "select" && (
+              <Input label="Options (comma separated)" value={newOptions} onChange={setNewOptions} placeholder="A, B, C" />
+            )}
+            <Button
+              variant="secondary"
+              size="small"
+              disabled={!newKey.trim() || !newLabel.trim() || defineField.isPending}
+              onClick={() => defineField.mutate()}
+            >
+              {defineField.isPending ? "Defining…" : "Define field"}
+            </Button>
+          </div>
+        )}
+
+        {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+      </div>
+    </SectionCard>
   );
 }

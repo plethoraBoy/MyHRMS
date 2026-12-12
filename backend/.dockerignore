@@ -1,0 +1,9 @@
+target/
+backups/
+generated/
+release/
+.bla-hardened/
+.env
+.env.*
+*.log
+.blarc

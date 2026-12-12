@@ -70,7 +70,8 @@ async fn process_one(db: &Db, id: Uuid) -> Result<usize, sqlx::Error> {
             let mut dead = db.begin().await?;
             sqlx::query(
                 r#"INSERT INTO notify.dead_letters (event_id, event_type, error, payload)
-                   VALUES ($1, $2, $3, $4)"#,
+                   VALUES ($1, $2, $3, $4)
+                   ON CONFLICT (event_id) DO UPDATE SET error = EXCLUDED.error, created_at = now()"#,
             )
             .bind(event.id)
             .bind(&event.event_type)
@@ -93,7 +94,29 @@ async fn deliver(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     event: &OutboxRow,
 ) -> Result<(), sqlx::Error> {
-    for notification in dispatch::dispatch(&event.event_type, &event.payload) {
+    // An event type nobody maps would otherwise be marked delivered with zero
+    // notifications written; fail it into dead letters instead.
+    if !dispatch::is_known(&event.event_type) {
+        return Err(sqlx::Error::Protocol(format!(
+            "no notification mapping for event type {}",
+            event.event_type
+        )));
+    }
+    // Tenant-customised templates win over the built-in dispatch wording;
+    // rendering uses payload primitives only ({days}, {status}, ...).
+    let template: Option<(String, String)> = sqlx::query_as(
+        r#"SELECT title, body FROM notify.templates
+           WHERE tenant_id = $1 AND template_key = $2 AND is_active"#,
+    )
+    .bind(event.tenant_id)
+    .bind(&event.event_type)
+    .fetch_optional(&mut **tx)
+    .await?;
+    for mut notification in dispatch::dispatch(&event.event_type, &event.payload) {
+        if let Some((title, body)) = &template {
+            notification.title = crate::api::render_template(title, &event.payload);
+            notification.body = crate::api::render_template(body, &event.payload);
+        }
         sqlx::query(
             r#"INSERT INTO notify.notifications
                (tenant_id, recipient_id, event_id, category, title, body, entity_type, entity_id)

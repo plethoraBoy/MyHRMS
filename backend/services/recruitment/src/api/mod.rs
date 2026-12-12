@@ -13,6 +13,7 @@ use hrms_database::Db;
 use hrms_security::JwtConfig;
 
 pub fn router(db: Db, jwt: JwtConfig) -> Router {
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(health::healthz))
         .route(
@@ -67,6 +68,10 @@ pub fn router(db: Db, jwt: JwtConfig) -> Router {
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
+        .layer(Extension(pools))
 }

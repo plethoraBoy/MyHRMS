@@ -19,6 +19,7 @@ use dto::UserRow;
 pub use dto::{AdminCreateUserRequest, AuditQuery, CreateUserRequest, LoginRequest, LoginResponse};
 
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(health::healthz))
         .route("/health/live", get(health::healthz))
@@ -33,7 +34,14 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/auth/sessions/{id}",
             delete(session::revoke_session),
         )
-        .route("/api/v1/auth/me", get(session::me))
+        .route(
+            "/api/v1/auth/me",
+            get(session::me).patch(session::update_me),
+        )
+        .route(
+            "/api/v1/auth/change-password",
+            post(session::change_password),
+        )
         .route("/api/v1/auth/logout", post(session::logout))
         .route("/api/v1/auth/audit", get(audit::audit))
         .route(
@@ -74,14 +82,22 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         )
         .merge(crate::mfa::routes())
         .route("/internal/users", post(internal::internal_create_user))
+        .route(
+            "/internal/users/{id}",
+            axum::routing::delete(internal::internal_delete_user),
+        )
         // Innermost layer: swaps Db for the authenticated tenant's pool after
         // the Extension layers below have inserted the master database.
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
+        .layer(Extension(pools))
 }
 
 /// Opaque, single-use refresh token. The tenant id prefix lets the server find

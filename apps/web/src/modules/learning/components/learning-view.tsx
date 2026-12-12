@@ -25,6 +25,7 @@ import type {
 } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import {
+  useComplianceCalendar,
   useEmployees,
   useLearningCertifications,
   useLearningCourses,
@@ -240,6 +241,7 @@ export function LearningView() {
         <TabList>
           <Tab id="catalogue">Catalogue</Tab>
           <Tab id="mine">My learning</Tab>
+          <Tab id="compliance">Compliance calendar</Tab>
         </TabList>
 
         <TabPanel id="catalogue" className="mt-4">
@@ -366,7 +368,68 @@ export function LearningView() {
             />
           </div>
         </TabPanel>
+
+        <TabPanel id="compliance" className="mt-4">
+          <CompliancePanel />
+        </TabPanel>
       </Tabs>
     </div>
+  );
+}
+
+function CompliancePanel() {
+  const compliance = useComplianceCalendar();
+  const employees = useEmployees({ page: 1, per_page: 100 });
+  const employeeName = new Map((employees.data?.data ?? []).map((e) => [e.id, `${e.first_name} ${e.last_name}`]));
+  const rows = compliance.data?.data ?? [];
+
+  type ComplianceRow = {
+    id: string;
+    employee_id: string;
+    name: string;
+    expires_on: string;
+    days_remaining: number | null;
+    state: string;
+  };
+  const typed = rows as unknown as ComplianceRow[];
+  const columns: DataTableColumn<ComplianceRow>[] = [
+    { id: "name", header: "Certification", isRowHeader: true, cell: (row) => row.name },
+    {
+      id: "employee",
+      header: "Employee",
+      cell: (row) => employeeName.get(row.employee_id) ?? row.employee_id.slice(0, 8),
+    },
+    { id: "expires", header: "Expires", cell: (row) => row.expires_on },
+    {
+      id: "days",
+      header: "Days left",
+      cell: (row) => (row.days_remaining === null ? "—" : String(row.days_remaining)),
+    },
+    {
+      id: "state",
+      header: "State",
+      cell: (row) => (
+        <StatusBadge tone={row.state === "expired" ? "danger" : row.state === "expiring_soon" ? "warning" : "success"}>
+          {row.state.replaceAll("_", " ")}
+        </StatusBadge>
+      ),
+    },
+  ];
+
+  return (
+    <DataTable
+      aria-label="Compliance calendar"
+      columns={columns}
+      rows={typed}
+      rowId={(row) => row.id}
+      isLoading={compliance.isLoading}
+      empty={
+        <EmptyState
+          icon={RiBookOpenLine}
+          title="Nothing expiring"
+          body="Certifications expiring within 90 days (or already expired) will appear here."
+        />
+      }
+    />
   );
 }

@@ -20,12 +20,21 @@ pub fn routes() -> Router {
     Router::new()
         .route("/modules", get(list_modules).post(create_module))
         .route("/modules/{code}", get(module_detail).patch(update_module))
+        .route("/modules/{code}/manifest", get(module_manifest))
+        .route(
+            "/organizations/{id}/module-matrix",
+            get(organization_module_matrix),
+        )
+        .route("/module-requests", get(list_module_requests))
+        .route("/module-requests/{id}", patch(decide_module_request))
         .route("/modules/{code}/lifecycle", post(set_lifecycle))
         .route("/modules/{code}/generate", post(generate_scaffold))
         .route("/modules/{code}/validate", post(validate_scaffold))
         .route("/modules/{code}/test", post(test_scaffold))
         .route("/modules/{code}/publish", post(publish_module))
         .route("/apis", get(list_apis).post(create_api))
+        .route("/apis/openapi", get(api_openapi_registry))
+        .route("/apis/{id}/generate", post(generate_api))
         .route("/apis/{id}", patch(update_api))
         .route("/apis/{id}/test", post(test_api))
         .route("/services", get(list_services).post(register_service))
@@ -89,11 +98,12 @@ async fn create_integration(
     let code = str_field(&body, "code").unwrap_or_default();
     let name = str_field(&body, "name").unwrap_or_default();
     let endpoint = str_field(&body, "endpoint").unwrap_or_default();
-    if !valid_code(&code) || name.is_empty() || !endpoint.starts_with("http") {
+    if !valid_code(&code) || name.is_empty() {
         return Err(ApiError::Validation(
             "code, name and an http(s) endpoint are required".into(),
         ));
     }
+    crate::webhook::parse_endpoint(&endpoint)?;
     let secret_ref = match str_field(&body, "secret") {
         Some(secret) if !secret.is_empty() => {
             Some(hrms_database::encrypt_secret(&db, &secret).await?)
@@ -124,6 +134,9 @@ async fn update_integration(
     Json(body): Json<Value>,
 ) -> ApiResult<Json<ApiResponse<Value>>> {
     crate::api::require_platform(&user, &db).await?;
+    if let Some(endpoint) = str_field(&body, "endpoint") {
+        crate::webhook::parse_endpoint(&endpoint)?;
+    }
     let secret_ref = match str_field(&body, "secret") {
         Some(secret) if !secret.is_empty() => {
             Some(hrms_database::encrypt_secret(&db, &secret).await?)
@@ -181,9 +194,7 @@ async fn test_integration(
             .await
             .map_err(map_db_error)?
             .ok_or(ApiError::NotFound)?;
-    if !endpoint.starts_with("http") {
-        return Err(ApiError::Validation("endpoint must be http(s)".into()));
-    }
+    let url = crate::webhook::parse_endpoint(&endpoint)?;
     let secret = match secret_ref {
         Some(reference) => hrms_database::resolve_secret(&db, &reference).await?,
         None => String::new(),
@@ -197,14 +208,16 @@ async fn test_integration(
     let body = payload.to_string();
     let signature = hex_hash(format!("{secret}:{timestamp}:{body}").as_bytes());
     let started = std::time::Instant::now();
-    let result = reqwest::Client::new()
-        .post(&endpoint)
-        .header("content-type", "application/json")
-        .header("x-hrms-signature", signature)
-        .header("x-hrms-timestamp", &timestamp)
-        .body(body.clone())
-        .send()
-        .await;
+    let result = crate::webhook::deliver(
+        &url,
+        body.clone(),
+        vec![
+            ("content-type".into(), "application/json".into()),
+            ("x-hrms-signature".into(), signature),
+            ("x-hrms-timestamp".into(), timestamp.clone()),
+        ],
+    )
+    .await;
     let duration = started.elapsed().as_millis() as i32;
     let (status_code, status, error) = match result {
         Ok(response) => {
@@ -794,6 +807,18 @@ fn hex_hash(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// API identifiers are dotted paths ("leave.apply", seeded in 0023), so they
+/// get a wider alphabet than module codes.
+fn valid_identifier(identifier: &str) -> bool {
+    !identifier.is_empty()
+        && identifier.len() <= 128
+        && !identifier.starts_with('.')
+        && !identifier.ends_with('.')
+        && identifier
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
 fn valid_code(code: &str) -> bool {
     !code.is_empty()
         && code.len() <= 64
@@ -943,6 +968,112 @@ async fn module_detail(
     }))))
 }
 
+/// Marketplace manifest: every declaration a module must carry, composed from
+/// the registry tables in one response — identity/version/compatibility,
+/// dependencies, migrations (release artifacts + schema migrations), API
+/// definitions, frontend route, permissions, navigation, entitlements
+/// (plans), tenant configuration (per-tenant limits) and health (owning
+/// service registry status + latest release stage).
+async fn module_manifest(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let module: Option<Value> =
+        sqlx::query_scalar("SELECT to_jsonb(m) FROM shared.product_modules m WHERE code = $1")
+            .bind(&code)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
+    let module = module.ok_or(ApiError::NotFound)?;
+    let backend_service = module["backend_service"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+
+    let apis: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(a) FROM shared.api_definitions a WHERE a.module_code = $1 ORDER BY path, method",
+    )
+    .bind(&code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let plans: Vec<Value> = sqlx::query_scalar(
+        "SELECT plan, enabled FROM shared.plan_modules WHERE module_code = $1 ORDER BY plan",
+    )
+    .bind(&code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let features: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(f) FROM shared.module_features f WHERE f.module_code = $1 ORDER BY code",
+    )
+    .bind(&code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let latest_release: Option<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(r) FROM shared.module_releases r WHERE module_code = $1 ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(&code)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let service_status: Option<String> = if backend_service.is_empty() {
+        None
+    } else {
+        sqlx::query_scalar("SELECT status FROM shared.service_registry WHERE identifier = $1")
+            .bind(&backend_service)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+    };
+    let tenant_configs: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('tenant_id', tenant_id, 'enabled', enabled, 'limits', limits, 'source', source) \
+         FROM shared.tenant_module_assignments WHERE module_code = $1 ORDER BY tenant_id LIMIT 500",
+    )
+    .bind(&code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let schema_migrations: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(s) FROM shared.schema_migrations s WHERE s.module_code = $1 ORDER BY created_at DESC LIMIT 20",
+    )
+    .bind(&code)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)
+    .unwrap_or_default();
+
+    Ok(Json(ApiResponse::new(json!({
+        "code": code,
+        "name": module["name"],
+        "version": module["version"],
+        "compatibility": { "platform_api": "v1", "lifecycle": module["lifecycle"] },
+        "category": module["category"],
+        "module_type": module["module_type"],
+        "dependencies": module["dependencies"],
+        "frontend": { "route": module["frontend_route"], "icon": module["icon"], "parent_code": module["parent_code"] },
+        "backend": { "service": backend_service, "api_namespace": module["api_namespace"], "db_ownership": module["db_ownership"] },
+        "permissions": module["permissions"],
+        "features": features,
+        "apis": apis,
+        "plans": plans,
+        "tenant_configurations": tenant_configs,
+        "migrations": {
+            "latest_release": latest_release,
+            "schema_migrations": schema_migrations,
+        },
+        "health": {
+            "service_status": service_status,
+            "lifecycle": module["lifecycle"],
+            "enabled_globally": module["enabled"],
+        },
+        "lifecycle_contract": "DRAFT -> REGISTERED -> VALIDATED -> APPROVED -> PUBLISHED -> ENABLED (per tenant assignment) -> SUSPENDED/DISABLED (assignment off)",
+    }))))
+}
+
 async fn update_module(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -996,8 +1127,10 @@ async fn set_lifecycle(
         "draft",
         "development",
         "testing",
+        "approved",
         "published",
         "active",
+        "deployed",
         "deprecated",
         "archived",
     ]
@@ -1006,7 +1139,7 @@ async fn set_lifecycle(
         return Err(ApiError::Validation("invalid lifecycle".into()));
     }
     // Activation requires a validated release; metadata alone is never "implemented".
-    if lifecycle == "published" || lifecycle == "active" {
+    if lifecycle == "published" || lifecycle == "active" || lifecycle == "deployed" {
         let verified: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM shared.module_releases
              WHERE module_code = $1 AND stage IN ('validated','tested','published','deployed'))",
@@ -1018,6 +1151,38 @@ async fn set_lifecycle(
         if !verified {
             return Err(ApiError::Conflict(
                 "module cannot be published before a validated release".into(),
+            ));
+        }
+    }
+    // Approval sits between validation and publication: the release must be tested.
+    if lifecycle == "approved" {
+        let tested: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM shared.module_releases
+             WHERE module_code = $1 AND stage IN ('tested','published','deployed'))",
+        )
+        .bind(&code)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if !tested {
+            return Err(ApiError::Conflict(
+                "module cannot be approved before it is tested".into(),
+            ));
+        }
+    }
+    // Deployment is only possible after publication.
+    if lifecycle == "deployed" {
+        let published: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM shared.module_releases
+             WHERE module_code = $1 AND stage IN ('published','deployed'))",
+        )
+        .bind(&code)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if !published {
+            return Err(ApiError::Conflict(
+                "module cannot be deployed before it is published".into(),
             ));
         }
     }
@@ -1063,16 +1228,23 @@ async fn generate_scaffold(
         .map_err(|_| ApiError::Internal)?;
     let rust = format!(
         r#"// Generated by MyHRMSAdmin Module Studio for '{code}' v{version}.
-// Integrate by adding `mod {code};` and `.merge({code}::router())` to the
-// '{service}' service, then run cargo fmt, cargo clippy and cargo test.
+ // Integrate by adding `mod {code};` and `.merge({code}::router())` to the
+ // '{service}' service, then run cargo fmt, cargo clippy and cargo test.
+ // Register the '{code}.view' / '{code}.create' permissions for tenant roles.
+ // Persistence targets the `{code}_items` table in the tenant's own database;
+ // the tenant Db extension is swapped in by tenant_db_middleware.
+use axum::extract::Extension;
 use axum::routing::get;
 use axum::{{Json, Router}};
-use hrms_common::ApiResponse;
+use hrms_common::{{ApiResponse, ApiResult}};
+use hrms_database::{{Db, map_db_error}};
+use hrms_security::{{AuthUser, require}};
 use serde::{{Deserialize, Serialize}};
+use uuid::Uuid;
 
-#[derive(Serialize)]
+#[derive(Serialize, sqlx::FromRow)]
 pub struct Item {{
-    pub id: String,
+    pub id: Uuid,
     pub name: String,
 }}
 
@@ -1085,15 +1257,36 @@ pub fn router() -> Router {{
     Router::new().route("{namespace}/items", get(list).post(create))
 }}
 
-async fn list() -> Json<ApiResponse<Vec<Item>>> {{
-    Json(ApiResponse::new(vec![]))
+async fn list(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Item>>>> {{
+    require(&user, "{code}.view")?;
+    let rows = sqlx::query_as::<_, Item>(
+        "SELECT id, name FROM {code}_items WHERE tenant_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(user.tenant_id())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
 }}
 
-async fn create(Json(body): Json<CreateItem>) -> Json<ApiResponse<Item>> {{
-    Json(ApiResponse::new(Item {{
-        id: String::new(),
-        name: body.name,
-    }}))
+async fn create(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<CreateItem>,
+) -> ApiResult<Json<ApiResponse<Item>>> {{
+    require(&user, "{code}.create")?;
+    let row = sqlx::query_as::<_, Item>(
+        "INSERT INTO {code}_items (tenant_id, name) VALUES ($1, $2) RETURNING id, name",
+    )
+    .bind(user.tenant_id())
+    .bind(&body.name)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
 }}
 
 #[cfg(test)]
@@ -1105,31 +1298,129 @@ mod tests {{
         let _ = router();
     }}
 }}
+
 "#
     );
     let page = format!(
-        "\"use client\";\n\n// Generated by MyHRMSAdmin Module Studio for '{code}'.\n\
-         // Register the route in apps/web navigation after validation.\n\
-         export function {code}View() {{\n\
-             return <section aria-label=\"{name}\"><h1>{name}</h1></section>;\n\
-         }}\n"
+        r##""use client";
+
+ // Generated by MyHRMSAdmin Module Studio for '{code}'.
+ // Place under apps/web/src/modules/{code}/components/{code}-view.tsx and
+ // register the route in navigation after validation. Data comes from the
+ // generated '{namespace}/items' endpoints; swap fetch for typed api-client
+ // hooks once the endpoints are added to packages/api-client.
+import {{ useCallback, useEffect, useState }} from "react";
+import {{ Button }} from "@workspace/ui/components/base/buttons/button";
+import {{ Input }} from "@workspace/ui/components/base/input/input";
+import {{ useAuth }} from "@/stores/auth-store";
+
+interface Item {{ id: string; name: string }}
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
+
+export function {code}View() {{
+  const token = useAuth((state) => state.accessToken);
+  const [items, setItems] = useState<Item[]>([]);
+  const [name, setName] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const headers = useCallback(
+    () => ({{ "content-type": "application/json", authorization: `Bearer ${{token ?? ""}}` }}),
+    [token],
+  );
+
+  const load = useCallback(async () => {{
+    setLoading(true);
+    setError(null);
+    try {{
+      const response = await fetch(`${{API_BASE}}{namespace}/items`, {{ headers: headers() }});
+      if (!response.ok) throw new Error(`Request failed (${{response.status}})`);
+      const payload = await response.json();
+      setItems(payload.data ?? []);
+    }} catch (err) {{
+      setError(err instanceof Error ? err.message : "Unable to load items");
+    }} finally {{
+      setLoading(false);
+    }}
+  }}, [headers]);
+
+  useEffect(() => {{ void load(); }}, [load]);
+
+  async function create() {{
+    setSaving(true);
+    setError(null);
+    try {{
+      const response = await fetch(`${{API_BASE}}{namespace}/items`, {{
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({{ name }}),
+      }});
+      if (!response.ok) throw new Error(`Request failed (${{response.status}})`);
+      setName("");
+      await load();
+    }} catch (err) {{
+      setError(err instanceof Error ? err.message : "Unable to create item");
+    }} finally {{
+      setSaving(false);
+    }}
+  }}
+
+  return (
+    <section aria-label="{name}" className="flex flex-col gap-4">
+      <h1>{name}</h1>
+      {{error && <p role="alert">{{error}}</p>}}
+      <form
+        className="flex gap-2"
+        onSubmit={{(event) => {{ event.preventDefault(); void create(); }}}}
+      >
+        <Input label="Name" value={{name}} onChange={{setName}} />
+        <Button type="submit" disabled={{saving || !name.trim()}}>
+          {{saving ? "Saving…" : "Create"}}
+        </Button>
+      </form>
+      {{loading ? (
+        <p>Loading…</p>
+      ) : items.length === 0 ? (
+        <p>No items yet.</p>
+      ) : (
+        <ul>
+          {{items.map((item) => (
+            <li key={{item.id}}>{{item.name}}</li>
+          ))}}
+        </ul>
+      )}}
+    </section>
+  );
+}}
+"##
     );
     let migration = format!(
         "-- Generated migration template for module {code} (v{version}).\n\
          -- Tenant-owned tables belong in each tenant's dedicated database.\n\
          CREATE TABLE IF NOT EXISTS {code}_items (\n\
              id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n\
-             tenant_id uuid NOT NULL,\n\
+             tenant_id uuid NOT NULL REFERENCES org.tenants(id) ON DELETE CASCADE,\n\
              name text NOT NULL,\n\
              created_at timestamptz NOT NULL DEFAULT now()\n\
-         );\n"
+         );\n\
+         CREATE INDEX IF NOT EXISTS {code}_items_tenant_idx\n\
+             ON {code}_items (tenant_id, created_at DESC);\n"
     );
     let rust_path = dir.join("mod.rs");
     let page_path = dir.join("page.tsx");
     let migration_path = dir.join("migration.sql");
-    tokio::fs::write(&rust_path, rust)
+    tokio::fs::write(&rust_path, &rust)
         .await
         .map_err(|_| ApiError::Internal)?;
+    // Emit formatted code so the rustfmt --check validation gate passes on
+    // first use; validation still re-checks the exact bytes that were hashed.
+    let _ = tokio::process::Command::new("rustfmt")
+        .args(["--edition", "2024"])
+        .arg(&rust_path)
+        .output()
+        .await;
     tokio::fs::write(&page_path, page)
         .await
         .map_err(|_| ApiError::Internal)?;
@@ -1160,6 +1451,48 @@ mod tests {{
 }
 
 // ------------------------------------------------------------ Release validation
+
+/// Manifest for the throwaway crate used to compile generated code. The crate
+/// name is the only difference between module and API generation.
+fn validation_manifest(backend: &std::path::Path, package_name: &str) -> String {
+    let shared = backend.join("shared");
+    format!(
+        "[package]\nname = \"{package_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [workspace]\n\n\
+         [dependencies]\naxum = \"0.8\"\nserde = {{ version = \"1\", features = [\"derive\"] }}\n\
+         sqlx = {{ version = \"0.9\", features = [\"runtime-tokio\", \"postgres\", \"uuid\", \"chrono\", \"migrate\", \"rust_decimal\", \"macros\"] }}\n\
+         uuid = {{ version = \"1\", features = [\"v4\", \"serde\"] }}\n\
+         hrms-common = {{ path = \"{}\" }}\n\
+         hrms-database = {{ path = \"{}\" }}\n\
+         hrms-security = {{ path = \"{}\" }}\n",
+        shared.join("common").to_string_lossy().replace('\\', "/"),
+        shared.join("database").to_string_lossy().replace('\\', "/"),
+        shared.join("security").to_string_lossy().replace('\\', "/"),
+    )
+}
+
+/// Compiles a generated artifact in isolation. Returns cargo's combined
+/// output on success, or the formatted error text on failure.
+async fn cargo_check_generated(dir: &std::path::Path) -> Result<String, String> {
+    let target = std::env::current_dir()
+        .map_err(|e| e.to_string())?
+        .join("target")
+        .join("generated-validation");
+    let output = tokio::process::Command::new("cargo")
+        .args(["check"])
+        .current_dir(dir)
+        .env("CARGO_TARGET_DIR", target)
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    if output.status.success() {
+        Ok(text)
+    } else {
+        Err(text)
+    }
+}
 
 fn scaffold_root() -> std::path::PathBuf {
     std::path::PathBuf::from(
@@ -1226,14 +1559,7 @@ async fn prepare_validation_crate(
     tokio::fs::create_dir_all(crate_dir.join("src"))
         .await
         .map_err(|_| ApiError::Internal)?;
-    let common = backend.join("shared").join("common");
-    let manifest = format!(
-        "[package]\nname = \"hrms_generated_{code}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
-         [workspace]\n\n\
-         [dependencies]\naxum = \"0.8\"\nserde = {{ version = \"1\", features = [\"derive\"] }}\n\
-         hrms-common = {{ path = \"{}\" }}\n",
-        common.to_string_lossy().replace('\\', "/")
-    );
+    let manifest = validation_manifest(&backend, &format!("hrms_generated_{code}"));
     tokio::fs::write(crate_dir.join("Cargo.toml"), manifest)
         .await
         .map_err(|_| ApiError::Internal)?;
@@ -1418,6 +1744,105 @@ async fn list_apis(
     Ok(Json(ApiResponse::new(rows)))
 }
 
+/// The registry rendered as one OpenAPI document: a real artefact generated
+/// from stored definitions rather than a hand-written catalogue.
+async fn api_openapi_registry(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(a) FROM shared.api_definitions a ORDER BY path, method",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(build_registry_openapi(rows))))
+}
+
+fn build_registry_openapi(rows: Vec<Value>) -> Value {
+    let mut paths: std::collections::BTreeMap<String, serde_json::Map<String, Value>> =
+        std::collections::BTreeMap::new();
+    for row in rows {
+        let path = row.get("path").and_then(Value::as_str).unwrap_or_default();
+        if path.is_empty() {
+            continue;
+        }
+        let method = row
+            .get("method")
+            .and_then(Value::as_str)
+            .unwrap_or("GET")
+            .to_lowercase();
+        let status = row
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("active");
+        let auth_required = row
+            .get("auth_required")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let schema = |key: &str| match row.get(key) {
+            Some(value) if value.as_object().is_some_and(|object| !object.is_empty()) => {
+                value.clone()
+            }
+            _ => json!({ "type": "object" }),
+        };
+        let mut operation = json!({
+            "operationId": row.get("identifier").cloned().unwrap_or(Value::Null),
+            "summary": row.get("name").cloned().unwrap_or(Value::Null),
+            "description": row.get("description").cloned().unwrap_or_else(|| json!("")),
+            "tags": [row.get("service").and_then(Value::as_str).unwrap_or("platform")],
+            "deprecated": status == "deprecated",
+            "security": if auth_required { json!([{ "bearerAuth": [] }]) } else { json!([]) },
+            "responses": {
+                "200": {
+                    "description": "Success",
+                    "content": { "application/json": { "schema": schema("response_schema") } }
+                }
+            },
+        });
+        if let Some(object) = operation.as_object_mut() {
+            for (key, source) in [
+                ("x-permission", "permission"),
+                ("x-module", "module_code"),
+                ("x-tenant-scope", "tenant_scope"),
+                ("x-version", "version"),
+                ("x-rate-limit", "rate_limit"),
+            ] {
+                if let Some(value) = row.get(source).filter(|value| !value.is_null()) {
+                    object.insert(key.to_string(), value.clone());
+                }
+            }
+            if method != "get" {
+                object.insert(
+                    "requestBody".to_string(),
+                    json!({
+                        "content": { "application/json": { "schema": schema("request_schema") } }
+                    }),
+                );
+            }
+        }
+        paths
+            .entry(path.to_string())
+            .or_default()
+            .insert(method, operation);
+    }
+    json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": "MyHRMS API registry",
+            "version": "1.0.0",
+            "description": "Generated from shared.api_definitions; implementations live in the owning services."
+        },
+        "components": {
+            "securitySchemes": {
+                "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+            }
+        },
+        "paths": paths,
+    })
+}
+
 async fn create_api(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -1429,7 +1854,7 @@ async fn create_api(
     let method = str_or(&body, "method", "GET");
     let path = str_field(&body, "path").unwrap_or_default();
     let service = str_field(&body, "service").unwrap_or_default();
-    if !valid_code(&identifier)
+    if !valid_identifier(&identifier)
         || name.is_empty()
         || !path.starts_with('/')
         || service.is_empty()
@@ -1460,7 +1885,9 @@ async fn create_api(
     .bind(body.get("request_schema").cloned().unwrap_or(json!({})))
     .bind(body.get("response_schema").cloned().unwrap_or(json!({})))
     .bind(body.get("rate_limit").and_then(Value::as_i64).map(|v| v as i32))
-    .bind(str_or(&body, "status", "active"))
+    // A definition is never born active: activation requires a successful
+    // recorded test call (enforced in update_api).
+    .bind("draft")
     .fetch_one(&db)
     .await
     .map_err(map_db_error)?;
@@ -1475,6 +1902,21 @@ async fn update_api(
     Json(body): Json<Value>,
 ) -> ApiResult<Json<ApiResponse<Value>>> {
     crate::api::require_platform(&user, &db).await?;
+    if str_field(&body, "status").as_deref() == Some("active") {
+        let tested: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM shared.api_metrics
+             WHERE api_id = $1 AND status_code BETWEEN 200 AND 299)",
+        )
+        .bind(id)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if !tested {
+            return Err(ApiError::Conflict(
+                "an API can only be activated after a successful test call".into(),
+            ));
+        }
+    }
     let row = sqlx::query_scalar(
         r#"UPDATE shared.api_definitions SET
              name = COALESCE($2,name), description = COALESCE($3,description),
@@ -1530,7 +1972,14 @@ async fn test_api(
         .unwrap_or("")
         .to_string();
     let started = std::time::Instant::now();
-    let mut request = reqwest::Client::new()
+    // Never follow redirects: a redirect could bounce the probe (which carries
+    // the caller's bearer token) to an unintended host. Report it instead.
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|_| ApiError::Internal)?;
+    let mut request = http
         .request(
             method
                 .parse()
@@ -1563,6 +2012,334 @@ async fn test_api(
         "duration_ms": duration,
         "body": parsed,
     }))))
+}
+
+// ------------------------------------------------------------ API generation
+
+/// Tenant table backing a generated API, derived from the last static path
+/// segment ("/api/v1/leave/applications" -> "applications").
+fn api_table_for_path(path: &str) -> Option<String> {
+    // Ignore the "/api/v1" prefix so "/api/v1/{id}" has no static segment.
+    let rest = path.strip_prefix("/api/v1/").unwrap_or(path);
+    let segment = rest
+        .split('/')
+        .rev()
+        .find(|s| !s.is_empty() && !s.starts_with('{'))?;
+    let cleaned: String = segment
+        .chars()
+        .map(|c| {
+            let c = c.to_ascii_lowercase();
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim_matches('_');
+    if cleaned.is_empty() || cleaned.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(cleaned.to_string())
+}
+
+/// Builds (axum routing fn, handler fn) for one generated endpoint. Handlers
+/// are tenant-scoped: the tenant id always comes from the signed token.
+fn api_handler_parts(
+    method: &str,
+    table: &str,
+    has_id: bool,
+    permission: &str,
+) -> ApiResult<(&'static str, String)> {
+    let permission_check = if permission.is_empty() {
+        String::new()
+    } else {
+        format!("require(&user, \"{permission}\")?;\n    ")
+    };
+    let path_arg = if has_id {
+        ", Path(item_id): Path<Uuid>"
+    } else {
+        ""
+    };
+    let handler = match method {
+        "GET" if has_id => format!(
+            r#"async fn handler(
+    user: AuthUser,
+    Extension(db): Extension<Db>{path_arg},
+) -> ApiResult<Json<ApiResponse<Item>>> {{
+    {permission_check}let row = sqlx::query_as::<_, Item>(
+        "SELECT id, name FROM {table} WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(user.tenant_id())
+    .bind(item_id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}}"#
+        ),
+        "GET" => format!(
+            r#"async fn handler(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Item>>>> {{
+    {permission_check}let rows = sqlx::query_as::<_, Item>(
+        "SELECT id, name FROM {table} WHERE tenant_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(user.tenant_id())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}}"#
+        ),
+        "POST" => format!(
+            r#"async fn handler(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<CreateItem>,
+) -> ApiResult<Json<ApiResponse<Item>>> {{
+    {permission_check}let row = sqlx::query_as::<_, Item>(
+        "INSERT INTO {table} (tenant_id, name) VALUES ($1, $2) RETURNING id, name",
+    )
+    .bind(user.tenant_id())
+    .bind(&body.name)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
+}}"#
+        ),
+        "PUT" | "PATCH" if has_id => format!(
+            r#"async fn handler(
+    user: AuthUser,
+    Extension(db): Extension<Db>{path_arg},
+    Json(body): Json<CreateItem>,
+) -> ApiResult<Json<ApiResponse<Item>>> {{
+    {permission_check}let row = sqlx::query_as::<_, Item>(
+        "UPDATE {table} SET name = $3 WHERE tenant_id = $1 AND id = $2 RETURNING id, name",
+    )
+    .bind(user.tenant_id())
+    .bind(item_id)
+    .bind(&body.name)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}}"#
+        ),
+        "DELETE" if has_id => format!(
+            r#"async fn handler(
+    user: AuthUser,
+    Extension(db): Extension<Db>{path_arg},
+) -> ApiResult<Json<ApiResponse<DeleteResult>>> {{
+    {permission_check}let deleted = sqlx::query(
+        "DELETE FROM {table} WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(user.tenant_id())
+    .bind(item_id)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    if deleted.rows_affected() == 0 {{
+        return Err(ApiError::NotFound);
+    }}
+    Ok(Json(ApiResponse::new(DeleteResult {{
+        id: item_id,
+        deleted: true,
+    }})))
+}}"#
+        ),
+        "PUT" | "PATCH" | "DELETE" => {
+            return Err(ApiError::Validation(format!(
+                "{method} generation requires an {{id}} path parameter"
+            )));
+        }
+        other => {
+            return Err(ApiError::Validation(format!(
+                "unsupported method for generation: {other}"
+            )));
+        }
+    };
+    let route_fn = match method {
+        "GET" => "get",
+        "POST" => "post",
+        "PUT" => "put",
+        "PATCH" => "patch",
+        _ => "delete",
+    };
+    Ok((route_fn, handler))
+}
+
+/// Generates a compilable, tenant-scoped Rust handler for one API definition
+/// plus its migration and OpenAPI fragment. The handler must pass
+/// `cargo check` in an isolated crate before artifacts are recorded, and the
+/// definition stays `draft` until a recorded test call succeeds (update_api).
+async fn generate_api(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let def: Option<Value> =
+        sqlx::query_scalar("SELECT to_jsonb(a) FROM shared.api_definitions a WHERE a.id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
+    let def = def.ok_or(ApiError::NotFound)?;
+    let identifier = def["identifier"].as_str().unwrap_or_default().to_string();
+    let method = def["method"].as_str().unwrap_or("GET").to_ascii_uppercase();
+    let path = def["path"].as_str().unwrap_or_default().to_string();
+    let service = def["service"].as_str().unwrap_or_default().to_string();
+    let permission = def["permission"].as_str().unwrap_or("").to_string();
+    if !def["auth_required"].as_bool().unwrap_or(true) {
+        return Err(ApiError::Validation(
+            "generation requires an authenticated API; public APIs are hand-written in the owning service".into(),
+        ));
+    }
+    let table = api_table_for_path(&path)
+        .ok_or_else(|| ApiError::Validation("cannot derive a table name from the path".into()))?;
+    let has_id = path.contains("{id}");
+    let (route_fn, handler) = api_handler_parts(&method, &table, has_id, &permission)?;
+    let path_import = if has_id { ", Path" } else { "" };
+    let rust = format!(
+        r#"// Generated by MyHRMSAdmin API Studio for '{identifier}' ({method} {path}).
+// Integrate into the '{service}' service: add `mod api_{table};` and
+// `.merge(api_{table}::router())`, apply migration.sql in tenant databases,
+// then run cargo fmt, cargo clippy and cargo test before activating.
+use axum::extract::{{Extension{path_import}}};
+use axum::routing::{route_fn};
+use axum::{{Json, Router}};
+use hrms_common::{{ApiError, ApiResponse, ApiResult}};
+use hrms_database::{{Db, map_db_error}};
+use hrms_security::{{AuthUser, require}};
+use serde::{{Deserialize, Serialize}};
+use uuid::Uuid;
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Item {{
+    pub id: Uuid,
+    pub name: String,
+}}
+
+#[derive(Deserialize)]
+pub struct CreateItem {{
+    pub name: String,
+}}
+
+#[derive(Serialize)]
+pub struct DeleteResult {{
+    pub id: Uuid,
+    pub deleted: bool,
+}}
+
+pub fn router() -> Router {{
+    Router::new().route("{path}", {route_fn}(handler))
+}}
+
+{handler}
+"#
+    );
+    let migration = format!(
+        "-- Generated for API {identifier} ({method} {path}).\n\
+         -- Tenant-owned: apply in each tenant's dedicated database.\n\
+         CREATE TABLE IF NOT EXISTS {table} (\n\
+             id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n\
+             tenant_id uuid NOT NULL REFERENCES org.tenants(id) ON DELETE CASCADE,\n\
+             name text NOT NULL,\n\
+             created_at timestamptz NOT NULL DEFAULT now()\n\
+         );\n\
+         CREATE INDEX IF NOT EXISTS {table}_tenant_idx ON {table} (tenant_id, created_at DESC);\n"
+    );
+    let openapi = serde_json::to_string_pretty(&build_registry_openapi(vec![def.clone()]))
+        .map_err(|_| ApiError::Internal)?;
+    let sanitized: String = identifier
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let dir = scaffold_root().join("apis").join(&sanitized);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let handler_path = dir.join("handler.rs");
+    let migration_path = dir.join("migration.sql");
+    let openapi_path = dir.join("openapi.json");
+    tokio::fs::write(&handler_path, &rust)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let _ = tokio::process::Command::new("rustfmt")
+        .args(["--edition", "2024"])
+        .arg(&handler_path)
+        .output()
+        .await;
+    tokio::fs::write(&migration_path, &migration)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    tokio::fs::write(&openapi_path, &openapi)
+        .await
+        .map_err(|_| ApiError::Internal)?;
+
+    // Compile-check before recording anything: broken code is never "generated".
+    let backend = std::env::current_dir().map_err(|_| ApiError::Internal)?;
+    let crate_dir = scaffold_root()
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .join("api-validation")
+        .join(&sanitized);
+    tokio::fs::create_dir_all(crate_dir.join("src"))
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    tokio::fs::write(
+        crate_dir.join("Cargo.toml"),
+        validation_manifest(&backend, &format!("hrms_generated_api_{sanitized}")),
+    )
+    .await
+    .map_err(|_| ApiError::Internal)?;
+    let handler_abs =
+        std::fs::canonicalize(&handler_path).unwrap_or_else(|_| backend.join(&handler_path));
+    tokio::fs::write(
+        crate_dir.join("src/lib.rs"),
+        format!(
+            "include!(\"{}\");\n",
+            handler_abs.to_string_lossy().replace('\\', "/")
+        ),
+    )
+    .await
+    .map_err(|_| ApiError::Internal)?;
+    if let Err(text) = cargo_check_generated(&crate_dir).await {
+        return Err(ApiError::Validation(format!(
+            "generated handler does not compile: {}",
+            text.chars().take(1200).collect::<String>()
+        )));
+    }
+
+    let mut artifacts = Vec::new();
+    for path in [&handler_path, &migration_path, &openapi_path] {
+        let content = tokio::fs::read(path)
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        artifacts.push(json!({ "path": path.to_string_lossy(), "hash": hex_hash(&content) }));
+    }
+    let row: Value = sqlx::query_scalar(
+        "UPDATE shared.api_definitions SET artifacts = $2, generated_at = now(), updated_at = now() \
+         WHERE id = $1 RETURNING to_jsonb(api_definitions.*)",
+    )
+    .bind(id)
+    .bind(json!(artifacts))
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.api.generated", &identifier).await;
+    Ok(Json(ApiResponse::new(row)))
 }
 
 // ------------------------------------------------------------ Service registry
@@ -1753,12 +2530,10 @@ async fn check_entitlement(
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    let (in_plan, overridden, enabled): (bool, bool, bool) = sqlx::query_as(
+    let (in_plan, overridden): (bool, bool) = sqlx::query_as(
         r#"SELECT
              EXISTS (SELECT 1 FROM shared.plan_modules p WHERE p.plan = $2 AND p.module_code = $3 AND p.enabled),
-             EXISTS (SELECT 1 FROM shared.tenant_module_assignments a WHERE a.tenant_id = $1 AND a.module_code = $3),
-             COALESCE ((SELECT a.enabled FROM shared.tenant_module_assignments a
-                        WHERE a.tenant_id = $1 AND a.module_code = $3), false)"#,
+             EXISTS (SELECT 1 FROM shared.tenant_module_assignments a WHERE a.tenant_id = $1 AND a.module_code = $3)"#,
     )
     .bind(tenant_id)
     .bind(plan.clone().unwrap_or_default())
@@ -1766,7 +2541,9 @@ async fn check_entitlement(
     .fetch_one(&db)
     .await
     .map_err(map_db_error)?;
-    let allowed = if overridden { enabled } else { in_plan };
+    // Same centralized engine the middleware enforces (global state,
+    // dependencies and subscription included); failures fail closed.
+    let allowed = hrms_database::evaluate_module_entitlement(&db, tenant_id, &module_code).await?;
     Ok(Json(ApiResponse::new(json!({
         "tenant_id": tenant_id,
         "module_code": module_code,
@@ -1827,6 +2604,170 @@ async fn metrics(
     }))))
 }
 
+/// Tenant-versus-module matrix for the platform organization detail page.
+/// Effective status comes from the same engine the middleware enforces.
+async fn organization_module_matrix(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let plan: Option<String> = sqlx::query_scalar(
+        "SELECT plan FROM shared.tenant_subscription_plans \
+         WHERE tenant_id = $1 AND status = 'active'",
+    )
+    .bind(id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let modules: Vec<(String, String, String, bool, String, Value)> = sqlx::query_as(
+        r#"SELECT code, name, lifecycle, enabled, backend_service, dependencies
+           FROM shared.product_modules ORDER BY code"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let mut rows = Vec::new();
+    for (code, name, lifecycle, global_enabled, backend_service, dependencies) in modules {
+        let assignment: Option<bool> = sqlx::query_scalar(
+            "SELECT enabled FROM shared.tenant_module_assignments \
+             WHERE tenant_id = $1 AND module_code = $2",
+        )
+        .bind(id)
+        .bind(&code)
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?;
+        let in_plan: bool = match &plan {
+            Some(plan) => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM shared.plan_modules \
+                     WHERE plan = $1 AND module_code = $2 AND enabled)",
+            )
+            .bind(plan)
+            .bind(&code)
+            .fetch_one(&db)
+            .await
+            .map_err(map_db_error)?,
+            None => false,
+        };
+        let effective = hrms_database::evaluate_module_entitlement(&db, id, &code).await?;
+        rows.push(json!({
+            "code": code,
+            "name": name,
+            "lifecycle": lifecycle,
+            "global_enabled": global_enabled,
+            "backend_service": backend_service,
+            "dependencies": dependencies,
+            "in_plan": in_plan,
+            "assignment": assignment,
+            "effective": effective,
+        }));
+    }
+    Ok(Json(ApiResponse::new(json!({
+        "tenant_id": id,
+        "plan": plan,
+        "modules": rows,
+    }))))
+}
+
+async fn list_module_requests(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        r#"SELECT r.id, r.tenant_id, t.slug AS tenant_slug, r.module_code, r.kind,
+                  r.message, r.status, r.created_at
+           FROM shared.module_requests r
+           JOIN org.tenants t ON t.id = r.tenant_id
+           ORDER BY r.created_at DESC LIMIT 200"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Approving an `enable` request also writes the tenant assignment (the
+/// platform override); rejecting never touches entitlements. Both outcomes
+/// are audit-logged.
+async fn decide_module_request(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let status = body["status"].as_str().unwrap_or("");
+    if !matches!(status, "approved" | "rejected") {
+        return Err(ApiError::Validation(
+            "status must be approved or rejected".into(),
+        ));
+    }
+    let row: Option<(Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT tenant_id, module_code, kind, status FROM shared.module_requests WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let Some((tenant_id, module_code, kind, current)) = row else {
+        return Err(ApiError::NotFound);
+    };
+    if current != "pending" {
+        return Err(ApiError::Conflict(format!(
+            "module request is already {current}"
+        )));
+    }
+    if status == "approved" && kind == "enable" {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM shared.product_modules WHERE code = $1)",
+        )
+        .bind(&module_code)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if !exists {
+            return Err(ApiError::Conflict("module no longer exists".into()));
+        }
+        sqlx::query(
+            r#"INSERT INTO shared.tenant_module_assignments (tenant_id, module_code, enabled, source)
+               VALUES ($1,$2,true,'explicit')
+               ON CONFLICT (tenant_id, module_code)
+               DO UPDATE SET enabled = true, updated_at = now()"#,
+        )
+        .bind(tenant_id)
+        .bind(&module_code)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?;
+    }
+    sqlx::query(
+        "UPDATE shared.module_requests SET status = $2, decided_by_user_id = $3, decided_at = now() \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(user.user_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(
+        &db,
+        user.user_id(),
+        "platform.module_request.decided",
+        &module_code,
+    )
+    .await;
+    let row: Value =
+        sqlx::query_scalar("SELECT to_jsonb(r) FROM shared.module_requests r WHERE id = $1")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1861,5 +2802,63 @@ mod tests {
     #[test]
     fn refuses_empty_entity() {
         assert!(compile_entity_sql(&entity(), &[]).is_err());
+    }
+
+    #[test]
+    fn registry_openapi_marks_deprecated_and_keeps_permissions() {
+        let doc = build_registry_openapi(vec![
+            json!({
+                "identifier": "leave.apply", "name": "Apply for leave", "method": "POST",
+                "path": "/api/v1/leave/applications", "service": "leave",
+                "permission": "leave.apply", "status": "active", "auth_required": true,
+                "tenant_scope": "tenant", "version": "1.0.0",
+                "request_schema": { "type": "object" }, "response_schema": { "type": "object" }
+            }),
+            json!({
+                "identifier": "auth.legacy", "name": "Legacy login", "method": "GET",
+                "path": "/api/v1/auth/legacy", "service": "auth",
+                "status": "deprecated", "auth_required": false
+            }),
+        ]);
+        let apply = &doc["paths"]["/api/v1/leave/applications"]["post"];
+        assert_eq!(apply["x-permission"], "leave.apply");
+        assert_eq!(apply["x-tenant-scope"], "tenant");
+        assert_eq!(apply["deprecated"], false);
+        assert!(apply["requestBody"].is_object());
+        let legacy = &doc["paths"]["/api/v1/auth/legacy"]["get"];
+        assert_eq!(legacy["deprecated"], true);
+        assert!(legacy["security"].as_array().unwrap().is_empty());
+        assert!(legacy.get("requestBody").is_none());
+    }
+}
+
+#[cfg(test)]
+mod api_generation_tests {
+    use super::{api_handler_parts, api_table_for_path};
+
+    #[test]
+    fn table_derivation_uses_last_static_segment() {
+        assert_eq!(
+            api_table_for_path("/api/v1/leave/applications").as_deref(),
+            Some("applications")
+        );
+        assert_eq!(
+            api_table_for_path("/api/v1/employees/{id}").as_deref(),
+            Some("employees")
+        );
+        assert_eq!(api_table_for_path("/"), None);
+        assert_eq!(api_table_for_path("/api/v1/{id}"), None);
+    }
+
+    #[test]
+    fn handlers_are_tenant_scoped() {
+        let (_, get) = api_handler_parts("GET", "applications", false, "").unwrap();
+        assert!(get.contains("WHERE tenant_id = $1"));
+        let (route, delete) =
+            api_handler_parts("DELETE", "applications", true, "leave.apply").unwrap();
+        assert_eq!(route, "delete");
+        assert!(delete.contains("require(&user, \"leave.apply\")?;"));
+        assert!(delete.contains("DELETE FROM applications"));
+        assert!(api_handler_parts("DELETE", "applications", false, "").is_err());
     }
 }

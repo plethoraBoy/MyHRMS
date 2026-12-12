@@ -1,6 +1,7 @@
 mod applications;
 mod balances;
 mod catalog;
+mod delegations;
 mod dto;
 mod health;
 
@@ -27,6 +28,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             .unwrap_or_else(|_| "http://employee:8083".into()),
         internal_token: internal_token.clone(),
     };
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/healthz", get(health::healthz))
         .route("/api/v1/leave/openapi.json", get(health::openapi_docs))
@@ -44,13 +46,29 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/leave/applications/{id}/decision",
             post(applications::decide),
         )
+        .route(
+            "/api/v1/leave/applications/{id}/cancel",
+            post(applications::cancel),
+        )
+        .route(
+            "/api/v1/leave/delegations",
+            get(delegations::list_my_delegations).post(delegations::create_delegation),
+        )
+        .route(
+            "/api/v1/leave/delegations/{id}",
+            axum::routing::delete(delegations::delete_delegation),
+        )
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
         .layer(Extension(clients))
+        .layer(Extension(pools))
 }
 
 async fn resolve_employee(

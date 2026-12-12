@@ -90,6 +90,17 @@ async fn send(
     )
 }
 
+async fn seed_tenant(db: &PgPool, tenant: Uuid) {
+    let slug = format!("t-{}", &tenant.simple().to_string()[..12]);
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, $2, $3)")
+        .bind(tenant)
+        .bind(&slug)
+        .bind(&slug)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
 fn app(db: PgPool, employee_url: String) -> Router {
     api::router_with_employee_url(db, jwt_config(), INTERNAL.into(), employee_url)
 }
@@ -97,6 +108,7 @@ fn app(db: PgPool, employee_url: String) -> Router {
 #[sqlx::test(migrations = "../../migrations")]
 async fn ticket_scope_and_tenant_isolation(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let user = Uuid::new_v4();
     let outsider_user = Uuid::new_v4();
     let url = stub_employee_service(Stub {
@@ -123,8 +135,10 @@ async fn ticket_scope_and_tenant_isolation(db: PgPool) {
         &["servicedesk.view", "servicedesk.submit"],
     );
     let outsider = token(tenant, outsider_user, &["employee"], &["servicedesk.view"]);
+    let foreign_tenant = Uuid::new_v4();
+    seed_tenant(&db, foreign_tenant).await;
     let foreign_hr = token(
-        Uuid::new_v4(),
+        foreign_tenant,
         Uuid::new_v4(),
         &["hr_manager"],
         &["servicedesk.view", "servicedesk.manage"],
@@ -217,6 +231,7 @@ async fn ticket_scope_and_tenant_isolation(db: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn lifecycle_permissions_and_internal_notes(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let user = Uuid::new_v4();
     let outsider_user = Uuid::new_v4();
     let url = stub_employee_service(Stub {
@@ -352,4 +367,141 @@ async fn lifecycle_permissions_and_internal_notes(db: PgPool) {
         StatusCode::CONFLICT,
         "closed is final"
     );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn posh_cases_are_committee_only(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Posh Co', 'posh-co')")
+        .bind(tenant)
+        .execute(&db)
+        .await
+        .unwrap();
+    let company_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1, 'Posh Co', 'IN') RETURNING id",
+    )
+    .bind(tenant)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let subject: Uuid = sqlx::query_scalar(
+        "INSERT INTO emp.employees (tenant_id, employee_number, first_name, last_name, joining_date, designation, company_id) \
+         VALUES ($1, 'E-1', 'Sam', 'Subject', '2026-01-05', 'Engineer', $2) RETURNING id",
+    )
+    .bind(tenant)
+    .bind(company_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    let url = stub_employee_service(Stub {
+        employee: Uuid::new_v4(),
+        outsider_employee: Uuid::new_v4(),
+        outsider_user: Uuid::new_v4(),
+    })
+    .await;
+    let app =
+        || api::router_with_employee_url(db.clone(), jwt_config(), INTERNAL.into(), url.clone());
+
+    let committee = token(
+        tenant,
+        Uuid::new_v4(),
+        &["posh_committee"],
+        &["posh.view", "posh.manage"],
+    );
+    let employee = token(tenant, Uuid::new_v4(), &["employee"], &["servicedesk.view"]);
+
+    let (status, _) = send(
+        app(),
+        "GET",
+        "/api/v1/servicedesk/posh-cases",
+        &employee,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "ordinary employees cannot list POSH cases"
+    );
+
+    let (status, case) = send(
+        app(),
+        "POST",
+        "/api/v1/servicedesk/posh-cases",
+        &committee,
+        Some(json!({
+            "subject_employee_id": subject,
+            "category": "workplace_harassment",
+            "summary": "Complaint received via committee intake."
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{case}");
+    assert!(
+        case["data"]["case_ref"]
+            .as_str()
+            .unwrap()
+            .starts_with("POSH-")
+    );
+    let case_id = case["data"]["id"].as_str().unwrap().to_string();
+
+    let advance = |token: String, status: &'static str, outcome: Option<&'static str>| {
+        let app = app();
+        let case_id = case_id.clone();
+        async move {
+            send(
+                app,
+                "POST",
+                &format!("/api/v1/servicedesk/posh-cases/{case_id}/status"),
+                &token,
+                Some(json!({ "status": status, "outcome": outcome })),
+            )
+            .await
+        }
+    };
+
+    assert_eq!(
+        advance(committee.clone(), "resolved", None).await.0,
+        StatusCode::CONFLICT,
+        "received cannot jump to resolved"
+    );
+    assert_eq!(
+        advance(committee.clone(), "inquiry", None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        advance(committee.clone(), "committee_review", None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        advance(committee.clone(), "resolved", None).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "outcome required"
+    );
+    assert_eq!(
+        advance(
+            committee.clone(),
+            "resolved",
+            Some("Conciliated; training scheduled.")
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        advance(committee.clone(), "closed", None).await.0,
+        StatusCode::OK
+    );
+
+    let (status, list) = send(
+        app(),
+        "GET",
+        "/api/v1/servicedesk/posh-cases",
+        &committee,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["data"].as_array().unwrap().len(), 1);
 }

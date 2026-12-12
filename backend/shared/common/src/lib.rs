@@ -68,6 +68,62 @@ impl IntoResponse for ApiError {
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
+/// One structured access log per request, carrying the gateway's correlation id
+/// and the measured latency. Install as an outer layer in every service router.
+pub async fn request_log(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let started = std::time::Instant::now();
+    let method = request.method().clone();
+    let path = request.uri().path().to_string();
+    let request_id = request
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("-")
+        .to_string();
+    let trace_id = request
+        .headers()
+        .get("traceparent")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split('-').nth(1))
+        .unwrap_or("-")
+        .to_string();
+    let response = next.run(request).await;
+    let status = response.status().as_u16();
+    let latency_ms = started.elapsed().as_millis() as u64;
+    if status >= 500 {
+        tracing::error!(%method, %path, %request_id, %trace_id, status, latency_ms, "request failed");
+    } else if status >= 400 {
+        tracing::warn!(%method, %path, %request_id, %trace_id, status, latency_ms, "request rejected");
+    } else {
+        tracing::info!(%method, %path, %request_id, %trace_id, status, latency_ms, "request completed");
+    }
+    response
+}
+
+/// Caps how long one request may run. Configurable because backup, restore and
+/// payroll operations legitimately take longer than ordinary API calls.
+pub async fn request_timeout(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+
+    let seconds: u64 = std::env::var("REQUEST_TIMEOUT_SECONDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(120);
+    match tokio::time::timeout(std::time::Duration::from_secs(seconds), next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => {
+            tracing::error!(seconds, "request timed out");
+            (axum::http::StatusCode::GATEWAY_TIMEOUT, "request timed out").into_response()
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct ApiResponse<T> {
     pub data: T,

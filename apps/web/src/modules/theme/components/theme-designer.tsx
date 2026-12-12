@@ -132,6 +132,9 @@ function readComputed(token: Token): string {
 
 export function ThemeDesigner() {
   const [values, setValues] = useState<Overrides>({});
+  // Computed defaults captured at mount, before any override touches the DOM:
+  // comparing against live computed style would read back what we just set.
+  const defaults = useRef<Overrides>({});
   const [tab, setTab] = useState<PreviewTab>("components");
   const [copied, setCopied] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -155,7 +158,10 @@ export function ThemeDesigner() {
   useEffect(() => {
     const saved: Overrides = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
     const base: Overrides = {};
-    for (const token of ALL_TOKENS) base[token.key] = saved[token.key] ?? readComputed(token);
+    for (const token of ALL_TOKENS) {
+      defaults.current[token.key] = readComputed(token);
+      base[token.key] = saved[token.key] ?? defaults.current[token.key];
+    }
     setValues(base);
     for (const [key, value] of Object.entries(saved)) {
       document.documentElement.style.setProperty(key, value);
@@ -169,7 +175,7 @@ export function ThemeDesigner() {
       document.documentElement.style.setProperty(key, value);
       const persisted: Overrides = {};
       for (const token of ALL_TOKENS) {
-        if (next[token.key] !== readComputed({ ...token, fallback: token.fallback })) {
+        if (next[token.key] !== defaults.current[token.key]) {
           persisted[token.key] = next[token.key];
         }
       }

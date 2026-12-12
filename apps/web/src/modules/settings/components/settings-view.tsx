@@ -1,24 +1,50 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RiLockPasswordLine, RiPaletteLine, RiShieldCheckLine, RiUser3Line } from "@remixicon/react";
 
+import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
-import { humanize } from "@workspace/shared/format";
+import { formatDate, humanize, initials } from "@workspace/shared/format";
+import { toast } from "@workspace/ui/components/base/toast/toast";
+import { PERMISSIONS } from "@workspace/shared/permissions";
 import { api, ApiError } from "@workspace/api-client/client";
-import { useMfaStatus, useSessions } from "@workspace/api-client/hooks";
+import { useMfaStatus, useSessions, useTenantSettings } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/stores/auth-store";
 import { LinkButton } from "@/components/link-button";
+import { NotificationsPanel } from "./notifications-panel";
+
+function useMeProfile() {
+  const query = useQuery({ queryKey: ["auth", "me"], queryFn: () => api.me() });
+  return { ...query, profile: query.data?.data };
+}
+
+const LANGUAGES = [
+  { id: "en", label: "English" },
+  { id: "tr", label: "Türkçe" },
+  { id: "de", label: "Deutsch" },
+  { id: "ar", label: "العربية" },
+  { id: "ur", label: "اردو" },
+  { id: "fr", label: "Français" },
+  { id: "es", label: "Español" },
+  { id: "hi", label: "हिन्दी" },
+];
+
+const TIMEZONES: string[] =
+  typeof Intl !== "undefined" && "supportedValuesOf" in Intl
+    ? (Intl as unknown as { supportedValuesOf: (key: string) => string[] }).supportedValuesOf("timeZone")
+    : ["UTC"];
 
 interface Enrollment {
   secret: string;
@@ -26,38 +52,208 @@ interface Enrollment {
   recovery_codes: string[];
 }
 
-function ProfilePanel() {
+function AccountPanel() {
   const user = useAuth((state) => state.user);
-  const rows = [
-    { label: "Full name", value: user?.fullName ?? "-" },
-    { label: "Email", value: user?.email ?? "-" },
-    { label: "Workspace", value: user?.tenantId ?? "-" },
-    { label: "User id", value: user?.userId ?? "-" },
-  ];
+  const setSession = useAuth((state) => state.setSession);
+  const queryClient = useQueryClient();
+  const { profile, isLoading } = useMeProfile();
+  const [form, setForm] = useState<{ fullName: string; jobTitle: string; language: string; timezone: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (form === null && profile) {
+      setForm({
+        fullName: profile.full_name,
+        jobTitle: profile.job_title ?? "",
+        language: profile.language || "en",
+        timezone: profile.timezone || "UTC",
+      });
+    }
+  }, [form, profile]);
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.updateMe({
+        full_name: form?.fullName.trim(),
+        job_title: form?.jobTitle.trim(),
+        language: form?.language,
+        timezone: form?.timezone,
+      }),
+    onSuccess: ({ data }) => {
+      setError(null);
+      const next = data;
+      if (user) {
+        setSession(useAuth.getState().accessToken ?? "", useAuth.getState().refreshToken ?? "", {
+          ...user,
+          fullName: next.full_name,
+          email: next.email,
+          jobTitle: next.job_title ?? undefined,
+          language: next.language ?? undefined,
+          timezone: next.timezone ?? undefined,
+          passwordChangedAt: next.password_changed_at,
+        });
+      }
+      toast.success("Profile saved.");
+      void queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to save profile"),
+  });
+
+  const timezones = form && !TIMEZONES.includes(form.timezone) ? [form.timezone, ...TIMEZONES] : TIMEZONES;
+  const languages = form && !LANGUAGES.some((l) => l.id === form.language) ? [{ id: form.language, label: form.language }, ...LANGUAGES] : LANGUAGES;
+
   return (
-    <SectionCard title="Profile" description="Your signed-in identity. Managed by your organization administrator.">
-      <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
-        {rows.map((row) => (
-          <div key={row.label} className="flex flex-col gap-1">
-            <p className="text-caption-1-regular text-text-tertiary">{row.label}</p>
-            <p className="truncate text-body-2-medium text-text-primary" dir="auto">
-              {row.value}
+    <SectionCard title="Profile" description="Your photo, name and email, as your teammates see them.">
+      {isLoading || !form ? (
+        <div className="p-5">
+          <Skeleton shape="text" className="w-1/2" />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-5 p-5">
+          <div className="flex items-center gap-4">
+            <Avatar size="lg" initials={initials(form.fullName || user?.fullName || "?")} color="blue" />
+            <div className="min-w-0">
+              <p className="truncate text-body-2-medium text-text-primary" dir="auto">
+                {form.fullName || "-"}
+              </p>
+              <p className="truncate text-caption-1-regular text-text-tertiary" dir="ltr">
+                {profile?.email ?? user?.email ?? "-"}
+              </p>
+              {/* shortcut: no photo storage endpoint yet, initials avatar only. */}
+              <p className="text-caption-1-regular text-text-tertiary">Photo upload is not available yet.</p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label="Full name" value={form.fullName} onChange={(value) => setForm({ ...form, fullName: value })} />
+            <Input label="Email" value={profile?.email ?? user?.email ?? ""} isDisabled hint="Sign-in links and notifications go here. Managed by your administrator." inputDir="ltr" />
+            <Input
+              label="Job title"
+              value={form.jobTitle}
+              onChange={(value) => setForm({ ...form, jobTitle: value })}
+              hint="Shown on your profile and in mentions."
+            />
+            <div className="flex flex-col gap-1">
+              <Select label="Language" selectedKey={form.language} onSelectionChange={(key) => setForm({ ...form, language: String(key ?? "en") })}>
+                {languages.map((l) => (
+                  <SelectItem key={l.id} id={l.id}>
+                    {l.label}
+                  </SelectItem>
+                ))}
+              </Select>
+              <p className="text-caption-1-regular text-text-tertiary">For menus, emails and dates.</p>
+            </div>
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <Select label="Time zone" selectedKey={form.timezone} onSelectionChange={(key) => setForm({ ...form, timezone: String(key ?? "UTC") })}>
+                {timezones.map((tz) => (
+                  <SelectItem key={tz} id={tz}>
+                    {tz.replace(/_/g, " ")}
+                  </SelectItem>
+                ))}
+              </Select>
+              <p className="text-caption-1-regular text-text-tertiary">Due dates and reminders follow it.</p>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <p className="text-caption-1-regular text-text-tertiary">Roles</p>
+            <div className="flex flex-wrap gap-1">
+              {(profile?.roles ?? user?.roles ?? []).length === 0 ? (
+                <span className="text-text-tertiary">-</span>
+              ) : (
+                (profile?.roles ?? user?.roles ?? []).map((role) => (
+                  <StatusBadge key={role} tone="neutral">
+                    {humanize(role)}
+                  </StatusBadge>
+                ))
+              )}
+            </div>
+          </div>
+
+          {error && (
+            <p role="alert" className="text-body-2-medium text-text-error-primary">
+              {error}
             </p>
+          )}
+          <div>
+            <Button
+              variant="primary"
+              size="small"
+              disabled={!form.fullName.trim() || save.isPending}
+              onClick={() => save.mutate()}
+            >
+              {save.isPending ? "Saving…" : "Save profile"}
+            </Button>
           </div>
-        ))}
-        <div className="flex flex-col gap-2 sm:col-span-2">
-          <p className="text-caption-1-regular text-text-tertiary">Roles</p>
-          <div className="flex flex-wrap gap-1">
-            {(user?.roles ?? []).length === 0 ? (
-              <span className="text-text-tertiary">-</span>
-            ) : (
-              user?.roles.map((role) => (
-                <StatusBadge key={role} tone="neutral">
-                  {humanize(role)}
-                </StatusBadge>
-              ))
-            )}
-          </div>
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
+function PasswordPanel() {
+  const queryClient = useQueryClient();
+  const { profile } = useMeProfile();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const change = useMutation({
+    mutationFn: () => api.changePassword(current, next),
+    onSuccess: () => {
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      setError(null);
+      toast.success("Password changed. Other sessions were signed out.");
+      void queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
+      void queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] });
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? err.status === 401
+            ? "Current password is incorrect."
+            : err.message
+          : "Unable to change password",
+      ),
+  });
+
+  const mismatch = confirm.length > 0 && confirm !== next;
+  return (
+    <SectionCard
+      title="Password"
+      description="Used with your email to sign in. Change it if you think someone else knows it."
+      action={
+        profile?.password_changed_at ? (
+          <Chip variant="subtle" color="neutral">
+            Last changed {formatDate(profile.password_changed_at)}
+          </Chip>
+        ) : undefined
+      }
+    >
+      <div className="flex flex-col gap-4 p-5">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input label="Current password" type="password" value={current} onChange={setCurrent} autoComplete="current-password" />
+          <Input label="New password" type="password" value={next} onChange={setNext} autoComplete="new-password" hint="At least 12 characters." />
+          <Input label="Confirm new password" type="password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
+        </div>
+        {mismatch && <p className="text-body-2-medium text-text-error-primary">New passwords do not match.</p>}
+        {error && (
+          <p role="alert" className="text-body-2-medium text-text-error-primary">
+            {error}
+          </p>
+        )}
+        <div>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={!current || next.length < 12 || mismatch || change.isPending}
+            onClick={() => change.mutate()}
+          >
+            {change.isPending ? "Changing…" : "Change password"}
+          </Button>
         </div>
       </div>
     </SectionCard>
@@ -304,28 +500,101 @@ function AppearancePanel() {
   );
 }
 
+function BrandingPanel() {
+  const user = useAuth((state) => state.user);
+  const permissions = user?.permissions ?? [];
+  const canManage = permissions.includes(PERMISSIONS.organizationManage) || permissions.includes("*");
+  const queryClient = useQueryClient();
+  const settings = useTenantSettings();
+  const values = settings.data?.data ?? {};
+
+  const [primaryColor, setPrimaryColor] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.putTenantSettings({
+        "brand.primary_color": primaryColor,
+        "brand.display_name": displayName,
+        "brand.logo_url": logoUrl,
+      }),
+    onSuccess: () => {
+      setError(null);
+      toast.success("Branding saved. Reload to see the accent colour applied.");
+      void queryClient.invalidateQueries({ queryKey: ["tenant", "settings"] });
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to save branding"),
+  });
+
+  if (!canManage) {
+    return (
+      <SectionCard title="Branding" description="Workspace branding is managed by organization administrators.">
+        <p className="p-5 text-body-2-regular text-text-secondary">
+          Primary colour: {values["brand.primary_color"] || "platform default"}
+          {values["brand.display_name"] ? ` · ${values["brand.display_name"]}` : ""}
+        </p>
+      </SectionCard>
+    );
+  }
+
+  return (
+    <SectionCard title="Branding" description="Tenant-specific branding. The primary colour retints accent buttons after reload.">
+      <div className="flex flex-col gap-4 p-5">
+        <p className="text-body-2-regular text-text-secondary">
+          Current: colour {values["brand.primary_color"] || "platform default"}
+          {values["brand.display_name"] ? ` · ${values["brand.display_name"]}` : ""}
+        </p>
+        <div className="grid gap-3 md:grid-cols-3">
+          <Input label="Primary colour (hex)" value={primaryColor} onChange={setPrimaryColor} placeholder="#2563eb" />
+          <Input label="Display name" value={displayName} onChange={setDisplayName} placeholder="Acme HR" />
+          <Input label="Logo URL" value={logoUrl} onChange={setLogoUrl} placeholder="https://…/logo.svg" />
+        </div>
+        {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+        <div>
+          <Button variant="primary" size="small" disabled={save.isPending} onClick={() => save.mutate()}>
+            {save.isPending ? "Saving…" : "Save branding"}
+          </Button>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
 export function SettingsView() {
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Settings" description="Your profile, sign-in security and appearance." />
+      <PageHeader title="Settings" description="Your account, sign-in security, notifications and appearance." />
       <Tabs aria-label="Settings sections">
         <TabList>
-          <Tab id="profile">Profile</Tab>
+          <Tab id="account">Account</Tab>
           <Tab id="security">Security</Tab>
           <Tab id="sessions">Sessions</Tab>
+          <Tab id="notifications">Notifications</Tab>
           <Tab id="appearance">Appearance</Tab>
+          <Tab id="branding">Branding</Tab>
         </TabList>
-        <TabPanel id="profile" className="mt-4">
-          <ProfilePanel />
+        <TabPanel id="account" className="mt-4">
+          <AccountPanel />
         </TabPanel>
         <TabPanel id="security" className="mt-4">
-          <SecurityPanel />
+          <div className="flex flex-col gap-4">
+            <PasswordPanel />
+            <SecurityPanel />
+          </div>
         </TabPanel>
         <TabPanel id="sessions" className="mt-4">
           <SessionsPanel />
         </TabPanel>
+        <TabPanel id="notifications" className="mt-4">
+          <NotificationsPanel />
+        </TabPanel>
         <TabPanel id="appearance" className="mt-4">
           <AppearancePanel />
+        </TabPanel>
+        <TabPanel id="branding" className="mt-4">
+          <BrandingPanel />
         </TabPanel>
       </Tabs>
     </div>

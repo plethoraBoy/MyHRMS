@@ -238,8 +238,10 @@ platform database only; tenant HR data is never read here.
 | POST | `/modules/{code}/test` | Run `cargo test` on the validated crate |
 | POST | `/modules/{code}/publish` | Publish only after tested stage; sets module lifecycle to `published` |
 | GET/POST | `/apis` | List/register API definitions (method, path, service, permission, schemas) |
-| PATCH | `/apis/{id}` | Edit definition, permission, rate limit or status |
-| POST | `/apis/{id}/test` | Execute a request through the gateway with the caller's token; logs status/latency |
+| PATCH | `/apis/{id}` | Edit definition, permission, rate limit or status. Setting `active` requires a recorded successful test call (409 otherwise) |
+| POST | `/apis/{id}/generate` | Generate a tenant-scoped Rust handler + migration + OpenAPI fragment into `MODULE_SCAFFOLD_DIR/apis/...`; artifacts are recorded only after the handler passes `cargo check` in an isolated crate. Definitions start as `draft` |
+| POST | `/apis/{id}/test` | Execute a request through the gateway with the caller's token; logs status/latency. Redirects are never followed |
+| GET | `/apis/openapi` | Combined OpenAPI 3.1 document generated from the registry (deprecated flagged, schemas/permission/module/scope extensions) |
 | GET/POST | `/services` | Service registry (14 real services seeded); register a service |
 | PATCH | `/services/{identifier}` | Edit service metadata and status |
 | GET/POST | `/features` | Feature registry; create feature flags |
@@ -261,11 +263,14 @@ platform database only; tenant HR data is never read here.
 | POST | `/integrations/{id}/test` | Send a signed `integration.test` event (`x-hrms-signature`, `x-hrms-timestamp`) |
 | GET | `/integrations/{id}/deliveries` | Delivery attempts with status, HTTP code, duration and errors |
 
-Generating scaffolding writes real source files; it never executes or compiles
-arbitrary code from a browser request. A module cannot be published until CI has
-integrated, formatted, built and tested the generated source.
+Generating scaffolding writes real source files. Generated Rust is compiled
+(`cargo check`/`cargo test`) in an isolated throwaway crate whose manifest is
+server-generated; artifact hashes are verified before validation, so code
+edited on disk after generation is rejected until regenerated. A module cannot
+be published until its release is validated and tested.
 
 ## Health
 
-`GET /healthz` (liveness) and `GET /readyz` (database reachability) on every service
-and the gateway.
+`GET /healthz` (liveness: process up, no dependency checks) and
+`GET /readyz` (readiness: database reachability on services, Redis ping on the
+gateway) on every service and the gateway.

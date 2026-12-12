@@ -15,6 +15,9 @@ use super::*;
 pub(super) struct CompanyRequest {
     name: String,
     country_code: String,
+    timezone: Option<String>,
+    locale: Option<String>,
+    currency: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,6 +51,9 @@ pub(super) struct Company {
     id: Uuid,
     name: String,
     country_code: String,
+    timezone: String,
+    locale: String,
+    currency: String,
     created_at: DateTime<Utc>,
 }
 
@@ -75,13 +81,38 @@ pub(super) async fn create_company(
             "country_code must be two letters".into(),
         ));
     }
+    let timezone = body.timezone.unwrap_or_else(|| "UTC".into());
+    if timezone.is_empty()
+        || timezone.len() > 64
+        || !timezone
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '/' | '+' | '-'))
+    {
+        return Err(ApiError::Validation(
+            "timezone must be an IANA name like Asia/Kolkata".into(),
+        ));
+    }
+    let locale = body.locale.unwrap_or_else(|| "en".into());
+    if locale.is_empty() || locale.len() > 16 {
+        return Err(ApiError::Validation("locale is invalid".into()));
+    }
+    let currency = body.currency.unwrap_or_else(|| "INR".into()).to_uppercase();
+    if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return Err(ApiError::Validation(
+            "currency must be a 3-letter code".into(),
+        ));
+    }
     let row = sqlx::query_as::<_, Company>(
-        r#"INSERT INTO org.companies (tenant_id, name, country_code)
-           VALUES ($1, $2, $3) RETURNING id, name, country_code, created_at"#,
+        r#"INSERT INTO org.companies (tenant_id, name, country_code, timezone, locale, currency)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, name, country_code, timezone, locale, currency, created_at"#,
     )
     .bind(user.tenant_id())
     .bind(name)
     .bind(country)
+    .bind(timezone)
+    .bind(locale)
+    .bind(currency)
     .fetch_one(&db)
     .await
     .map_err(map_db_error)?;
@@ -96,7 +127,7 @@ pub(super) async fn list_companies(
     require(&user, "employee.view")?;
     let (_, per_page) = query.page.validated()?;
     let rows = sqlx::query_as::<_, Company>(
-        r#"SELECT id, name, country_code, created_at FROM org.companies
+        r#"SELECT id, name, country_code, timezone, locale, currency, created_at FROM org.companies
            WHERE tenant_id = $1 ORDER BY name LIMIT $2 OFFSET $3"#,
     )
     .bind(user.tenant_id())

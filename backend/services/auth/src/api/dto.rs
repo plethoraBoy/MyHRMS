@@ -99,6 +99,20 @@ pub(super) struct RefreshRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub(super) struct UpdateMeRequest {
+    pub full_name: Option<String>,
+    pub job_title: Option<String>,
+    pub language: Option<String>,
+    pub timezone: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct AdminCreateUserRequest {
     pub email: String,
     pub full_name: String,

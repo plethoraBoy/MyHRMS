@@ -33,7 +33,7 @@ export interface LoginViewProps {
 }
 
 export function LoginView({
-  defaultWorkspace = "dorcas",
+  defaultWorkspace = "",
   redirectTo = "/",
   variant = "tenant",
 }: LoginViewProps = {}) {

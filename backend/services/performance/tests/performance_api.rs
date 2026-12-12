@@ -105,6 +105,17 @@ async fn send(
     )
 }
 
+async fn seed_tenant(db: &PgPool, tenant: Uuid) {
+    let slug = format!("t-{}", &tenant.simple().to_string()[..12]);
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, $2, $3)")
+        .bind(tenant)
+        .bind(&slug)
+        .bind(&slug)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
 fn app(db: PgPool, employee_url: String) -> Router {
     api::router_with_employee_url(db, jwt_config(), INTERNAL.into(), employee_url)
 }
@@ -112,6 +123,7 @@ fn app(db: PgPool, employee_url: String) -> Router {
 #[sqlx::test(migrations = "../../migrations")]
 async fn goal_weights_cannot_exceed_one_hundred(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let employee = Uuid::new_v4();
     let user = Uuid::new_v4();
     let url = stub_employee_service(Stub {
@@ -157,7 +169,9 @@ async fn goal_weights_cannot_exceed_one_hundred(db: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn review_lifecycle_and_access(db: PgPool) {
     let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
     let other_tenant = Uuid::new_v4();
+    seed_tenant(&db, other_tenant).await;
     let employee = Uuid::new_v4();
     let user = Uuid::new_v4();
     let manager_user = Uuid::new_v4();
@@ -298,4 +312,203 @@ async fn review_lifecycle_and_access(db: PgPool) {
             .await
             .unwrap();
     assert_eq!(rating, rust_decimal::Decimal::new(45, 1));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn engagement_recognition_skills_and_succession(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Talent Co', 'talent-co')")
+        .bind(tenant)
+        .execute(&db)
+        .await
+        .unwrap();
+    let company_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1, 'Talent Co', 'IN') RETURNING id",
+    )
+    .bind(tenant)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let giver_employee = Uuid::new_v4();
+    let receiver_employee = Uuid::new_v4();
+    for (id, number, first) in [
+        (giver_employee, "E-1", "Ada"),
+        (receiver_employee, "E-2", "Grace"),
+    ] {
+        sqlx::query(
+            "INSERT INTO emp.employees (id, tenant_id, employee_number, first_name, last_name, joining_date, designation, company_id) \
+             VALUES ($1, $2, $3, $4, 'Hopper', '2026-01-05', 'Engineer', $5)",
+        )
+        .bind(id)
+        .bind(tenant)
+        .bind(number)
+        .bind(first)
+        .bind(company_id)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    let giver_user = Uuid::new_v4();
+    let url = stub_employee_service(Stub {
+        employee: giver_employee,
+        outsider_employee: Uuid::new_v4(),
+        outsider_user: Uuid::new_v4(),
+        manager_employee: Uuid::new_v4(),
+        manager_user: Uuid::new_v4(),
+    })
+    .await;
+    let app =
+        || api::router_with_employee_url(db.clone(), jwt_config(), INTERNAL.into(), url.clone());
+
+    let employee = token(
+        tenant,
+        giver_user,
+        &["employee"],
+        &["engagement.view", "performance.view"],
+    );
+    let hr = token(
+        tenant,
+        Uuid::new_v4(),
+        &["hr_manager"],
+        &[
+            "engagement.view",
+            "engagement.manage",
+            "performance.view",
+            "performance.manage",
+        ],
+    );
+
+    // Recognition: employee recognizes a peer; self-recognition is refused.
+    let (status, _) = send(
+        app(),
+        "POST",
+        "/api/v1/performance/recognitions",
+        &employee,
+        Some(json!({ "receiver_employee_id": giver_employee, "message": "Great work" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (status, recognition) = send(
+        app(),
+        "POST",
+        "/api/v1/performance/recognitions",
+        &employee,
+        Some(json!({
+            "receiver_employee_id": receiver_employee,
+            "category": "values",
+            "message": "Helped the team ship on time",
+            "points": 25
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{recognition}");
+
+    // Survey: HR creates and opens; employee responds; HR reads aggregates.
+    let (status, survey) = send(
+        app(),
+        "POST",
+        "/api/v1/performance/engagement/surveys",
+        &hr,
+        Some(json!({ "title": "Q1 pulse" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{survey}");
+    let survey_id = survey["data"]["id"].as_str().unwrap().to_string();
+
+    let (status, _) = send(
+        app(),
+        "POST",
+        &format!("/api/v1/performance/engagement/surveys/{survey_id}/responses"),
+        &employee,
+        Some(json!({ "score": 4 })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "draft survey takes no responses"
+    );
+
+    let (status, _) = send(
+        app(),
+        "POST",
+        &format!("/api/v1/performance/engagement/surveys/{survey_id}/status"),
+        &hr,
+        Some(json!({ "status": "open" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = send(
+        app(),
+        "POST",
+        &format!("/api/v1/performance/engagement/surveys/{survey_id}/responses"),
+        &employee,
+        Some(json!({ "score": 4, "comment": "Good quarter" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, results) = send(
+        app(),
+        "GET",
+        &format!("/api/v1/performance/engagement/surveys/{survey_id}/results"),
+        &hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(results["data"]["responses"], 1);
+    assert_eq!(results["data"]["average_score"], 4.0);
+
+    let (status, _) = send(
+        app(),
+        "GET",
+        &format!("/api/v1/performance/engagement/surveys/{survey_id}/results"),
+        &employee,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "raw aggregates are manager-only"
+    );
+
+    // Skills: employees may record their own; succession is HR-only.
+    let (status, _) = send(
+        app(),
+        "POST",
+        "/api/v1/performance/skills",
+        &employee,
+        Some(json!({ "employee_id": giver_employee, "skill": "Rust", "proficiency": 4 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, _) = send(
+        app(),
+        "POST",
+        "/api/v1/performance/succession",
+        &employee,
+        Some(json!({ "position_title": "CTO", "candidate_employee_id": giver_employee })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, plan) = send(
+        app(),
+        "POST",
+        "/api/v1/performance/succession",
+        &hr,
+        Some(json!({
+            "position_title": "Engineering Lead",
+            "candidate_employee_id": receiver_employee,
+            "readiness": "ready_1_year"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{plan}");
 }

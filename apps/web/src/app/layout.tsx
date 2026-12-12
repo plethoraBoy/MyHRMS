@@ -13,6 +13,20 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "MyHRMSAdmin",
   description: "Enterprise Human Resource Management System",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon.svg" },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "MyHRMS",
+  },
+};
+
+export const viewport = {
+  themeColor: "#0b1220",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

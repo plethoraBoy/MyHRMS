@@ -17,7 +17,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@works
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
@@ -266,6 +266,7 @@ export function AttendanceView() {
             rows={summary.data?.data.records ?? []}
             rowId={(row) => row.id}
             isLoading={summary.isLoading}
+            error={summary.isError ? <ErrorState message="Unable to load attendance" retry={<Button variant="secondary" size="small" onClick={() => summary.refetch()}>Try again</Button>} /> : undefined}
             empty={
               <EmptyState
                 icon={RiTimeLine}
@@ -283,6 +284,7 @@ export function AttendanceView() {
             rows={corrections.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={corrections.isLoading}
+            error={corrections.isError ? <ErrorState message="Unable to load corrections" retry={<Button variant="secondary" size="small" onClick={() => corrections.refetch()}>Try again</Button>} /> : undefined}
             empty={
               <EmptyState
                 icon={RiArrowRightLine}
@@ -301,6 +303,7 @@ export function AttendanceView() {
               rows={pendingCorrections.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={pendingCorrections.isLoading}
+              error={pendingCorrections.isError ? <ErrorState message="Unable to load approvals" retry={<Button variant="secondary" size="small" onClick={() => pendingCorrections.refetch()}>Try again</Button>} /> : undefined}
               empty={
                 <EmptyState
                   icon={RiCheckLine}

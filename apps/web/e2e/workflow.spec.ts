@@ -18,35 +18,47 @@ const unique = `${Date.now()}`;
 
 async function login(page: Page, email: string, password: string) {
   await page.goto("/login");
-  await page.getByLabel("Workspace").fill(TENANT);
-  await page.getByLabel("Work email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  await page.getByRole("textbox", { name: "Workspace" }).fill(TENANT);
+  await page.getByRole("textbox", { name: "Work email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { name: /Welcome back/ })).toBeVisible();
 }
 
 async function signOut(page: Page) {
-  await page.getByRole("button", { name: "Sign out" }).first().click();
+  const menu = page.getByRole("button", { name: "Open user menu" });
+  const signOutButton = page.getByRole("button", { name: "Sign out" }).first();
+  // The popover occasionally needs a second click while the previous dialog closes.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (await signOutButton.isVisible().catch(() => false)) break;
+    await menu.click().catch(() => undefined);
+    await signOutButton.waitFor({ state: "visible", timeout: 3_000 }).catch(() => undefined);
+  }
+  await signOutButton.click();
   await expect(page).toHaveURL("/login");
 }
 
 async function pickDay(page: Page, triggerName: string, day: number) {
   const trigger = page.getByRole("button", { name: triggerName, exact: true });
   const dialog = page.getByRole("dialog", { name: triggerName });
-  await trigger.click();
+  // Force: the trigger sits inside an animating modal, so stability checks race
+  // the entrance animation; the dialog wait below still proves it opened.
+  await trigger.click({ force: true });
   try {
     // The first click can land while the parent modal is still animating and
     // only focus the trigger; retry once if the popover did not open.
     await dialog.waitFor({ state: "visible", timeout: 2_000 });
   } catch {
-    await trigger.click();
+    await trigger.click({ force: true });
     await dialog.waitFor({ state: "visible", timeout: 5_000 });
   }
   // The gridcell's accessible name is derived from the formatted date, so match
   // the day as a standalone number token (never the 1 in 11 or 21).
-  await dialog.getByRole("gridcell", { name: new RegExp(`(^|\\D)${day}(\\D|$)`) }).first().click();
-  await dialog.getByRole("button", { name: "Apply" }).click();
+  await dialog.getByRole("gridcell", { name: new RegExp(`(^|\\D)${day}(\\D|$)`) }).first().click({ force: true });
+  // Some pickers confirm on selection and close immediately, detaching Apply.
+  const apply = dialog.getByRole("button", { name: "Apply" });
+  await apply.click({ force: true, timeout: 5_000 }).catch(() => undefined);
 }
 
 /** Two consecutive weekdays late in the current month, so ranges never span a month boundary. */

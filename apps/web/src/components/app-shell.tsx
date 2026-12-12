@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   RiArrowDownSLine,
+  RiEyeLine,
   RiLogoutBoxRLine,
   RiMenuFoldLine,
   RiMenuLine,
@@ -13,8 +14,11 @@ import {
   RiNotification3Line,
   RiSunLine,
 } from "@remixicon/react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { toast } from "@workspace/ui/components/base/toast/toast";
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
 import { Breadcrumb, BreadcrumbItem } from "@workspace/ui/components/base/breadcrumb/breadcrumb";
 import { Drawer, DrawerBody, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
@@ -23,11 +27,12 @@ import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/t
 import { Toaster } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
 import { initials } from "@workspace/shared/format";
-import { useUnreadNotificationCount } from "@workspace/api-client/hooks";
+import { usePlatformOrganizations, useUnreadNotificationCount } from "@workspace/api-client/hooks";
 
-import { api } from "@workspace/api-client/client";
+import { api, ApiError } from "@workspace/api-client/client";
 
 import { useAuth } from "@/stores/auth-store";
+import { PREVIEW_ROLES, previewRolePermissions, useTenantPreview } from "@/stores/preview-store";
 import { type NavItem, isPlatformWorkspace, titleFor, visibleSectionsForWorkspace } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
 
@@ -186,6 +191,109 @@ function NotificationBell() {
   );
 }
 
+/**
+ * Lets the platform operator preview a customer's modules without their
+ * credentials: starts a time-limited support grant (scope "*") and switches
+ * the shell to that tenant; the role dropdown only filters the menus shown.
+ * The API still enforces the operator's real super_admin permissions.
+ */
+function TenantPreviewSwitcher({ collapsed = false }: { collapsed?: boolean }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const user = useAuth((state) => state.user);
+  const preview = useTenantPreview();
+  const isOperator = Boolean(user && isPlatformWorkspace(user.tenantSlug) && user.roles.includes("super_admin"));
+  const organizations = usePlatformOrganizations(isOperator && !preview.grantId);
+  const [tenantId, setTenantId] = useState<string | null>(null);
+
+  const active =
+    Boolean(preview.grantId && preview.expiresAt) && new Date(preview.expiresAt ?? 0).getTime() > Date.now();
+
+  const start = useMutation({
+    mutationFn: (id: string) =>
+      api.createSupportAccessGrant({
+        tenant_id: id,
+        scopes: ["*"],
+        reason: "Admin tenant preview from sidebar",
+        expires_in_minutes: 480,
+      }),
+    onSuccess: ({ data }) => {
+      preview.start({ id: data.id, tenantId: data.tenant_id, tenantName: data.organisation, expiresAt: data.expires_at });
+      queryClient.clear();
+      toast.success(`Previewing ${data.organisation}. You are using your admin credentials.`);
+      router.push("/");
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Unable to start tenant preview"),
+  });
+
+  const exit = () => {
+    if (preview.grantId) api.revokeSupportAccessGrant(preview.grantId).catch(() => undefined);
+    preview.exit();
+    queryClient.clear();
+    router.push("/platform");
+  };
+
+  if (!isOperator || collapsed) return null;
+
+  if (active) {
+    return (
+      <div className="mx-2 mb-3 flex flex-col gap-2 rounded-xl border border-border-button-default bg-background-secondary-default p-3">
+        <p className="text-caption-1-semibold text-text-tertiary">Tenant preview</p>
+        <p className="truncate text-body-2-medium text-text-primary" title={preview.tenantName ?? undefined}>
+          {preview.tenantName}
+        </p>
+        <Select
+          label="View as role"
+          selectedKey={preview.roleId}
+          onSelectionChange={(key) => preview.setRole(String(key ?? "tenant_admin"))}
+        >
+          {PREVIEW_ROLES.map((role) => (
+            <SelectItem key={role.id} id={role.id}>
+              {role.label}
+            </SelectItem>
+          ))}
+        </Select>
+        <p className="text-caption-1-regular text-text-tertiary">
+          Until {preview.expiresAt ? new Date(preview.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "-"}
+        </p>
+        <Button variant="secondary" size="small" onClick={exit}>
+          Exit preview
+        </Button>
+      </div>
+    );
+  }
+
+  const tenants = (organizations.data?.data ?? []).filter(
+    (org) => org.slug !== "platform" && org.status === "active",
+  );
+  // Nothing to preview: an empty picker in the sidebar is just noise.
+  if (tenants.length === 0) return null;
+  return (
+    <div className="mx-2 mb-3 flex flex-col gap-2 rounded-xl border border-dashed border-border-button-hover p-3">
+      <Select
+        label="Preview tenant"
+        selectedKey={tenantId}
+        onSelectionChange={(key) => setTenantId(key ? String(key) : null)}
+      >
+        {tenants.map((org) => (
+          <SelectItem key={org.id} id={org.id}>
+            {org.name}
+          </SelectItem>
+        ))}
+      </Select>
+      <Button
+        variant="secondary"
+        size="small"
+        leadingIcon={RiEyeLine}
+        disabled={!tenantId || organizations.isLoading || start.isPending}
+        onClick={() => tenantId && start.mutate(tenantId)}
+      >
+        {start.isPending ? "Starting…" : "Preview modules"}
+      </Button>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -193,10 +301,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const clear = useAuth((state) => state.clear);
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const preview = useTenantPreview();
+  const previewActive =
+    Boolean(preview.grantId && preview.expiresAt) && new Date(preview.expiresAt ?? 0).getTime() > Date.now();
   const sections = visibleSectionsForWorkspace(
     user?.permissions ?? [],
     user?.roles ?? [],
     user?.tenantSlug,
+    previewActive ? previewRolePermissions(preview.roleId) : undefined,
   );
   const allItems = sections.flatMap((section) => section.items);
   // Bottom bar holds the four most-used destinations; everything else lives in
@@ -268,6 +380,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
         </div>
+
+        <TenantPreviewSwitcher collapsed={collapsed} />
 
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2">
           <NavList pathname={pathname} sections={sections} collapsed={collapsed} />
@@ -374,6 +488,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Drawer placement="bottom" isOpen={menuOpen} onOpenChange={setMenuOpen} aria-label="Navigation menu">
         <DrawerHeader title="Menu" />
         <DrawerBody>
+          <TenantPreviewSwitcher />
           <NavList pathname={pathname} sections={sections} />
         </DrawerBody>
       </Drawer>

@@ -48,6 +48,34 @@ pub(super) async fn unread_count(
     Ok(Json(ApiResponse::new(count)))
 }
 
+/// Put a dead-lettered event back in the queue so the worker retries it.
+pub(super) async fn replay_dead_letter(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    if !user.has("notification.manage") && !user.has("organization.manage") && !user.has("*") {
+        return Err(ApiError::Forbidden);
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let event_id: Option<Uuid> =
+        sqlx::query_scalar("DELETE FROM notify.dead_letters WHERE id = $1 RETURNING event_id")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+    let event_id = event_id.ok_or(ApiError::NotFound)?;
+    sqlx::query(
+        "UPDATE shared.outbox_events SET status = 'pending', published_at = NULL WHERE id = $1",
+    )
+    .bind(event_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) async fn mark_read(
     user: AuthUser,
     Extension(db): Extension<Db>,
