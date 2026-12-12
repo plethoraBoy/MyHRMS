@@ -623,7 +623,9 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
                     return ApiError::Forbidden.into_response();
                 }
                 let required = match *request.method() {
-                    Method::GET | Method::HEAD | Method::OPTIONS => required_scope(request.uri().path()),
+                    Method::GET | Method::HEAD | Method::OPTIONS => {
+                        required_scope(request.uri().path())
+                    }
                     // A view grant must not authorize writes; mutations need the
                     // matching non-view permission in the grant.
                     _ => required_write_scope(request.uri().path()),
