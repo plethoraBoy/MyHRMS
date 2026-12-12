@@ -16,6 +16,17 @@ import { usePlatformModuleAssignments, usePlatformModules } from "@workspace/api
 
 import { toastApiError } from "../../lib/errors";
 
+type TenantModuleRequestRow = {
+  id: string;
+  tenant_id: string;
+  tenant_slug: string;
+  module_code: string;
+  kind: "enable" | "upgrade";
+  message: string;
+  status: "pending" | "approved" | "rejected";
+  created_at: string;
+};
+
 export function ModulesSection() {
   const queryClient = useQueryClient();
   const modules = usePlatformModules();
@@ -127,7 +138,7 @@ function ModuleRequestsSection() {
   });
   const decision = useMutation({
     mutationFn: ({ id, status }: { id: string; status: "approved" | "rejected" }) =>
-      api.decidePlatformModuleRequest(id, status),
+      api.decideModuleRequest(id, status),
     onSuccess: (_result, input) => {
       toast.success(input.status === "approved" ? "Module request approved." : "Module request rejected.");
       void queryClient.invalidateQueries({ queryKey: ["platform", "module-requests"] });
@@ -136,7 +147,7 @@ function ModuleRequestsSection() {
     },
     onError: failRequest,
   });
-  const rows = requests.data?.data ?? [];
+  const rows = (requests.data?.data ?? []) as unknown as TenantModuleRequestRow[];
 
   return (
     <SectionCard title="Tenant module requests" description="Review add-on enablement and subscription upgrade requests submitted by tenant administrators. Approval changes module assignment only; subscription upgrades remain a separate billing decision.">
