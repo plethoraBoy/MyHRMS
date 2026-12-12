@@ -14,13 +14,16 @@ pub struct JwtConfig {
 
 impl JwtConfig {
     pub fn from_env() -> Self {
-        let secret = std::env::var("JWT_SECRET").expect("JWT_SECRET must be set (see .env.example)");
+        let secret =
+            std::env::var("JWT_SECRET").expect("JWT_SECRET must be set (see .env.example)");
         // A copied .env.example gives a publicly known key; in production that
         // is a forgeable authentication system, so refuse to start instead.
         if std::env::var("APP_ENV").as_deref() == Ok("production") {
             let placeholder = secret.contains("replace-with") || secret.contains("change-me");
             if placeholder || secret.len() < 32 {
-                panic!("JWT_SECRET must be a random 32+ byte secret in production (not a placeholder)");
+                panic!(
+                    "JWT_SECRET must be a random 32+ byte secret in production (not a placeholder)"
+                );
             }
         }
         Self {

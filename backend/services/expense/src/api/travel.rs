@@ -203,7 +203,9 @@ pub(super) async fn set_travel_status(
     .await
     .map_err(map_db_error)?;
     if updated.rows_affected() == 0 {
-        return Err(ApiError::Conflict("travel request changed meanwhile; reload".into()));
+        return Err(ApiError::Conflict(
+            "travel request changed meanwhile; reload".into(),
+        ));
     }
     Ok(Json(ApiResponse::new(
         load(&db, user.tenant_id(), id).await?,

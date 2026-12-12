@@ -32,7 +32,11 @@ pub(super) async fn internal_create_user(
     // Employee onboarding only grants these three; a client must not be able
     // to mint an admin by supplying a role name in the account payload.
     const ONBOARD_ROLES: [&str; 3] = ["employee", "manager", "hr_manager"];
-    if body.roles.iter().any(|r| !ONBOARD_ROLES.contains(&r.as_str())) {
+    if body
+        .roles
+        .iter()
+        .any(|r| !ONBOARD_ROLES.contains(&r.as_str()))
+    {
         return Err(ApiError::Forbidden);
     }
     let hash = hash_password(&body.password)?;
