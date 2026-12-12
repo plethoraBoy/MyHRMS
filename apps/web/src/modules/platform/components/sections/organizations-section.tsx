@@ -78,7 +78,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     onError: fail,
   });
 
-   const migrateMutation = useMutation({
+  const migrateMutation = useMutation({
     mutationFn: (id: string) => api.migratePlatformTenant(id),
     onSuccess: (result) => {
       toast.success(`Schema at version ${result.data.schema_version} applied.`);
