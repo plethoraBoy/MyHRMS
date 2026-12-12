@@ -1,5 +1,6 @@
-﻿import { OrganizationsNewView } from "@/modules/platform/components/views/organizations-view";
+import { redirect } from "next/navigation";
 
-export default function Page() {
-  return <OrganizationsNewView />;
+/** Legacy deep link: organization creation now lives in the Organizations list action. */
+export default function LegacyCreateOrganizationPage() {
+  redirect("/platform/organizations");
 }
