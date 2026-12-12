@@ -46,7 +46,7 @@ export function CreateOrganizationForm({
       queryClient.invalidateQueries({ queryKey: ["platform"] });
       onCreated?.();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create organization"),
+    onError: (err) => setError(err instanceof ApiError ? err.message : organizationId ? "Unable to recover organization provisioning" : "Unable to create organization"),
   });
 
   return (
