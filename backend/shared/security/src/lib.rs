@@ -21,7 +21,9 @@ impl JwtConfig {
         if std::env::var("APP_ENV").as_deref() == Ok("production") {
             let placeholder = secret.contains("replace-with") || secret.contains("change-me");
             if placeholder || secret.len() < 32 {
-                panic!("JWT_SECRET must be a random 32+ byte secret in production (not a placeholder)");
+                panic!(
+                    "JWT_SECRET must be a random 32+ byte secret in production (not a placeholder)"
+                );
             }
         }
         Self {
