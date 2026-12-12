@@ -56,8 +56,9 @@ outbound requests, secrets, request handling.
   support `approved` (requires a tested release) and `deployed` (requires a
   published release), alongside draft/published/deprecated/archived.
 - **Login workspace default**: the tenant sign-in no longer pre-fills any
-  customer's slug (`dorcas` removed); the workspace is always typed or derived
-  from the platform variant. Dorcos remains an ordinary seeded tenant only.
+  customer's slug; the workspace is always typed or derived from the platform
+  variant. Customer organizations are ordinary tenants created from Tenant
+  Management, never the platform workspace.
 - **Gateway readiness**: `/readyz` pings Redis instead of always returning 200.
 - **Liveness semantics**: every service's `/healthz` is now process-only; only
   `/readyz` checks the database, so a database outage cannot restart-loop

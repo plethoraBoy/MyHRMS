@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { ErrorState } from "@workspace/ui/components/patterns/empty-state";
@@ -21,6 +22,8 @@ export function SupportTicketDetailView({ id }: { id: string }) {
   const row = ticket.data?.data;
   const commentRows = comments.data?.data ?? [];
   const [comment, setComment] = useState("");
+  const [internal, setInternal] = useState(false);
+  const [assignee, setAssignee] = useState<string | null>(null);
 
   const update = useMutation({
     mutationFn: (status: string) => api.updateSupportTicket(id, { status }),
@@ -28,12 +31,21 @@ export function SupportTicketDetailView({ id }: { id: string }) {
     onError: (err) => toastApiError(err, "Unable to update ticket"),
   });
   const addComment = useMutation({
-    mutationFn: () => api.addSupportComment(id, { body: comment, internal: false }),
+    mutationFn: () => api.addSupportComment(id, { body: comment, internal }),
     onSuccess: () => {
       setComment("");
+      setInternal(false);
       queryClient.invalidateQueries({ queryKey: ["platform", "support-comments", id] });
     },
     onError: (err) => toastApiError(err, "Unable to post comment"),
+  });
+  const assign = useMutation({
+    mutationFn: (next: string | null) => api.updateSupportTicket(id, { assignee: next }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["platform"] });
+      setAssignee(null);
+    },
+    onError: (err) => toastApiError(err, "Unable to assign ticket"),
   });
 
   return (
@@ -105,6 +117,9 @@ export function SupportTicketDetailView({ id }: { id: string }) {
           )}
           <div className="flex flex-wrap items-end gap-2">
             <Input label="Add a comment" value={comment} onChange={setComment} className="min-w-64 flex-1" />
+            <Checkbox isSelected={internal} onChange={setInternal}>
+              Internal note
+            </Checkbox>
             <Button
               variant="secondary"
               size="small"
@@ -113,6 +128,28 @@ export function SupportTicketDetailView({ id }: { id: string }) {
             >
               Post
             </Button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2 border-t border-separator-border pt-3">
+            <Input
+              label="Assign to (email or name)"
+              value={assignee ?? ""}
+              onChange={setAssignee}
+              placeholder={row?.assignee ?? "Unassigned"}
+              className="min-w-56 flex-1"
+            />
+            <Button
+              variant="primary"
+              size="small"
+              disabled={assign.isPending || !(assignee ?? "").trim()}
+              onClick={() => assign.mutate((assignee ?? "").trim())}
+            >
+              Assign
+            </Button>
+            {row?.assignee && (
+              <Button variant="ghost" size="small" disabled={assign.isPending} onClick={() => assign.mutate(null)}>
+                Unassign
+              </Button>
+            )}
           </div>
         </div>
       </SectionCard>

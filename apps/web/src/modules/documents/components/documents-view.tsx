@@ -298,7 +298,7 @@ export function DocumentsView() {
       header: "",
       cell: (row) => (
         <div className="flex gap-1">
-          <Button variant="ghost" size="xs" disabled={download.isPending} onClick={() => download.mutate(row)}>
+          <Button variant="secondary" size="xs" disabled={download.isPending} onClick={() => download.mutate(row)}>
             Download
           </Button>
           {canManage && (
@@ -415,7 +415,7 @@ export function DocumentsView() {
               ) : (
                 <ul className="flex flex-col gap-2">
                   {(templates.data?.data ?? []).map((tpl) => (
-                    <li key={tpl.id} className="flex items-center justify-between rounded-xl border border-border-primary-default p-3">
+                    <li key={tpl.id} className="flex items-center justify-between rounded-xl border border-border-button-default p-3">
                       <span className="text-body-2-regular text-text-primary">
                         <strong>{tpl.name}</strong> · {tpl.category}
                       </span>
@@ -442,7 +442,7 @@ export function DocumentsView() {
           ) : (
             <div className="flex flex-col gap-3">
               {pendingMine.map((request) => (
-                <div key={request.id} className="flex items-center justify-between rounded-xl border border-border-primary-default p-4">
+                <div key={request.id} className="flex items-center justify-between rounded-xl border border-border-button-default p-4">
                   <div>
                     <p className="text-body-2-medium text-text-primary">Document {request.document_id.slice(0, 8)}</p>
                     <p className="text-caption-1-regular text-text-secondary">
@@ -481,7 +481,7 @@ export function DocumentsView() {
                 {aiNote && <p className="text-caption-1-regular text-text-secondary">{aiNote}</p>}
                 {aiAnswer && <p className="whitespace-pre-wrap text-body-2-regular text-text-primary">{aiAnswer}</p>}
                 {aiExcerpts.map((excerpt, index) => (
-                  <article key={index} className="rounded-xl border border-border-primary-default p-3">
+                  <article key={index} className="rounded-2xl border border-border-button-default bg-background-secondary-default p-3">
                     <p className="text-body-2-medium text-text-primary">{excerpt.document}</p>
                     <p className="text-body-2-regular text-text-secondary">{excerpt.excerpt}</p>
                   </article>

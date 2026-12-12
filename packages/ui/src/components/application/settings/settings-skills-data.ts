@@ -107,8 +107,8 @@ export const SKILLS: Skill[] = [
   },
   {
     id: "brand-voice",
-    name: "Acme brand voice",
-    description: "Keeps marketing copy in the Acme tone and word list.",
+    name: "ABC brand voice",
+    description: "Keeps marketing copy in the ABC tone and word list.",
     instructions: "Warm, plain and specific. Use the approved word list and never promise dates.",
     source: "team",
     enabled: true,

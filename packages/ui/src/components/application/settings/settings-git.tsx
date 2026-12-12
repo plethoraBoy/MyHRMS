@@ -37,7 +37,7 @@ import {
  * The settings modal's "Git" page. Renders under the modal's title row and
  * scroll region, on the modal's 24px section rhythm.
  *
- *   Providers      GitHub connected as acme-dev (Disconnect asks first);
+ *   Providers      GitHub connected as ABC-dev (Disconnect asks first);
  *                  GitLab and Bitbucket connect after a short wait.
  *   Commit author  name and email, saved on blur like Profile, with errors.
  *   Commits        branch prefix with a live example, auto-commit, the

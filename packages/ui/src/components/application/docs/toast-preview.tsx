@@ -14,7 +14,7 @@ export function ToastPreviewCard() {
         <Notification
           status="information"
           title="Project archived"
-          description="Acme Dashboard moved to the archive."
+          description="ABC Dashboard moved to the archive."
           actions={[{ label: "Undo" }]}
         />
       </div>

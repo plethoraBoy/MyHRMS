@@ -127,7 +127,7 @@ export function OrganizationPanel() {
                   isRequired
                   value={companyName}
                   onChange={setCompanyName}
-                  placeholder="Dorcos Technologies Pvt Ltd"
+                  placeholder="e.g. ABC Company Pvt Ltd"
                 />
                 <Input
                   label="Country code"

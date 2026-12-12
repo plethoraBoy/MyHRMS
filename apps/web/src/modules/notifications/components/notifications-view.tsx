@@ -169,7 +169,7 @@ function NotificationTemplatesPanel() {
       title="Notification templates"
       description="Tenant wording per event (e.g. leave.requested). Placeholders like {days} and {status} fill from the event payload; built-in wording is used when no active template exists."
     >
-      <div className="flex flex-col gap-4 p-5 pt-0">
+      <div className="flex flex-col gap-4 p-5 pt-4">
         <div className="grid gap-3 md:grid-cols-2">
           <Input label="Event key" value={key} onChange={setKey} placeholder="leave.requested" />
           <Input label="Title" value={title} onChange={setTitle} placeholder="Leave request waiting" />
@@ -192,11 +192,11 @@ function NotificationTemplatesPanel() {
         ) : (
           <ul className="flex flex-col gap-2">
             {rows.map((row) => (
-              <li key={row.id} className="flex items-center justify-between rounded-xl border border-border-primary-default p-3">
+              <li key={row.id} className="flex items-center justify-between rounded-xl border border-border-button-default p-3">
                 <span className="text-body-2-regular text-text-primary">
                   <strong>{row.template_key}</strong> · {row.title} {row.is_active ? "" : "(inactive)"}
                 </span>
-                <Button variant="ghost" size="xs" leadingIcon={RiDeleteBinLine} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>
+                <Button variant="danger" size="xs" leadingIcon={RiDeleteBinLine} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>
                   Delete
                 </Button>
               </li>

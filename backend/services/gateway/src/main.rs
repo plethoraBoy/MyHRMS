@@ -218,7 +218,15 @@ async fn proxy(
     for (name, value) in parts.headers.iter() {
         if matches!(
             name.as_str(),
-            "host" | "content-length" | "connection" | "traceparent"
+            // Forwarded-address headers are set below from the real peer; a
+            // client-supplied value must never reach the services (IP allowlists
+            // trust it).
+            "host"
+                | "content-length"
+                | "connection"
+                | "traceparent"
+                | "x-forwarded-for"
+                | "x-real-ip"
         ) {
             continue;
         }

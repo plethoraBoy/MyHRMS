@@ -270,7 +270,9 @@ export function AccessView() {
       id: "actions",
       header: "",
       cell: (row) =>
-        row.is_custom ? (
+        row.name === "super_admin" ? (
+          <span className="text-caption-1-regular text-text-tertiary">Protected</span>
+        ) : (
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
@@ -283,16 +285,18 @@ export function AccessView() {
             >
               Edit
             </Button>
-            <Button
-              variant="ghost"
-              size="xs"
-              disabled={deleteRoleMutation.isPending}
-              onClick={() => setDeleteConfirm(row.name)}
-            >
-              Delete
-            </Button>
+            {row.is_custom && (
+              <Button
+                variant="danger"
+                size="xs"
+                disabled={deleteRoleMutation.isPending}
+                onClick={() => setDeleteConfirm(row.name)}
+              >
+                Delete
+              </Button>
+            )}
           </div>
-        ) : null,
+        ),
     },
   ];
 
@@ -330,6 +334,7 @@ export function AccessView() {
               <ErrorState message="Access management requires the auth.access.manage permission." />
             ) : (
               <DataTable<AccessUserRow>
+                flush
                 aria-label="Users and access"
                 columns={columns}
                 rows={rows}
@@ -348,6 +353,7 @@ export function AccessView() {
               </div>
             ) : (
               <DataTable<AccessRoleRow>
+                flush
                 aria-label="Roles"
                 columns={roleColumns}
                 rows={roleList}
@@ -416,7 +422,7 @@ export function AccessView() {
                 >
                   {code}
                   <Button
-                    variant="ghost"
+                    variant="danger"
                     size="xs"
                     iconOnly
                     aria-label={`Remove ${code}`}
@@ -547,7 +553,14 @@ export function AccessView() {
       </Modal>
 
       <Modal size="lg" isOpen={editRole !== null} onOpenChange={(open) => !open && setEditRole(null)}>
-        <ModalHeader title={editRole ? `Edit ${humanize(editRole.name)}` : "Edit role"} description="Update the permissions for this custom role." />
+        <ModalHeader
+          title={editRole ? `Edit ${humanize(editRole.name)}` : "Edit role"}
+          description={
+            editRole && roleList.find((r) => r.name === editRole.name && !r.is_custom)
+              ? "Built-in role: saving creates a tenant-specific copy with these permissions for this organization only. Other tenants keep the default."
+              : "Update the permissions for this role. Changes apply at next sign-in."
+          }
+        />
         <ModalBody className="flex flex-col gap-4 py-2">
           {editRoleError && <p className="text-body-2-regular text-text-error-primary">{editRoleError}</p>}
           <div className="flex flex-col gap-2">

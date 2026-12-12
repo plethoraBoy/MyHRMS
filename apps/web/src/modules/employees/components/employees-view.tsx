@@ -549,7 +549,7 @@ function CustomFieldsPanel({ employees }: { employees: Employee[] }) {
 
   return (
     <SectionCard title="Custom fields" description="Tenant-defined employee fields (e.g. badge number, relocation city) beyond the standard record.">
-      <div className="flex flex-col gap-4 p-5 pt-0">
+      <div className="flex flex-col gap-4 p-5 pt-4">
         <Select
           label="Employee"
           selectedKey={employeeId || "none"}

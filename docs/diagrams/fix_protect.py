@@ -1,4 +1,4 @@
-﻿import pathlib
+import pathlib
 
 p = pathlib.Path("backend/services/organization/src/api.rs")
 s = p.read_text(encoding="utf-8")

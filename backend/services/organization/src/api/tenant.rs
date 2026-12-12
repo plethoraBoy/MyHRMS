@@ -212,6 +212,27 @@ pub(super) async fn list_departments(
     Ok(Json(ApiResponse::new(rows)))
 }
 
+/// Plan limits for a tenant, read by sibling services to enforce quotas
+/// (e.g. max_employees on employee creation). Master DB only.
+pub(super) async fn internal_tenant_limits(
+    _auth: InternalAuth,
+    Extension(db): Extension<Db>,
+    axum::extract::Query(tenant): axum::extract::Query<InternalTenant>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    let row: Option<(String, String, serde_json::Value)> = sqlx::query_as(
+        "SELECT plan, status, limits FROM shared.tenant_subscription_plans WHERE tenant_id = $1",
+    )
+    .bind(tenant.tenant_id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (plan, status, limits) =
+        row.unwrap_or_else(|| ("standard".into(), "active".into(), serde_json::json!({})));
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "tenant_id": tenant.tenant_id, "plan": plan, "status": status, "limits": limits,
+    }))))
+}
+
 pub(super) async fn internal_company(
     _auth: InternalAuth,
     Extension(db): Extension<Db>,

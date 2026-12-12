@@ -20,7 +20,9 @@ pub(super) async fn list_payslips(
     let elevated = is_elevated(&user.0.roles);
     let mine = resolve_employee_id(&clients, user.tenant_id(), user.user_id()).await;
     if !elevated && mine.is_none() {
-        return Err(ApiError::Forbidden);
+        // A login with no linked employee record simply has no payslips yet;
+        // the self-service tab shows its empty state instead of an error.
+        return Ok(Json(ApiResponse::new(Vec::new())));
     }
     if let Some(requested) = query.employee_id
         && !elevated

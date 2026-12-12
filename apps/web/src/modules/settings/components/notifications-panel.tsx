@@ -150,7 +150,7 @@ export function NotificationsPanel() {
         }
       >
         {/* shortcut: email/push/Slack senders do not exist yet, so these toggles only persist prefs; wire dispatch when a mailer lands. */}
-        <div className="overflow-x-auto p-5 pt-0">
+        <div className="overflow-x-auto p-5 pt-4">
           <div className="min-w-[560px]">
             <div className="grid grid-cols-[1fr_repeat(3,88px)] items-center gap-3 border-b border-separator-border pb-2">
               <span className="text-caption-1-semibold text-text-tertiary">Notification</span>

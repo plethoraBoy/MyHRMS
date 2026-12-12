@@ -1,8 +1,8 @@
 use axum::Json;
 use axum::extract::Extension;
-use hrms_common::{ApiResponse, ApiResult};
+use hrms_common::{ApiError, ApiResponse, ApiResult};
 use hrms_database::{Db, map_db_error};
-use hrms_security::{AuthUser, require};
+use hrms_security::{AuthUser, is_elevated, require};
 use uuid::Uuid;
 
 use super::dto::{DepartmentBucket, MonthBucket, StatusBucket, WorkforceAnalytics};
@@ -13,6 +13,13 @@ pub(super) async fn workforce_analytics(
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<WorkforceAnalytics>>> {
     require(&user, "employee.view")?;
+    // Workforce aggregates are HR/manager data: elevated roles see the whole
+    // tenant, manager-only users their reports (scoped below). A plain
+    // employee holds employee.view for the directory but must not receive
+    // tenant-wide headcount analytics.
+    if !is_elevated(&user.0.roles) && !is_manager_only(&user.0.roles) {
+        return Err(ApiError::Forbidden);
+    }
     let scoped = is_manager_only(&user.0.roles);
     let my_id: Uuid = if scoped {
         sqlx::query_scalar("SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2")

@@ -37,6 +37,11 @@ export interface DataTableProps<T> {
   /** Pagination or summary below the table. */
   footer?: ReactNode;
   size?: "sm" | "md";
+  /**
+   * Drop the card chrome (border, radius, shadow). Use when the table already
+   * sits inside a SectionCard so cards don't nest and corners don't overlap.
+   */
+  flush?: boolean;
 }
 
 /**
@@ -54,6 +59,7 @@ export function DataTable<T>({
   toolbar,
   footer,
   size = "md",
+  flush = false,
 }: DataTableProps<T>) {
   let body: ReactNode;
   if (isLoading) {
@@ -94,7 +100,7 @@ export function DataTable<T>({
   }
 
   return (
-    <section className="rounded-3xl border border-border-button-default bg-background-primary-default shadow-card">
+    <section className={flush ? undefined : "rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"}>
       {toolbar && (
         <div className={cx("flex flex-wrap items-center gap-3 border-b border-separator-border px-4 py-3")}>
           {toolbar}

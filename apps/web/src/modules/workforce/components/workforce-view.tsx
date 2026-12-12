@@ -120,12 +120,12 @@ export function WorkforceView() {
             cell: (row: PositionRow) => (
               <div className="flex gap-1">
                 {row.status === "active" && (
-                  <Button variant="ghost" size="xs" disabled={freeze.isPending} onClick={() => freeze.mutate({ id: row.id, status: "frozen" })}>
+                  <Button variant="danger" size="xs" disabled={freeze.isPending} onClick={() => freeze.mutate({ id: row.id, status: "frozen" })}>
                     Freeze
                   </Button>
                 )}
                 {row.status !== "closed" && (
-                  <Button variant="ghost" size="xs" disabled={freeze.isPending} onClick={() => freeze.mutate({ id: row.id, status: "closed" })}>
+                  <Button variant="danger" size="xs" disabled={freeze.isPending} onClick={() => freeze.mutate({ id: row.id, status: "closed" })}>
                     Close
                   </Button>
                 )}
@@ -166,7 +166,7 @@ export function WorkforceView() {
             header: "",
             cell: (row: ContractorRow) =>
               row.status === "active" ? (
-                <Button variant="ghost" size="xs" disabled={endContractor.isPending} onClick={() => endContractor.mutate(row.id)}>
+                <Button variant="danger" size="xs" disabled={endContractor.isPending} onClick={() => endContractor.mutate(row.id)}>
                   End
                 </Button>
               ) : null,

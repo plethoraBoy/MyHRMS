@@ -193,7 +193,7 @@ export function OnboardingView() {
       id: "actions",
       header: "",
       cell: (row) => (
-        <Button variant="ghost" size="xs" onClick={() => setViewId(row.id)}>
+        <Button variant="secondary" size="xs" onClick={() => setViewId(row.id)}>
           View
         </Button>
       ),

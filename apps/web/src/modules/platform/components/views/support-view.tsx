@@ -13,8 +13,9 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import type { SupportAccessGrantRow } from "@workspace/shared/types";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { api, ApiError } from "@workspace/api-client/client";
-import { useSupportAccessGrants } from "@workspace/api-client/hooks";
+import { usePlatformOrganizations, useSupportAccessGrants } from "@workspace/api-client/hooks";
 
 import { toastApiError } from "../../lib/errors";
 import { SupportTicketsSection } from "../sections/support-tickets-section";
@@ -31,6 +32,8 @@ export function SupportView() {
 export function SupportAccessGrantsView() {
   const queryClient = useQueryClient();
   const grants = useSupportAccessGrants();
+  const organizations = usePlatformOrganizations();
+  const orgs = (organizations.data?.data ?? []).filter((org) => org.slug !== "platform");
   const rows: SupportAccessGrantRow[] = grants.data?.data ?? [];
   const [tenantId, setTenantId] = useState("");
   const [reason, setReason] = useState("");
@@ -100,7 +103,7 @@ export function SupportAccessGrantsView() {
                   </p>
                 </div>
                 {active(grant) && (
-                  <Button variant="ghost" size="xs" disabled={revoke.isPending} onClick={() => revoke.mutate(grant.id)}>
+                  <Button variant="danger" size="xs" disabled={revoke.isPending} onClick={() => revoke.mutate(grant.id)}>
                     Revoke
                   </Button>
                 )}
@@ -114,7 +117,13 @@ export function SupportAccessGrantsView() {
               {error}
             </p>
           )}
-          <Input label="Tenant id" value={tenantId} onChange={setTenantId} placeholder="Tenant UUID" />
+          <Select label="Organisation" selectedKey={tenantId || null} onSelectionChange={(key) => setTenantId(key ? String(key) : "")}>
+            {orgs.map((org) => (
+              <SelectItem key={org.id} id={org.id}>
+                {org.name}
+              </SelectItem>
+            ))}
+          </Select>
           <Input
             label="Reason (required)"
             value={reason}
@@ -126,7 +135,7 @@ export function SupportAccessGrantsView() {
             <Button
               variant="primary"
               size="small"
-              disabled={!tenantId.trim() || !reason.trim() || create.isPending}
+              disabled={!tenantId || !reason.trim() || create.isPending}
               onClick={() => create.mutate()}
             >
               {create.isPending ? "Granting..." : "Grant support access"}

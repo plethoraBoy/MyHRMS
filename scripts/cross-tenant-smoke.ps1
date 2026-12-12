@@ -46,8 +46,8 @@ $platform = Login "platform" $platformEmail $password
 Check "platform login" ($null -ne $platform)
 
 $orgs = (Call "GET" "/api/v1/platform/organizations" $platform.access_token $null).data
-$dorcas = $orgs | Where-Object { $_.slug -eq "dorcas" }
-Check "dorcas tenant found" ($null -ne $dorcas)
+$tenant = $orgs | Where-Object { $_.slug -eq "abc" }
+Check "abc tenant found" ($null -ne $tenant)
 
 # Second independent tenant with its own dedicated PostgreSQL server.
 # Idempotent: reuse the existing tenant instead of provisioning a new server per run.
@@ -65,25 +65,25 @@ if ($existing) {
 $other = Login "crosscheck" "admin@crosscheck.local" "CrossCheck12345!"
 Check "second tenant login" ($null -ne $other)
 
-$dorcasAdmin = Login "dorcas" "admin@dorcos.local" $password
-Check "dorcas login" ($null -ne $dorcasAdmin)
+$tenantAdmin = Login "abc" "admin@abc.local" $password
+Check "abc login" ($null -ne $tenantAdmin)
 
-# Seed one employee in the Dorcas tenant database only.
-$company = Call "POST" "/api/v1/organization/companies" $dorcasAdmin.access_token @{ name = "Dorcos HQ"; country_code = "IN" }
-Check "dorcas company created" ($company.status -eq 200)
-$employee = Call "POST" "/api/v1/employees" $dorcasAdmin.access_token @{
+# Seed one employee in the abc tenant database only.
+$company = Call "POST" "/api/v1/organization/companies" $tenantAdmin.access_token @{ name = "abc HQ"; country_code = "IN" }
+Check "abc company created" ($company.status -eq 200)
+$employee = Call "POST" "/api/v1/employees" $tenantAdmin.access_token @{
     employee_number = "XCHK-" + (Get-Date -Format "HHmmss"); first_name = "Cross"; last_name = "Check"
     designation = "Engineer"; joining_date = "2026-01-05"; company_id = $company.data.id
 }
-Check "dorcas employee created" ($employee.status -eq 200)
+Check "abc employee created" ($employee.status -eq 200)
 $employeeId = $employee.data.id
-Check "dorcas employee id present" (-not [string]::IsNullOrEmpty($employeeId))
+Check "abc employee id present" (-not [string]::IsNullOrEmpty($employeeId))
 
-$dorcasList = (Call "GET" "/api/v1/employees?page=1&per_page=50" $dorcasAdmin.access_token $null).data
-Check "dorcas sees own employee" ((-not [string]::IsNullOrEmpty($employeeId)) -and ($dorcasList.id -contains $employeeId))
+$tenantList = (Call "GET" "/api/v1/employees?page=1&per_page=50" $tenantAdmin.access_token $null).data
+Check "abc sees own employee" ((-not [string]::IsNullOrEmpty($employeeId)) -and ($tenantList.id -contains $employeeId))
 
 $otherList = (Call "GET" "/api/v1/employees?page=1&per_page=50" $other.access_token $null).data
-Check "other tenant cannot list dorcas employee" (-not ($otherList.id -contains $employeeId))
+Check "other tenant cannot list abc employee" (-not ($otherList.id -contains $employeeId))
 
 $otherGet = Call "GET" "/api/v1/employees/$employeeId" $other.access_token $null
 Check "other tenant GET by id rejected (404)" ($otherGet.status -eq 404)
@@ -93,24 +93,24 @@ Check "platform without grant sees no tenant employee" (-not ($platList.id -cont
 
 # Support grants: scoped, expiring, revocable.
 $grant = Call "POST" "/api/v1/platform/support/access-grants" $platform.access_token @{
-    tenant_id = $dorcas.id; scopes = @("employee.view")
+    tenant_id = $tenant.id; scopes = @("employee.view")
     reason = "Cross-tenant smoke test"; expires_in_minutes = 30
 }
 Check "support grant created" ($grant.status -eq 200)
-$grantHeaders = @{ "x-support-grant-id" = $grant.data.id; "x-support-tenant-id" = $dorcas.id }
+$grantHeaders = @{ "x-support-grant-id" = $grant.data.id; "x-support-tenant-id" = $tenant.id }
 $grantedList = (Call "GET" "/api/v1/employees?page=1&per_page=50" $platform.access_token $null $grantHeaders).data
 Check "platform with valid grant sees employee" ($grantedList.id -contains $employeeId)
 
 $wrongScope = Call "POST" "/api/v1/platform/support/access-grants" $platform.access_token @{
-    tenant_id = $dorcas.id; scopes = @("tickets.view")
+    tenant_id = $tenant.id; scopes = @("tickets.view")
     reason = "Wrong scope test"; expires_in_minutes = 30
 }
-$wrongHeaders = @{ "x-support-grant-id" = $wrongScope.data.id; "x-support-tenant-id" = $dorcas.id }
+$wrongHeaders = @{ "x-support-grant-id" = $wrongScope.data.id; "x-support-tenant-id" = $tenant.id }
 $wrongCall = Call "GET" "/api/v1/employees?page=1&per_page=50" $platform.access_token $null $wrongHeaders
 Check "wrong-scope grant rejected (403)" ($wrongCall.status -eq 403)
 
 $forged = Call "GET" "/api/v1/employees?page=1&per_page=50" $platform.access_token $null @{
-    "x-support-grant-id" = "00000000-0000-0000-0000-000000000000"; "x-support-tenant-id" = $dorcas.id
+    "x-support-grant-id" = "00000000-0000-0000-0000-000000000000"; "x-support-tenant-id" = $tenant.id
 }
 Check "forged grant rejected (403)" ($forged.status -eq 403)
 
@@ -119,14 +119,14 @@ Call "DELETE" "/api/v1/platform/support/access-grants/$($grant.data.id)" $platfo
 $revokedCall = Call "GET" "/api/v1/employees?page=1&per_page=50" $platform.access_token $null $grantHeaders
 Check "revoked grant rejected (403)" ($revokedCall.status -eq 403)
 
-$tenantPlatform = Call "GET" "/api/v1/platform/organizations" $dorcasAdmin.access_token $null
+$tenantPlatform = Call "GET" "/api/v1/platform/organizations" $tenantAdmin.access_token $null
 Check "tenant token blocked from platform APIs (403)" ($tenantPlatform.status -eq 403)
 
 foreach ($prefix in @("employees", "leave", "payroll", "attendance", "performance")) {
     $count = 0
     $ok = $false
     try {
-        $spec = Invoke-RestMethod -Uri "$base/api/v1/$prefix/openapi.json" -Headers @{ Authorization = "Bearer $($dorcasAdmin.access_token)" } -TimeoutSec 60
+        $spec = Invoke-RestMethod -Uri "$base/api/v1/$prefix/openapi.json" -Headers @{ Authorization = "Bearer $($tenantAdmin.access_token)" } -TimeoutSec 60
         $count = $spec.paths.PSObject.Properties.Name.Count
         $ok = $count -gt 0
     } catch { $ok = $false }

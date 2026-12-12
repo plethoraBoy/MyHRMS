@@ -12,6 +12,7 @@ import {
   RiMenuUnfoldLine,
   RiMoonLine,
   RiNotification3Line,
+  RiSettings3Line,
   RiSunLine,
 } from "@remixicon/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -33,7 +34,7 @@ import { api, ApiError } from "@workspace/api-client/client";
 
 import { useAuth } from "@/stores/auth-store";
 import { PREVIEW_ROLES, previewRolePermissions, useTenantPreview } from "@/stores/preview-store";
-import { type NavItem, isPlatformWorkspace, titleFor, visibleSectionsForWorkspace } from "@/lib/navigation";
+import { type NavItem, isPlatformWorkspace, titleFor, visibleSectionsForWorkspace, workspaceName } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
 
 function ThemeToggle() {
@@ -55,7 +56,7 @@ function ThemeToggle() {
 
   return (
     <Button
-      variant="ghost"
+      variant="secondary"
       size="small"
       iconOnly
       aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
@@ -173,7 +174,7 @@ function NotificationBell() {
     <span className="relative inline-flex">
       <LinkButton
         href="/notifications"
-        variant="ghost"
+        variant="secondary"
         size="small"
         iconOnly
         leadingIcon={RiNotification3Line}
@@ -182,7 +183,7 @@ function NotificationBell() {
       {count > 0 && (
         <span
           aria-hidden
-          className="pointer-events-none absolute -end-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-accent-600 px-1 text-[10px] leading-4 font-semibold text-text-white"
+          className="pointer-events-none absolute -end-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-accent-600 px-1 text-[10px] leading-4 font-semibold text-text-white ring-2 ring-background-primary-default"
         >
           {count > 9 ? "9+" : count}
         </span>
@@ -301,6 +302,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const clear = useAuth((state) => state.clear);
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const platformWorkspace = isPlatformWorkspace(user?.tenantSlug);
+  const workspace = workspaceName(user?.tenantSlug);
   const preview = useTenantPreview();
   const previewActive =
     Boolean(preview.grantId && preview.expiresAt) && new Date(preview.expiresAt ?? 0).getTime() > Date.now();
@@ -313,7 +317,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const allItems = sections.flatMap((section) => section.items);
   // Bottom bar holds the four most-used destinations; everything else lives in
   // the sheet, so the bar never needs to scroll sideways.
-  const quickItems = ["/", "/employees", "/attendance", "/leave"]
+  const quickHrefs = isPlatformWorkspace(user?.tenantSlug)
+    ? ["/platform", "/platform/organizations", "/platform/billing", "/platform/monitoring"]
+    : ["/", "/employees", "/attendance", "/leave"];
+  const quickItems = quickHrefs
     .map((href) => allItems.find((item) => item.href === href))
     .filter((item): item is NavItem => item !== undefined);
   const currentIsQuick = quickItems.some(({ href }) =>
@@ -358,7 +365,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className={cx("flex items-center gap-2 px-2 py-2", collapsed ? "justify-center px-0" : "justify-end")}>
           <TooltipTrigger>
             <Button
-              variant="ghost"
+              variant="secondary"
               size="small"
               iconOnly
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -371,12 +378,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className={cx("flex items-center gap-3 px-2 pb-3", collapsed && "justify-center px-0")}>
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-950 text-body-medium text-text-white">
-            D
+            {workspace.charAt(0)}
           </span>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="truncate text-title-3-semibold text-text-primary">MyHRMSAdmin</p>
-              <p className="truncate text-caption-1-regular text-text-tertiary">Workforce platform</p>
+              <p className="truncate text-title-3-semibold text-text-primary">{workspace}</p>
+              <p className="truncate text-caption-1-regular text-text-tertiary">
+                {platformWorkspace ? "Workforce platform" : "HR workspace"}
+              </p>
             </div>
           )}
         </div>
@@ -393,7 +402,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
             <div className="flex min-w-0 items-center gap-3">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-950 text-body-2-medium text-text-white lg:hidden">
-                D
+                {workspace.charAt(0)}
               </span>
               <div className="min-w-0">
                 <Breadcrumb aria-label="Breadcrumb" className="-ms-1">
@@ -405,30 +414,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2">
               <ThemeToggle />
               <NotificationBell />
-              <PopoverTrigger>
+              <PopoverTrigger isOpen={userMenuOpen} onOpenChange={setUserMenuOpen}>
                 <button
                   type="button"
                   aria-label="Open user menu"
-                  className="flex items-center gap-2 rounded-xl px-1.5 py-1 outline-none transition-colors hover:bg-background-secondary-default focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                  aria-haspopup="menu"
+                  aria-expanded={userMenuOpen}
+                  className="flex items-center gap-2 rounded-lg px-1.5 py-1 outline-none transition-colors hover:bg-background-secondary-default focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                 >
-                  <Avatar size="sm" initials={initials(user?.fullName ?? "User")} />
-                  <span className="hidden text-body-2-medium text-text-secondary sm:block">{user?.fullName}</span>
+                  <Avatar size="md" color="blue" initials={initials(user?.fullName ?? "User")} />
+                  <span className="hidden items-center gap-1 sm:flex">
+                    <span className="text-body-2-medium text-text-primary">{user?.fullName}</span>
+                    <RiArrowDownSLine aria-hidden className="size-4 text-text-tertiary" />
+                  </span>
                 </button>
-                <Popover placement="bottom end" className="w-64">
+                <Popover placement="bottom end" className="w-72" aria-label="User menu">
                   <div className="flex flex-col gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-body-2-medium text-text-primary">{user?.fullName}</p>
-                      <p className="truncate text-caption-1-regular text-text-tertiary">{user?.email ?? "Signed in"}</p>
+                    <div className="flex items-center gap-3 pt-1">
+                      <Avatar size="md" color="blue" initials={initials(user?.fullName ?? "User")} />
+                      <div className="min-w-0">
+                        <p className="truncate text-body-2-medium text-text-primary">{user?.fullName}</p>
+                        <p className="truncate text-caption-1-regular text-text-secondary">{user?.email ?? "Signed in"}</p>
+                        {(user?.roles.length ?? 0) > 0 ? (
+                          <p className="truncate text-caption-1-regular text-text-tertiary">
+                            {(user?.roles ?? []).map((role) => role.replaceAll("_", " ")).join(", ")}
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      className="w-full justify-start"
-                      leadingIcon={RiLogoutBoxRLine}
-                      onClick={signOut}
+                    <div aria-hidden className="border-t border-separator-border" />
+                    <Link
+                      href="/settings"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-body-2-medium text-text-primary outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                     >
+                      <RiSettings3Line aria-hidden className="size-4 shrink-0 text-text-tertiary" />
+                      Account settings
+                    </Link>
+                    <div aria-hidden className="border-t border-separator-border" />
+                    <button
+                      type="button"
+                      onClick={signOut}
+                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-body-2-medium text-text-primary outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                    >
+                      <RiLogoutBoxRLine aria-hidden className="size-4 shrink-0 text-text-tertiary" />
                       Sign out
-                    </Button>
+                    </button>
                   </div>
                 </Popover>
               </PopoverTrigger>

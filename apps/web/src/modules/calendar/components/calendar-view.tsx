@@ -317,7 +317,7 @@ export function CalendarView() {
         title="External calendars (Google, Apple, Outlook)"
         description="Subscribe with an iCal (.ics) feed address. In Google Calendar: Settings → Integrate calendar → copy the “Secret address”. Treat it like a password — anyone with it can read your calendar. If a provider blocks the browser fetch, export an .ics file from it and use “Import .ics” above."
       >
-        <div className="flex flex-col gap-4 p-5 pt-0">
+        <div className="flex flex-col gap-4 p-5 pt-4">
           <div className="flex flex-wrap items-end gap-3">
             <Input
               label="iCal feed URL"
@@ -351,7 +351,7 @@ export function CalendarView() {
                     {url}
                   </span>
                   <Button
-                    variant="ghost"
+                    variant="danger"
                     size="xs"
                     onClick={() => setStoredFeedUrls((prev) => prev.filter((u) => u !== url))}
                   >

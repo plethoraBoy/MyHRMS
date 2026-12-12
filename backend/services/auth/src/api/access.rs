@@ -7,10 +7,10 @@ use hrms_security::{AuthUser, hash_password, require};
 use uuid::Uuid;
 
 use super::dto::{
-    AccessUserRow, AdminCreateUserRequest, CreateRoleRequest, PermissionBody, PermissionRow,
-    RoleBody, RoleRow, UpdateRoleRequest,
+    AccessUserRow, AdminCreateUserRequest, CreateRoleRequest, InviteAccept, InviteCreate,
+    PermissionBody, PermissionRow, RoleBody, RoleRow, UpdateRoleRequest, UserStatusBody,
 };
-use super::write_audit;
+use super::{refresh_hash, write_audit};
 
 async fn ensure_tenant_user(db: &Db, tenant: Uuid, id: Uuid) -> ApiResult<()> {
     let found: Option<Uuid> =
@@ -29,7 +29,7 @@ pub(super) async fn access_users(
 ) -> ApiResult<Json<ApiResponse<Vec<AccessUserRow>>>> {
     require(&user, "auth.access.manage")?;
     let rows = sqlx::query_as::<_, AccessUserRow>(
-        r#"SELECT u.id, u.email, u.full_name, u.status,
+        r#"SELECT u.id, u.email, u.full_name, u.status, u.mfa_enabled,
                   ARRAY(SELECT r.name FROM auth.user_roles ur
                         JOIN auth.roles r ON r.id = ur.role_id
                         WHERE ur.user_id = u.id ORDER BY r.name) AS roles,
@@ -65,16 +65,34 @@ pub(super) async fn access_roles(
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<Vec<RoleRow>>>> {
     require(&user, "auth.access.manage")?;
-    let rows = sqlx::query_as::<_, RoleRow>(
-        r#"SELECT r.name,
-                  ARRAY(SELECT rp.permission_code FROM auth.role_permissions rp
-                        WHERE rp.role_id = r.id ORDER BY rp.permission_code) AS permissions,
-                  (r.tenant_id IS NOT NULL) AS is_custom
-           FROM auth.roles r
-           WHERE r.tenant_id IS NULL OR r.tenant_id = $1
-           ORDER BY (r.tenant_id IS NOT NULL), r.name"#,
+    // super_admin belongs to the platform operator only: it is neither listed
+    // nor assignable inside a customer tenant (tenant_admin is that org's
+    // highest role). The platform tenant itself still sees it.
+    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    let is_platform_tenant: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM org.tenants WHERE id = $1 AND slug = $2)",
     )
     .bind(user.tenant_id())
+    .bind(&platform_slug)
+    .fetch_one(&db)
+    .await
+    .unwrap_or(false);
+    let rows = sqlx::query_as::<_, RoleRow>(
+        r#"SELECT name, permissions, is_custom, label FROM (
+             SELECT DISTINCT ON (r.name) r.name,
+                   ARRAY(SELECT rp.permission_code FROM auth.role_permissions rp
+                         WHERE rp.role_id = r.id ORDER BY rp.permission_code) AS permissions,
+                   (r.tenant_id IS NOT NULL) AS is_custom,
+                   r.label
+             FROM auth.roles r
+             WHERE (r.tenant_id IS NULL OR r.tenant_id = $1)
+               AND ($2::boolean OR r.name <> 'super_admin')
+             ORDER BY r.name, (r.tenant_id IS NOT NULL) DESC
+           ) deduped
+           ORDER BY name"#,
+    )
+    .bind(user.tenant_id())
+    .bind(is_platform_tenant)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
@@ -91,7 +109,8 @@ pub(super) async fn grant_role(
     ensure_tenant_user(&db, user.tenant_id(), id).await?;
     let role = non_empty(&body.role, "role")?;
     let role_id: Uuid = sqlx::query_scalar(
-        "SELECT id FROM auth.roles WHERE name = $1 AND (tenant_id IS NULL OR tenant_id = $2)",
+        "SELECT id FROM auth.roles WHERE name = $1 AND (tenant_id IS NULL OR tenant_id = $2) \
+         ORDER BY (tenant_id IS NOT NULL) DESC LIMIT 1",
     )
     .bind(&role)
     .bind(user.tenant_id())
@@ -147,6 +166,26 @@ pub(super) async fn revoke_role(
             ));
         }
     }
+    // The tenant must always keep at least one super_admin: demoting the last
+    // one would lock everyone out of administration.
+    if role == "super_admin" {
+        let remaining: i64 = sqlx::query_scalar(
+            r#"SELECT count(DISTINCT ur.user_id) FROM auth.user_roles ur
+               JOIN auth.roles r ON r.id = ur.role_id
+               JOIN auth.users u ON u.id = ur.user_id
+               WHERE r.name = 'super_admin' AND u.tenant_id = $1 AND u.status = 'active' AND ur.user_id <> $2"#,
+        )
+        .bind(user.tenant_id())
+        .bind(id)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if remaining == 0 {
+            return Err(ApiError::Conflict(
+                "cannot remove the last active super_admin".into(),
+            ));
+        }
+    }
     let result = sqlx::query(
         r#"DELETE FROM auth.user_roles ur
            USING auth.roles r
@@ -175,6 +214,234 @@ pub(super) async fn revoke_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Disable or reactivate an account. Disabling also revokes every refresh
+/// token, so the user is signed out everywhere; the last active super_admin
+/// cannot be disabled (nor can you disable yourself).
+pub(super) async fn set_user_status(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<UserStatusBody>,
+) -> ApiResult<StatusCode> {
+    require(&user, "auth.access.manage")?;
+    ensure_tenant_user(&db, user.tenant_id(), id).await?;
+    let status = body.status.to_lowercase();
+    if status != "active" && status != "suspended" {
+        return Err(ApiError::Validation("status must be active or suspended".into()));
+    }
+    if status == "suspended" {
+        if id == user.user_id() {
+            return Err(ApiError::Conflict("you cannot suspend yourself".into()));
+        }
+        let is_super_admin: bool = sqlx::query_scalar(
+            r#"SELECT EXISTS (SELECT 1 FROM auth.user_roles ur JOIN auth.roles r ON r.id = ur.role_id
+               WHERE ur.user_id = $1 AND r.name = 'super_admin')"#,
+        )
+        .bind(id)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if is_super_admin {
+            let others: i64 = sqlx::query_scalar(
+                r#"SELECT count(DISTINCT ur.user_id) FROM auth.user_roles ur
+                   JOIN auth.roles r ON r.id = ur.role_id
+                   JOIN auth.users u ON u.id = ur.user_id
+                   WHERE r.name = 'super_admin' AND u.tenant_id = $1 AND u.status = 'active' AND ur.user_id <> $2"#,
+            )
+            .bind(user.tenant_id())
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .map_err(map_db_error)?;
+            if others == 0 {
+                return Err(ApiError::Conflict("cannot disable the last active super_admin".into()));
+            }
+        }
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    sqlx::query("UPDATE auth.users SET status = $2 WHERE id = $1 AND tenant_id = $3")
+        .bind(id)
+        .bind(&status)
+        .bind(user.tenant_id())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    if status == "suspended" {
+        sqlx::query("UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+    }
+    tx.commit().await.map_err(map_db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.user_status_changed",
+        "user",
+        id,
+        Some(serde_json::json!({ "status": status })),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Revoke every refresh token of a target user (admin force sign-out).
+/// Access JWTs are stateless and expire on their own within minutes.
+pub(super) async fn revoke_user_sessions(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    require(&user, "auth.access.manage")?;
+    ensure_tenant_user(&db, user.tenant_id(), id).await?;
+    sqlx::query("UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(id)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.sessions_revoked",
+        "user",
+        id,
+        None,
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Create an administrator invite. Returns the raw token once; only its hash
+/// is stored. Delivery is by link until an email provider is configured.
+pub(super) async fn create_invite(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<InviteCreate>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    require(&user, "auth.access.manage")?;
+    let email = non_empty(&body.email, "email")?.to_lowercase();
+    if !email.contains('@') {
+        return Err(ApiError::Validation("valid email required".into()));
+    }
+    let role = body.role.clone().unwrap_or_else(|| "tenant_admin".into());
+    if role == "super_admin" && !user.has_role("super_admin") {
+        return Err(ApiError::Forbidden);
+    }
+    if !matches!(role.as_str(), "tenant_admin" | "super_admin" | "hr_manager" | "manager" | "employee") {
+        return Err(ApiError::Validation("unknown invite role".into()));
+    }
+    let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO auth.platform_admin_invites (tenant_id, email, full_name, role, token_hash, expires_at, created_by)
+           VALUES ($1, $2, $3, $4, $5, now() + interval '72 hours', $6) RETURNING id"#,
+    )
+    .bind(user.tenant_id())
+    .bind(&email)
+    .bind(body.full_name.as_deref())
+    .bind(&role)
+    .bind(refresh_hash(&token))
+    .bind(user.user_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "access.invite_created",
+        "user",
+        id,
+        Some(serde_json::json!({ "email": email, "role": role })),
+    )
+    .await;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(serde_json::json!({ "id": id, "email": email, "role": role, "token": token }))),
+    ))
+}
+
+/// Accept an invite: the public link target. Creates the account in the
+/// invite's tenant with the invited role and a caller-chosen password.
+pub(super) async fn accept_invite(
+    Extension(db): Extension<Db>,
+    Json(body): Json<InviteAccept>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    if body.password.len() < 12 {
+        return Err(ApiError::Validation("password must be at least 12 characters".into()));
+    }
+    let invite: Option<(Uuid, Uuid, String, Option<String>, String)> = sqlx::query_as(
+        r#"SELECT id, tenant_id, email, full_name, role
+           FROM auth.platform_admin_invites
+           WHERE token_hash = $1 AND accepted_at IS NULL AND expires_at > now()"#,
+    )
+    .bind(refresh_hash(body.token.trim()))
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (invite_id, tenant_id, email, invite_name, role) =
+        invite.ok_or_else(|| ApiError::Validation("invite is invalid, expired or already used".into()))?;
+    let tenant_db = hrms_database::pool_for_tenant(&db, tenant_id, 5).await?;
+    let name = body
+        .full_name
+        .clone()
+        .or(invite_name)
+        .unwrap_or_else(|| "Administrator".into());
+    let hash = hash_password(&body.password)?;
+    // The invite row lives in the master DB: consume it there first
+    // (conditional update), then create the account in the tenant DB.
+    let consumed = sqlx::query(
+        "UPDATE auth.platform_admin_invites SET accepted_at = now() WHERE id = $1 AND accepted_at IS NULL",
+    )
+    .bind(invite_id)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    if consumed.rows_affected() == 0 {
+        return Err(ApiError::Conflict("invite was already used".into()));
+    }
+    let mut tx = tenant_db.begin().await.map_err(map_db_error)?;
+    let user_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO auth.users (tenant_id, email, full_name, password_hash) VALUES ($1, $2, $3, $4) RETURNING id",
+    )
+    .bind(tenant_id)
+    .bind(&email)
+    .bind(&name)
+    .bind(&hash)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(db_err) if db_err.constraint() == Some("users_tenant_email_idx") => {
+            ApiError::Conflict("an account with this email already exists".into())
+        }
+        _ => map_db_error(e),
+    })?;
+    let role_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM auth.roles WHERE name = $1 AND (tenant_id IS NULL OR tenant_id = $2) \
+         ORDER BY (tenant_id IS NOT NULL) DESC LIMIT 1",
+    )
+    .bind(&role)
+    .bind(tenant_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    if let Some(role_id) = role_id {
+        sqlx::query("INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+            .bind(user_id)
+            .bind(role_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+    }
+    tx.commit().await.map_err(map_db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(serde_json::json!({ "id": user_id, "email": email, "role": role }))),
+    ))
+}
+
 pub(super) async fn grant_permission(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -197,6 +464,10 @@ pub(super) async fn grant_permission(
             .map_err(map_db_error)?;
     if known.is_none() {
         return Err(ApiError::Validation("unknown permission".into()));
+    }
+    // Nobody may hand out a permission they do not hold (super_admin excepted).
+    if !user.has_role("super_admin") && !user.has(&code) {
+        return Err(ApiError::Forbidden);
     }
     sqlx::query(
         r#"INSERT INTO auth.user_permissions (user_id, permission_code, granted_by)
@@ -454,14 +725,24 @@ pub(super) async fn update_role(
     Json(body): Json<UpdateRoleRequest>,
 ) -> ApiResult<StatusCode> {
     require(&user, "auth.access.manage")?;
-    let role_id: Uuid =
-        sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id = $2")
-            .bind(&name)
-            .bind(user.tenant_id())
-            .fetch_optional(&db)
-            .await
-            .map_err(map_db_error)?
-            .ok_or(ApiError::NotFound)?;
+    if name == "super_admin" {
+        return Err(ApiError::Forbidden);
+    }
+    // Resolve the tenant's own copy first, else the global built-in. Built-ins
+    // are shared by every tenant, so editing one never mutates the global row:
+    // the first edit clones it into a tenant-scoped role and re-points this
+    // tenant's users at the clone (other tenants are untouched).
+    let found: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT id, tenant_id IS NOT NULL FROM auth.roles \
+         WHERE name = $1 AND (tenant_id = $2 OR tenant_id IS NULL) \
+         ORDER BY (tenant_id IS NOT NULL) DESC LIMIT 1",
+    )
+    .bind(&name)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (mut role_id, is_tenant_copy) = found.ok_or(ApiError::NotFound)?;
     for code in &body.permissions {
         if code == "*" {
             return Err(ApiError::Validation(
@@ -477,8 +758,56 @@ pub(super) async fn update_role(
         if known.is_none() {
             return Err(ApiError::Validation(format!("unknown permission: {code}")));
         }
+        if !user.has(code) {
+            return Err(ApiError::Forbidden);
+        }
     }
     let mut tx = db.begin().await.map_err(map_db_error)?;
+    if !is_tenant_copy {
+        let global_id = role_id;
+        let cloned: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO auth.roles (tenant_id, name) VALUES ($1, $2) \
+             ON CONFLICT (tenant_id, name) DO NOTHING RETURNING id",
+        )
+        .bind(user.tenant_id())
+        .bind(&name)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        role_id = match cloned {
+            Some(id) => id,
+            None => sqlx::query_scalar("SELECT id FROM auth.roles WHERE tenant_id = $1 AND name = $2")
+                .bind(user.tenant_id())
+                .bind(&name)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_db_error)?,
+        };
+        // Move this tenant's users from the global built-in to the clone.
+        sqlx::query(
+            r#"UPDATE auth.user_roles ur SET role_id = $3
+               FROM auth.users u
+               WHERE ur.user_id = u.id AND u.tenant_id = $1 AND ur.role_id = $2"#,
+        )
+        .bind(user.tenant_id())
+        .bind(global_id)
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    }
+    // The label lives on the tenant copy resolved/cloned above, so a rename
+    // here never changes the shared built-in (or its code) for other tenants.
+    if let Some(label) = &body.label {
+        let label = label.trim();
+        let label: Option<&str> = (!label.is_empty()).then_some(label);
+        sqlx::query("UPDATE auth.roles SET label = $2 WHERE id = $1")
+            .bind(role_id)
+            .bind(label)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+    }
     sqlx::query("DELETE FROM auth.role_permissions WHERE role_id = $1")
         .bind(role_id)
         .execute(&mut *tx)
@@ -502,7 +831,7 @@ pub(super) async fn update_role(
         "access.role_updated",
         "role",
         role_id,
-        Some(serde_json::json!({ "name": name, "permissions": body.permissions })),
+        Some(serde_json::json!({ "name": name, "label": body.label.as_deref(), "permissions": body.permissions })),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)

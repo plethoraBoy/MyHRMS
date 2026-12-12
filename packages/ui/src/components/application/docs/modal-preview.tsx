@@ -14,7 +14,7 @@ export function ModalPreviewCard() {
     <div className="flex w-[400px] flex-col gap-2 rounded-3xl border border-separator-border bg-background-full py-4 shadow-xs">
       <ModalHeader
         title="Delete project?"
-        description="Acme Dashboard and its 24 files will be deleted for everyone. You can't undo this."
+        description="ABC Dashboard and its 24 files will be deleted for everyone. You can't undo this."
         icon={RiErrorWarningLine}
         tone="danger"
         showCloseButton={false}

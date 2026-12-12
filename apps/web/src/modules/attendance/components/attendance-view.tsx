@@ -389,7 +389,7 @@ function ReviewCorrection({ correction, onDone }: { correction: AttendanceCorrec
           {error && <p role="alert" className="mt-2 text-body-2-medium text-text-error-primary">{error}</p>}
         </ModalBody>
         <ModalFooter>
-          <Button variant="ghost" disabled={decide.isPending} leadingIcon={RiCloseLine} onClick={() => decide.mutate("reject")}>
+          <Button variant="danger" disabled={decide.isPending} leadingIcon={RiCloseLine} onClick={() => decide.mutate("reject")}>
             Reject
           </Button>
           <Button variant="primary" disabled={decide.isPending} leadingIcon={RiCheckLine} onClick={() => decide.mutate("approve")}>

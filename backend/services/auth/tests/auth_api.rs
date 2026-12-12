@@ -102,13 +102,13 @@ fn login_body(tenant: &str, email: &str, password: &str) -> Value {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn login_returns_token_with_role_permissions(db: PgPool) {
-    let tenant = seed_tenant(&db, "acme").await;
-    seed_user(&db, tenant, "employee@acme.test", &["employee"]).await;
+    let tenant = seed_tenant(&db, "ABC").await;
+    seed_user(&db, tenant, "employee@ABC.test", &["employee"]).await;
 
     let (status, body) = post_json(
         app(db),
         "/api/v1/auth/login",
-        login_body("acme", "employee@acme.test", PASSWORD),
+        login_body("ABC", "employee@ABC.test", PASSWORD),
     )
     .await;
 
@@ -127,14 +127,14 @@ async fn login_returns_token_with_role_permissions(db: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn five_failures_lock_the_account_even_for_the_right_password(db: PgPool) {
-    let tenant = seed_tenant(&db, "acme").await;
-    seed_user(&db, tenant, "locked@acme.test", &["employee"]).await;
+    let tenant = seed_tenant(&db, "ABC").await;
+    seed_user(&db, tenant, "locked@ABC.test", &["employee"]).await;
 
     for _ in 0..5 {
         let (status, _) = post_json(
             app(db.clone()),
             "/api/v1/auth/login",
-            login_body("acme", "locked@acme.test", "wrong"),
+            login_body("ABC", "locked@ABC.test", "wrong"),
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -142,7 +142,7 @@ async fn five_failures_lock_the_account_even_for_the_right_password(db: PgPool) 
     let (status, body) = post_json(
         app(db),
         "/api/v1/auth/login",
-        login_body("acme", "locked@acme.test", PASSWORD),
+        login_body("ABC", "locked@ABC.test", PASSWORD),
     )
     .await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
@@ -151,19 +151,19 @@ async fn five_failures_lock_the_account_even_for_the_right_password(db: PgPool) 
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn unknown_email_and_wrong_password_are_indistinguishable(db: PgPool) {
-    let tenant = seed_tenant(&db, "acme").await;
-    seed_user(&db, tenant, "real@acme.test", &["employee"]).await;
+    let tenant = seed_tenant(&db, "ABC").await;
+    seed_user(&db, tenant, "real@ABC.test", &["employee"]).await;
 
     let (s1, b1) = post_json(
         app(db.clone()),
         "/api/v1/auth/login",
-        login_body("acme", "real@acme.test", "wrong"),
+        login_body("ABC", "real@ABC.test", "wrong"),
     )
     .await;
     let (s2, b2) = post_json(
         app(db),
         "/api/v1/auth/login",
-        login_body("acme", "ghost@acme.test", "wrong"),
+        login_body("ABC", "ghost@ABC.test", "wrong"),
     )
     .await;
     assert_eq!(s1, StatusCode::UNAUTHORIZED);
@@ -239,8 +239,8 @@ async fn audit_requires_permission_and_never_crosses_tenants(db: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn mfa_login_requires_a_valid_second_factor_and_consumes_recovery_codes(db: PgPool) {
-    let tenant = seed_tenant(&db, "acme").await;
-    let user = seed_user(&db, tenant, "mfa@acme.test", &["employee"]).await;
+    let tenant = seed_tenant(&db, "ABC").await;
+    let user = seed_user(&db, tenant, "mfa@ABC.test", &["employee"]).await;
     let token = issue(
         &jwt_config(),
         user,
@@ -266,7 +266,7 @@ async fn mfa_login_requires_a_valid_second_factor_and_consumes_recovery_codes(db
         .unwrap()
         .to_string();
 
-    let code = hrms_auth::mfa::current_code(&secret, "mfa@acme.test").unwrap();
+    let code = hrms_auth::mfa::current_code(&secret, "mfa@ABC.test").unwrap();
     let (status, _) = send_json(
         app(db.clone()),
         "POST",
@@ -281,28 +281,28 @@ async fn mfa_login_requires_a_valid_second_factor_and_consumes_recovery_codes(db
     let (status, body) = post_json(
         app(db.clone()),
         "/api/v1/auth/login",
-        login_body("acme", "mfa@acme.test", PASSWORD),
+        login_body("ABC", "mfa@ABC.test", PASSWORD),
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"]["code"], "MFA_REQUIRED");
 
     // Wrong code is rejected.
-    let mut wrong = login_body("acme", "mfa@acme.test", PASSWORD);
+    let mut wrong = login_body("ABC", "mfa@ABC.test", PASSWORD);
     wrong["totp_code"] = "000000".into();
     let (status, _) = post_json(app(db.clone()), "/api/v1/auth/login", wrong).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // Current TOTP succeeds.
-    let mut good = login_body("acme", "mfa@acme.test", PASSWORD);
-    good["totp_code"] = hrms_auth::mfa::current_code(&secret, "mfa@acme.test")
+    let mut good = login_body("ABC", "mfa@ABC.test", PASSWORD);
+    good["totp_code"] = hrms_auth::mfa::current_code(&secret, "mfa@ABC.test")
         .unwrap()
         .into();
     let (status, body) = post_json(app(db.clone()), "/api/v1/auth/login", good).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
     // A recovery code works exactly once.
-    let mut recovery_login = login_body("acme", "mfa@acme.test", PASSWORD);
+    let mut recovery_login = login_body("ABC", "mfa@ABC.test", PASSWORD);
     recovery_login["totp_code"] = recovery.clone().into();
     let (status, _) = post_json(
         app(db.clone()),
@@ -366,9 +366,9 @@ async fn login_permissions(db: &PgPool, slug: &str, email: &str) -> (Vec<String>
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPool) {
-    let tenant = seed_tenant(&db, "acme").await;
-    let employee = seed_user(&db, tenant, "employee@acme.test", &["employee"]).await;
-    let admin = seed_user(&db, tenant, "admin@acme.test", &["tenant_admin"]).await;
+    let tenant = seed_tenant(&db, "ABC").await;
+    let employee = seed_user(&db, tenant, "employee@ABC.test", &["employee"]).await;
+    let admin = seed_user(&db, tenant, "admin@ABC.test", &["tenant_admin"]).await;
     let outsider_tenant = seed_tenant(&db, "globex").await;
     let outsider = seed_user(&db, outsider_tenant, "other@globex.test", &["employee"]).await;
 
@@ -417,7 +417,7 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    let (roles, perms) = login_permissions(&db, "acme", "employee@acme.test").await;
+    let (roles, perms) = login_permissions(&db, "ABC", "employee@ABC.test").await;
     assert!(roles.contains(&"manager".to_string()));
     assert!(perms.contains(&"reports.export".to_string()));
 
@@ -433,7 +433,7 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
         .as_array()
         .unwrap()
         .iter()
-        .find(|u| u["email"] == "employee@acme.test")
+        .find(|u| u["email"] == "employee@ABC.test")
         .unwrap();
     assert_eq!(row["extra_permissions"][0], "reports.export");
 
@@ -496,7 +496,7 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (roles, perms) = login_permissions(&db, "acme", "employee@acme.test").await;
+    let (roles, perms) = login_permissions(&db, "ABC", "employee@ABC.test").await;
     assert!(!roles.contains(&"manager".to_string()));
     assert!(!perms.contains(&"reports.export".to_string()));
 }
@@ -509,7 +509,7 @@ fn tenant_url(name: &str) -> String {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn authenticated_requests_are_routed_to_the_tenant_database(db: PgPool) {
-    let tenant = seed_tenant(&db, "acme").await;
+    let tenant = seed_tenant(&db, "ABC").await;
     let db_name = format!("hrms_auth_route_{}", Uuid::new_v4().simple());
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE DATABASE \"{db_name}\""
@@ -521,15 +521,15 @@ async fn authenticated_requests_are_routed_to_the_tenant_database(db: PgPool) {
         .await
         .expect("tenant database migrates with the shared schema");
 
-    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Acme', $2)")
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'ABC', $2)")
         .bind(tenant)
-        .bind(format!("acme-{}", Uuid::new_v4().simple()))
+        .bind(format!("ABC-{}", Uuid::new_v4().simple()))
         .execute(&tenant_pool)
         .await
         .unwrap();
     sqlx::query(
         "INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
-         VALUES ($1, 'tenant.only@acme.test', 'Tenant Only', 'unused')",
+         VALUES ($1, 'tenant.only@ABC.test', 'Tenant Only', 'unused')",
     )
     .bind(tenant)
     .execute(&tenant_pool)
@@ -565,7 +565,7 @@ async fn authenticated_requests_are_routed_to_the_tenant_database(db: PgPool) {
         .iter()
         .map(|row| row["email"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(emails, vec!["tenant.only@acme.test".to_string()]);
+    assert_eq!(emails, vec!["tenant.only@ABC.test".to_string()]);
 
     // A suspended mapping is refused; it never falls back to the master database.
     sqlx::query("UPDATE shared.tenant_databases SET status = 'suspended' WHERE tenant_id = $1")
@@ -594,7 +594,7 @@ async fn authenticated_requests_are_routed_to_the_tenant_database(db: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn login_resolves_the_tenant_database(db: PgPool) {
-    let tenant = seed_tenant(&db, "acme").await;
+    let tenant = seed_tenant(&db, "ABC").await;
     let db_name = format!("hrms_auth_login_{}", Uuid::new_v4().simple());
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE DATABASE \"{db_name}\""
@@ -606,14 +606,14 @@ async fn login_resolves_the_tenant_database(db: PgPool) {
         .await
         .expect("tenant database migrates");
 
-    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Acme', 'acme')")
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'ABC', 'ABC')")
         .bind(tenant)
         .execute(&tenant_pool)
         .await
         .unwrap();
     sqlx::query(
         "INSERT INTO auth.users (tenant_id, email, full_name, password_hash)
-         VALUES ($1, 'login.only@acme.test', 'Login Only', $2)",
+         VALUES ($1, 'login.only@ABC.test', 'Login Only', $2)",
     )
     .bind(tenant)
     .bind(hrms_security::hash_password(PASSWORD).unwrap())
@@ -633,7 +633,7 @@ async fn login_resolves_the_tenant_database(db: PgPool) {
     let (status, body) = post_json(
         app(db.clone()),
         "/api/v1/auth/login",
-        login_body("acme", "login.only@acme.test", PASSWORD),
+        login_body("ABC", "login.only@ABC.test", PASSWORD),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -653,13 +653,13 @@ async fn login_resolves_the_tenant_database(db: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn refresh_tokens_rotate_and_reuse_revokes_the_family(db: PgPool) {
-    let tenant = seed_tenant(&db, "acme").await;
-    seed_user(&db, tenant, "employee@acme.test", &["employee"]).await;
+    let tenant = seed_tenant(&db, "ABC").await;
+    seed_user(&db, tenant, "employee@ABC.test", &["employee"]).await;
 
     let (status, body) = post_json(
         app(db.clone()),
         "/api/v1/auth/login",
-        login_body("acme", "employee@acme.test", PASSWORD),
+        login_body("ABC", "employee@ABC.test", PASSWORD),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -708,8 +708,8 @@ async fn refresh_tokens_rotate_and_reuse_revokes_the_family(db: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn update_me_and_change_password(db: PgPool) {
-    let tenant = seed_tenant(&db, "acme").await;
-    let user = seed_user(&db, tenant, "employee@acme.test", &["employee"]).await;
+    let tenant = seed_tenant(&db, "ABC").await;
+    let user = seed_user(&db, tenant, "employee@ABC.test", &["employee"]).await;
     let token = token_for(tenant, user, &["employee"], &[]);
 
     let (status, body) = send_json(
@@ -766,7 +766,7 @@ async fn update_me_and_change_password(db: PgPool) {
     let (status, _) = post_json(
         app(db.clone()),
         "/api/v1/auth/login",
-        login_body("acme", "employee@acme.test", PASSWORD),
+        login_body("ABC", "employee@ABC.test", PASSWORD),
     )
     .await;
     assert_eq!(
@@ -778,7 +778,7 @@ async fn update_me_and_change_password(db: PgPool) {
     let (status, body) = post_json(
         app(db.clone()),
         "/api/v1/auth/login",
-        login_body("acme", "employee@acme.test", "new-password-456"),
+        login_body("ABC", "employee@ABC.test", "new-password-456"),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

@@ -1,8 +1,12 @@
 # Enterprise HRMS — Live Implementation Checklist
 
-Last verified: 2026-12-11 against a live local stack (PostgreSQL 17, Redis 7, fourteen
-services, Next.js dev server) and the automated suites. Structural refactor and
-documentation pass completed on this date; see `docs/PROJECT_STRUCTURE.md`.
+Last verified: 2026-12-12 against a live local stack (PostgreSQL 17, Redis 7, fourteen
+services, Next.js dev server) and the automated suites. Platform control-plane
+completion pass (A–J navigation, dashboard aggregates, platform IAM, tenant
+lifecycle, billing periods/payments, audit explorer, incidents) completed on this
+date; see `docs/ADMIN_IMPLEMENTATION_MATRIX.md` for the capability-by-capability
+state of the control plane. Structural refactor and documentation pass completed
+on 2026-12-11; see `docs/PROJECT_STRUCTURE.md`.
 
 Scope: a multi-tenant HRMS across fourteen domain services behind an API gateway, a
 platform control plane, and a Next.js frontend built on the BoardUI design system.

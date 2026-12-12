@@ -12,7 +12,7 @@ service registry seeded in `shared.service_registry`.
 | Tenant HR workspace | tenant HR roles | that tenant's dedicated PostgreSQL server |
 | Employee / manager self-service | tenant roles | same tenant server |
 
-Dorcos is an ordinary tenant (slug `dorcas`), never the default organization.
+Customer organizations are ordinary tenants created from Tenant Management, never the default organization and never the platform workspace.
 
 ## Frontend routes
 

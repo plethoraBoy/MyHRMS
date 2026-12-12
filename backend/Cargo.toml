@@ -26,6 +26,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 thiserror = "2"
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 argon2 = "0.6"
-reqwest = { version = "0.13", features = ["json"] }
+reqwest = { version = "0.13", features = ["json", "form"] }
 sha2 = "0.10"
 totp-rs = { version = "6", features = ["gen_secret", "otpauth"] }

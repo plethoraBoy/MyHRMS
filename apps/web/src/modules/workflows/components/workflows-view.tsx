@@ -121,7 +121,7 @@ export function WorkflowsView() {
         row.is_published ? (
           <span className="text-caption-1-regular text-text-secondary">v{row.version}</span>
         ) : (
-          <span className="text-caption-1-regular text-text-warning-primary">draft</span>
+          <span className="text-caption-1-regular text-status-yellow-text">draft</span>
         ),
     },
     {
@@ -178,7 +178,7 @@ export function WorkflowsView() {
               <Button variant="ghost" size="xs" disabled={advance.isPending} onClick={() => advance.mutate({ id: row.id, action: "approve" })}>
                 Approve step
               </Button>
-              <Button variant="ghost" size="xs" disabled={advance.isPending} onClick={() => advance.mutate({ id: row.id, action: "reject" })}>
+              <Button variant="danger" size="xs" disabled={advance.isPending} onClick={() => advance.mutate({ id: row.id, action: "reject" })}>
                 Reject
               </Button>
             </>
@@ -203,7 +203,7 @@ export function WorkflowsView() {
                   <Input label="Name" value={name} onChange={setName} placeholder="Asset approval" />
                   <div className="flex flex-col gap-3">
                     {stepDrafts.map((step, index) => (
-                      <div key={index} className="rounded-xl border border-border-primary-default p-3">
+                      <div key={index} className="rounded-2xl border border-border-button-default bg-background-secondary-default p-3">
                         <p className="mb-2 text-caption-1-medium text-text-secondary">Step {index + 1}</p>
                         <div className="grid gap-2 md:grid-cols-2">
                           <Input label="Label" value={step.label} onChange={(v) => updateStep(index, { label: v })} placeholder="Manager approval" />
@@ -223,7 +223,7 @@ export function WorkflowsView() {
                         <div className="mt-2 flex items-center gap-2">
                           <Input label="Permission code" value={step.permission} onChange={(v) => updateStep(index, { permission: v })} placeholder="leave.approve" />
                           <Button
-                            variant="ghost"
+                            variant="danger"
                             size="xs"
                             leadingIcon={RiDeleteBinLine}
                             disabled={stepDrafts.length === 1}
@@ -278,7 +278,7 @@ export function WorkflowsView() {
       />
 
       {historyFor && (
-        <div className="rounded-xl border border-border-primary-default p-4">
+        <div className="rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
           <p className="mb-2 text-body-2-medium text-text-primary">Execution history</p>
           {history.isLoading ? (
             <p className="text-body-2-regular text-text-secondary">Loading history…</p>

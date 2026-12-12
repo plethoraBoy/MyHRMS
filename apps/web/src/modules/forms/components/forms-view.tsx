@@ -131,7 +131,7 @@ export function FormsView() {
                   <Input label="Description" value={description} onChange={setDescription} />
                   <div className="flex flex-col gap-3">
                     {fieldDrafts.map((field, index) => (
-                      <div key={index} className="flex flex-col gap-2 rounded-xl border border-border-primary-default p-3">
+                      <div key={index} className="flex flex-col gap-2 rounded-2xl border border-border-button-default bg-background-secondary-default p-3">
                         <div className="grid grid-cols-2 gap-2">
                           <Input label="Key" value={field.key} onChange={(v) => updateField(index, { key: v })} placeholder="asset_tag" />
                           <Input label="Label" value={field.label} onChange={(v) => updateField(index, { label: v })} placeholder="Asset tag" />
@@ -146,7 +146,7 @@ export function FormsView() {
                             Required
                           </Checkbox>
                           <Button
-                            variant="ghost"
+                            variant="danger"
                             size="xs"
                             leadingIcon={RiDeleteBinLine}
                             disabled={fieldDrafts.length === 1}
@@ -197,7 +197,7 @@ export function FormsView() {
       />
 
       {submissionsFor && submissions.data && (
-        <div className="rounded-xl border border-border-primary-default p-4">
+        <div className="rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
           <p className="mb-2 text-body-2-medium text-text-primary">
             Submissions ({submissions.data.data.length})
           </p>

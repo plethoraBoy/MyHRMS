@@ -61,10 +61,10 @@ export function ModulesPanel({
             <td>{text(row, "feature_count")}</td>
             <td>{text(row, "tenant_count")}</td>
             <td className="flex gap-1 p-2">
-              <Button variant="ghost" size="xs" onClick={() => onDetail(String(row.code))}>
+              <Button variant="secondary" size="xs" onClick={() => onDetail(String(row.code))}>
                 Details
               </Button>
-              <Button variant="ghost" size="xs" onClick={() => void loadManifest(String(row.code))}>
+              <Button variant="secondary" size="xs" onClick={() => void loadManifest(String(row.code))}>
                 Manifest
               </Button>
               {text(row, "lifecycle") === "draft" && text(row, "release_stage") === "-" && (
@@ -194,6 +194,20 @@ export function ApisPanel({
                   }
                 >
                   Generate
+                </Button>
+              )}
+              {text(row, "status") !== "active" && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() =>
+                    void mutate(
+                      () => api.studioUpdateApi(String(row.id), { status: "active" }),
+                      "API activated.",
+                    )
+                  }
+                >
+                  Activate
                 </Button>
               )}
             </td>

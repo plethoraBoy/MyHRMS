@@ -180,7 +180,7 @@ export function ServiceDeskView() {
       id: "actions",
       header: "",
       cell: (row) => (
-        <Button variant="ghost" size="xs" onClick={() => setViewId(row.id)}>
+        <Button variant="secondary" size="xs" onClick={() => setViewId(row.id)}>
           View
         </Button>
       ),
@@ -364,7 +364,7 @@ export function ServiceDeskView() {
                     {nextActions(openTicket.status, canManage).map((action) => (
                       <Button
                         key={action.status}
-                        variant="secondary"
+                        variant={action.status === "cancelled" ? "danger" : action.status === "resolved" || action.status === "in_progress" ? "primary" : "secondary"}
                         size="small"
                         disabled={changeStatus.isPending}
                         onClick={() => changeStatus.mutate(action.status)}

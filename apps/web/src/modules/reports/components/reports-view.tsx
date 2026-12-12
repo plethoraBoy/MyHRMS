@@ -198,7 +198,7 @@ export function ReportsView() {
                           </Select>
                           <Input label="Widget title" value={widget.title} onChange={(v) => updateWidget(index, { title: v })} />
                           <Button
-                            variant="ghost"
+                            variant="danger"
                             size="xs"
                             disabled={widgetDrafts.length === 1}
                             onClick={() => setWidgetDrafts((prev) => prev.filter((_, i) => i !== index))}

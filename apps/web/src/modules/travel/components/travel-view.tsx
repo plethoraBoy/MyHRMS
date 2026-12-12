@@ -134,7 +134,7 @@ export function TravelView() {
           {nextActions(row, canApprove).map((action) => (
             <Button
               key={action.status}
-              variant="ghost"
+              variant={action.status === "rejected" || action.status === "cancelled" ? "danger" : action.status === "approved" ? "primary" : "ghost"}
               size="xs"
               onClick={() => { setActing({ row, status: action.status, needsCost: action.needsCost }); setNote(""); setActualCost(""); }}
             >

@@ -27,7 +27,27 @@ fn entity_id(payload: &Value, field: &str) -> Option<Uuid> {
 /// parked in dead letters by the worker instead of being marked delivered, so
 /// a skipped notification is visible and replayable.
 pub fn is_known(event_type: &str) -> bool {
-    matches!(event_type, "leave.requested" | "leave.decided")
+    matches!(
+        event_type,
+        "leave.requested"
+            | "leave.decided"
+            | "employee.created"
+            | "employee.status_changed"
+            | "attendance.checked_out"
+            | "attendance.correction_decided"
+            | "expense.status_changed"
+            | "recruitment.offer_status_changed"
+            | "performance.review_completed"
+            | "servicedesk.ticket_created"
+            | "servicedesk.status_changed"
+            | "learning.enrolled"
+            | "onboarding.case_completed"
+            | "onboarding.case_created"
+            | "onboarding.case_status_changed"
+            | "onboarding.task_status_changed"
+            | "payroll.run_processed"
+            | "recruitment.application_created"
+    )
 }
 
 /// Event -> notifications. Pure: the worker owns persistence, this owns the
@@ -64,6 +84,44 @@ pub fn dispatch(event_type: &str, payload: &Value) -> Vec<Outgoing> {
                     body: format!("Your leave request was {status}."),
                     entity_type: Some("leave_request"),
                     entity_id: entity_id(payload, "request_id"),
+                })
+                .into_iter()
+                .collect()
+        }
+        // Generic arm for every other known event: the worker enriches the
+        // payload with a recipient_id (direct fields, or employee_id resolved
+        // to its user), and the wording derives from the event prefix/status.
+        _ if is_known(event_type) => {
+            let recipient_id = ["recipient_id", "approver_user_id", "requested_by", "assigned_to", "user_id"]
+                .iter()
+                .find_map(|field| recipient(payload, field));
+            let status = payload.get("status").and_then(Value::as_str);
+            let (category, subject) = match event_type.split('.').next().unwrap_or("update") {
+                "employee" => ("employee", "Employee record updated"),
+                "attendance" => ("attendance", "Attendance update"),
+                "expense" => ("expense", "Expense claim update"),
+                "recruitment" => ("recruitment", "Recruitment update"),
+                "performance" => ("performance", "Performance review update"),
+                "servicedesk" => ("servicedesk", "Support ticket update"),
+                "onboarding" => ("onboarding", "Onboarding update"),
+                "learning" => ("learning", "Learning update"),
+                "payroll" => ("payroll", "Payroll update"),
+                _ => ("system", "Update"),
+            };
+            recipient_id
+                .map(|recipient_id| Outgoing {
+                    recipient_id,
+                    category,
+                    title: match status {
+                        Some(s) => format!("{subject}: {s}"),
+                        None => subject.into(),
+                    },
+                    body: match status {
+                        Some(s) => format!("{subject} — status is now {s}."),
+                        None => subject.into(),
+                    },
+                    entity_type: None,
+                    entity_id: None,
                 })
                 .into_iter()
                 .collect()

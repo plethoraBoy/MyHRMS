@@ -56,6 +56,119 @@ pub(crate) async fn require_platform(user: &AuthUser, db: &Db) -> ApiResult<()> 
     }
 }
 
+/// Platform work needs the platform identity plus the area permission. The
+/// super_admin role (or "*" permission) is the break-glass path and keeps
+/// working; everyone else needs the specific platform.* code.
+pub(crate) async fn require_platform_perm(
+    user: &AuthUser,
+    db: &Db,
+    permission: &str,
+) -> ApiResult<()> {
+    require_platform(user, db).await?;
+    if user.has_role("super_admin") || user.has(permission) {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden)
+    }
+}
+
+/// Which platform permission a path+method needs. Reads need the view code,
+/// mutations the manage/create code. Unknown paths fall back to manage so new
+/// routes fail closed for non-super-admins.
+fn platform_permission_for(method: &axum::http::Method, path: &str) -> &'static str {
+    let rest = path.strip_prefix("/api/v1/platform").unwrap_or(path);
+    let seg = rest.trim_start_matches('/').split('/').next().unwrap_or("");
+    let read = *method == axum::http::Method::GET || *method == axum::http::Method::HEAD;
+    match seg {
+        "organizations" | "tenants" => {
+            if read {
+                "platform.tenants.view"
+            } else if rest.contains("/status") || rest.contains("/decommission") {
+                "platform.tenants.suspend"
+            } else if *method == axum::http::Method::POST
+                && !rest.contains("/provision")
+                && !rest.contains("/backups")
+                && !rest.contains("/restore")
+                && !rest.contains("/verify-database")
+            {
+                "platform.tenants.create"
+            } else {
+                "platform.tenants.manage"
+            }
+        }
+        "backups" | "usage" => "platform.infrastructure.view",
+        "database-servers" | "provisioning" | "migrations" => {
+            if read {
+                "platform.infrastructure.view"
+            } else {
+                "platform.infrastructure.manage"
+            }
+        }
+        "invoices" | "subscriptions" => {
+            if read {
+                "platform.billing.view"
+            } else {
+                "platform.billing.manage"
+            }
+        }
+        "modules" | "module-assignments" | "studio" => {
+            if read {
+                "platform.modules.view"
+            } else {
+                "platform.modules.manage"
+            }
+        }
+        "audit-logs" => "platform.audit.view",
+        "security" => "platform.security.view",
+        "support" | "announcements" => "platform.support.manage",
+        "settings" => "platform.settings.manage",
+        "admins" | "tenant-admins" => "platform.admins.manage",
+        _ => {
+            if read {
+                "platform.dashboard.view"
+            } else {
+                "platform.tenants.manage"
+            }
+        }
+    }
+}
+
+/// Enforces platform.* permissions on /api/v1/platform/* before handlers run.
+/// Paths outside /api/v1/platform pass through untouched (tenant HR APIs keep
+/// their own require() checks).
+async fn platform_perm_middleware(
+    Extension(db): Extension<Db>,
+    Extension(jwt): Extension<JwtConfig>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, ApiError> {
+    let path = req.uri().path().to_owned();
+    if !path.starts_with("/api/v1/platform") || path == "/api/v1/platform/openapi.json" {
+        // Health, metrics and internal service calls authenticate their own
+        // way (or not at all); requiring a user JWT here would lock them out.
+        return Ok(next.run(req).await);
+    }
+    // Platform paths need a user JWT: resolve claims without the AuthUser
+    // extractor so unauthenticated calls get the same 401 the handlers gave.
+    let claims = req
+        .headers()
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .and_then(|token| hrms_security::verify(&jwt, token).ok())
+        .ok_or(ApiError::Unauthorized)?;
+    let user = AuthUser(claims);
+    let permission = platform_permission_for(req.method(), &path);
+    // Dashboard stats are view-only for every platform admin.
+    let permission = if path.starts_with("/api/v1/platform/dashboard") {
+        "platform.dashboard.view"
+    } else {
+        permission
+    };
+    require_platform_perm(&user, &db, permission).await?;
+    Ok(next.run(req).await)
+}
+
 /// The platform tenant (the SaaS operator's own identity) always uses the
 /// master database; mapping it to a tenant database would lock out platform
 /// sign-in.
@@ -252,13 +365,14 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(builders::advance_instance),
         )
         .route("/internal/companies/{id}", get(internal_company))
+        .route("/internal/tenant-limits", get(internal_tenant_limits))
         .route(
             "/api/v1/platform/organizations",
             get(list_platform_organizations).post(create_platform_organization),
         )
         .route(
             "/api/v1/platform/organizations/{id}",
-            get(platform_organization),
+            get(platform_organization).patch(update_platform_organization),
         )
         .route(
             "/api/v1/platform/organizations/{id}/provision",
@@ -302,6 +416,16 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(retry_provisioning_job),
         )
         .route(
+            "/api/v1/platform/provisioning/jobs/{id}/cancel",
+            post(cancel_provisioning_job),
+        )
+        .route("/api/v1/platform/backups", get(platform_backups))
+        .route("/api/v1/platform/usage", get(platform_usage))
+        .route(
+            "/api/v1/platform/security/secrets-status",
+            get(platform_secrets_status),
+        )
+        .route(
             "/api/v1/platform/tenants/{id}/database",
             get(tenant_database),
         )
@@ -317,9 +441,17 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/api/v1/platform/migrations/all", post(migrate_all_tenants))
         .route(
             "/api/v1/platform/database-servers",
-            get(platform_database_servers),
+            get(platform_database_servers).post(register_database_server),
+        )
+        .route(
+            "/api/v1/platform/database-servers/{tenant_id}",
+            axum::routing::patch(set_database_server_status),
         )
         .route("/api/v1/platform/audit-logs", get(platform_audit_logs))
+        .route(
+            "/api/v1/platform/audit-logs/export",
+            get(platform_audit_logs_export),
+        )
         .route("/api/v1/platform/openapi.json", get(platform_openapi))
         .route(
             "/api/v1/platform/service-health",
@@ -328,7 +460,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/api/v1/platform/settings", get(list_platform_settings))
         .route(
             "/api/v1/platform/settings/{key}",
-            axum::routing::put(upsert_platform_setting),
+            axum::routing::put(upsert_platform_setting).delete(delete_platform_setting),
         )
         .route(
             "/api/v1/platform/support/access-grants",
@@ -342,7 +474,14 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/platform/invoices",
             get(list_invoices).post(create_invoice),
         )
-        .route("/api/v1/platform/invoices/{id}", get(invoice))
+        .route(
+            "/api/v1/platform/invoices/{id}",
+            get(invoice).patch(update_invoice_status),
+        )
+        .route(
+            "/api/v1/platform/invoices/{id}/payments",
+            post(record_invoice_payment),
+        )
         .route("/api/v1/platform/modules", get(list_product_modules))
         .route(
             "/api/v1/platform/modules/{code}",
@@ -378,6 +517,34 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             axum::routing::put(upsert_subscription),
         )
         .nest("/api/v1/platform/studio", crate::control_plane::routes())
+        .route(
+            "/api/v1/platform/dashboard/stats",
+            get(platform_dashboard_stats),
+        )
+        .route(
+            "/api/v1/platform/tenant-admins",
+            get(platform_tenant_admins),
+        )
+        .route(
+            "/api/v1/platform/tenant-admins/update",
+            patch(platform_update_tenant_admin),
+        )
+        .route(
+            "/api/v1/platform/tenant-admins/reset-password",
+            post(platform_reset_tenant_admin_password),
+        )
+        .route(
+            "/api/v1/platform/incidents",
+            get(list_platform_incidents).post(create_platform_incident),
+        )
+        .route(
+            "/api/v1/platform/incidents/{id}",
+            axum::routing::patch(update_platform_incident),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            db.clone(),
+            platform_perm_middleware,
+        ))
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))
@@ -471,15 +638,335 @@ async fn platform_openapi() -> Json<serde_json::Value> {
     .await
 }
 
+#[derive(Serialize)]
+struct TenantAdminRow {
+    tenant_slug: String,
+    tenant_name: String,
+    email: String,
+    full_name: String,
+    status: String,
+    mfa_enabled: bool,
+    roles: Vec<String>,
+}
+
+/// Tenant administrators live in each tenant's own database (created at
+/// provisioning and managed from that tenant's Users page). This aggregates
+/// the admin accounts across tenant databases for the platform console; a
+/// tenant that cannot be reached is reported in the count, never fatal.
+async fn platform_tenant_admins(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user, &db).await?;
+    #[derive(sqlx::FromRow)]
+    struct TenantRef {
+        id: Uuid,
+        slug: String,
+        name: String,
+    }
+    #[derive(sqlx::FromRow)]
+    struct AdminRow {
+        id: Uuid,
+        email: String,
+        full_name: String,
+        status: String,
+        mfa_enabled: bool,
+        roles: Vec<String>,
+    }
+    // Suspended tenants are intentionally offline (pool_for_tenant refuses
+    // them), so they are excluded here instead of inflating the
+    // "unavailable" count below. Reactivating a tenant brings it back.
+    let tenants: Vec<TenantRef> = sqlx::query_as(
+        "SELECT id, slug, name FROM org.tenants WHERE slug <> $1 AND status = 'active' ORDER BY name",
+    )
+    .bind(std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into()))
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let mut admins: Vec<serde_json::Value> = Vec::new();
+    let mut unavailable = 0usize;
+    for tenant in &tenants {
+        let pool = match hrms_database::pool_for_tenant(&db, tenant.id, 2).await {
+            Ok(pool) => pool,
+            Err(e) => {
+                tracing::warn!(tenant = %tenant.slug, error = %e, "tenant admins pool unavailable");
+                unavailable += 1;
+                continue;
+            }
+        };
+        let rows: Vec<AdminRow> = sqlx::query_as(
+            r#"SELECT u.id, u.email, u.full_name, u.status, u.mfa_enabled,
+                      ARRAY(SELECT r.name FROM auth.user_roles ur
+                            JOIN auth.roles r ON r.id = ur.role_id
+                            WHERE ur.user_id = u.id ORDER BY r.name) AS roles
+               FROM auth.users u
+               WHERE EXISTS (
+                   SELECT 1 FROM auth.user_roles ur
+                   JOIN auth.roles r ON r.id = ur.role_id
+                   WHERE ur.user_id = u.id AND r.name IN ('tenant_admin', 'super_admin'))
+               ORDER BY u.email"#,
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(tenant = %tenant.slug, error = %e, "tenant admins query failed");
+            Vec::new()
+        });
+        if rows.is_empty() {
+            // Distinguish unreachable from merely admin-less by probing once.
+            let reachable: bool =
+                sqlx::query_scalar::<_, bool>("SELECT true FROM auth.users LIMIT 1")
+                    .fetch_optional(&pool)
+                    .await
+                    .map(|r| r.is_some())
+                    .unwrap_or(false);
+            if !reachable {
+                unavailable += 1;
+            }
+        }
+        for row in rows {
+            admins.push(serde_json::json!({
+                "id": row.id,
+                "tenant_slug": tenant.slug,
+                "tenant_name": tenant.name,
+                "email": row.email,
+                "full_name": row.full_name,
+                "status": row.status,
+                "mfa_enabled": row.mfa_enabled,
+                "roles": row.roles,
+            }));
+        }
+    }
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "admins": admins,
+        "unavailable_tenants": unavailable,
+        "tenants_total": tenants.len(),
+    }))))
+}
+
+#[derive(Deserialize)]
+struct UpdateTenantAdminRequest {
+    tenant_slug: String,
+    #[serde(default)]
+    user_id: Option<Uuid>,
+    #[serde(default)]
+    new_email: Option<String>,
+    #[serde(default)]
+    full_name: Option<String>,
+    #[serde(default)]
+    new_password: Option<String>,
+}
+
+/// Platform-initiated edit of a tenant administrator's account (email, name,
+/// password) so a mistake made at organisation creation can be corrected. The
+/// account lives in the tenant DB, so the edit runs there; a password change
+/// also revokes every refresh session.
+#[derive(Deserialize)]
+struct ResetTenantAdminPasswordRequest {
+    tenant_slug: String,
+    #[serde(default)]
+    user_id: Option<Uuid>,
+    new_password: String,
+}
+
+/// POST alias used by the tenant-admin password reset UI; delegates to the
+/// same update core as PATCH /tenant-admins/update.
+async fn platform_reset_tenant_admin_password(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<ResetTenantAdminPasswordRequest>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    platform_update_tenant_admin_inner(
+        &user,
+        db,
+        UpdateTenantAdminRequest {
+            tenant_slug: body.tenant_slug,
+            user_id: body.user_id,
+            new_email: None,
+            full_name: None,
+            new_password: Some(body.new_password),
+        },
+    )
+    .await
+}
+
+async fn platform_update_tenant_admin(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<UpdateTenantAdminRequest>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    platform_update_tenant_admin_inner(&user, db, body).await
+}
+
+async fn platform_update_tenant_admin_inner(
+    user: &AuthUser,
+    db: Db,
+    body: UpdateTenantAdminRequest,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user, &db).await?;
+    let new_email = body
+        .new_email
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_lowercase);
+    let full_name = body
+        .full_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let new_password = body.new_password.filter(|value| !value.is_empty());
+    if new_email.is_none() && full_name.is_none() && new_password.is_none() {
+        return Err(ApiError::Validation("nothing to update".into()));
+    }
+    if let Some(email) = &new_email
+        && (!email.contains('@') || email.len() > 254)
+    {
+        return Err(ApiError::Validation("a valid email is required".into()));
+    }
+    if let Some(password) = &new_password
+        && password.len() < 12
+    {
+        return Err(ApiError::Validation(
+            "password must be at least 12 characters".into(),
+        ));
+    }
+    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    if body.tenant_slug == platform_slug {
+        return Err(ApiError::Validation(
+            "platform workspace accounts are managed from Platform Administration".into(),
+        ));
+    }
+    let tenant_id: Uuid = sqlx::query_scalar("SELECT id FROM org.tenants WHERE slug = $1")
+        .bind(&body.tenant_slug)
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?
+        .ok_or(ApiError::NotFound)?;
+    let pool = hrms_database::pool_for_tenant(&db, tenant_id, 3).await?;
+    let target: Option<(Uuid, String)> = match body.user_id {
+        Some(uid) => sqlx::query_as(
+            r#"SELECT u.id, u.email FROM auth.users u
+               WHERE u.id = $1 AND u.tenant_id = $2
+                 AND EXISTS (SELECT 1 FROM auth.user_roles ur JOIN auth.roles r ON r.id = ur.role_id
+                             WHERE ur.user_id = u.id AND r.name IN ('tenant_admin', 'super_admin'))"#,
+        )
+        .bind(uid)
+        .bind(tenant_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(map_db_error)?,
+        None => sqlx::query_as(
+            r#"SELECT u.id, u.email FROM auth.users u
+               WHERE u.tenant_id = $1
+                 AND EXISTS (SELECT 1 FROM auth.user_roles ur JOIN auth.roles r ON r.id = ur.role_id
+                             WHERE ur.user_id = u.id AND r.name IN ('tenant_admin', 'super_admin'))
+               ORDER BY u.created_at LIMIT 1"#,
+        )
+        .bind(tenant_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(map_db_error)?,
+    };
+    let (target_id, old_email) = target.ok_or(ApiError::NotFound)?;
+    let hash = match &new_password {
+        Some(password) => Some(hrms_security::hash_password(password)?),
+        None => None,
+    };
+    let mut tx = pool.begin().await.map_err(map_db_error)?;
+    if let Some(email) = &new_email {
+        sqlx::query("UPDATE auth.users SET email = $1 WHERE id = $2 AND tenant_id = $3")
+            .bind(email)
+            .bind(target_id)
+            .bind(tenant_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| match &e {
+                sqlx::Error::Database(db_err) if db_err.code().as_deref() == Some("23505") => {
+                    ApiError::Conflict(
+                        "another account in this tenant already uses that email".into(),
+                    )
+                }
+                _ => map_db_error(e),
+            })?;
+    }
+    if let Some(name) = &full_name {
+        sqlx::query("UPDATE auth.users SET full_name = $1 WHERE id = $2 AND tenant_id = $3")
+            .bind(name)
+            .bind(target_id)
+            .bind(tenant_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+    }
+    if let Some(hash) = &hash {
+        sqlx::query(
+            "UPDATE auth.users SET password_hash = $1, password_changed_at = now(),
+                failed_attempts = 0, locked_until = NULL
+             WHERE id = $2 AND tenant_id = $3",
+        )
+        .bind(hash)
+        .bind(target_id)
+        .bind(tenant_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        sqlx::query("UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+            .bind(target_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+    }
+    tx.commit().await.map_err(map_db_error)?;
+    let (email, name): (String, String) =
+        sqlx::query_as("SELECT email, full_name FROM auth.users WHERE id = $1 AND tenant_id = $2")
+            .bind(target_id)
+            .bind(tenant_id)
+            .fetch_one(&pool)
+            .await
+            .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.tenant_admin.updated",
+        tenant_id,
+        serde_json::json!({
+            "from_email": old_email,
+            "email": email,
+            "email_changed": new_email.is_some(),
+            "name_changed": full_name.is_some(),
+            "password_changed": hash.is_some(),
+        }),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "tenant_slug": body.tenant_slug,
+        "user_id": target_id,
+        "email": email,
+        "full_name": name,
+        "password_changed": hash.is_some(),
+    }))))
+}
+
 async fn platform_service_health(
     user: AuthUser,
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<Vec<ServiceHealthRow>>>> {
     require_platform(&user, &db).await?;
+    // Services publish on the host; inside a container localhost is this
+    // process, so probes must leave via the host gateway (same rule as
+    // tenant provisioning). SERVICE_PROBE_HOST overrides for other topologies.
+    let probe_host = std::env::var("SERVICE_PROBE_HOST").unwrap_or_else(|_| {
+        if std::path::Path::new("/.dockerenv").exists() {
+            "host.docker.internal".into()
+        } else {
+            "localhost".into()
+        }
+    });
     let mut rows = Vec::with_capacity(SERVICES.len());
     for (name, port) in SERVICES {
-        // Local dev and docker-compose both expose services on localhost.
-        let url = format!("http://localhost:{port}/health/live");
+        let url = format!("http://{probe_host}:{port}/health/live");
         let probe =
             tokio::time::timeout(std::time::Duration::from_millis(800), reqwest::get(&url)).await;
         let status = match probe {
@@ -496,11 +983,288 @@ async fn platform_service_health(
         rows.push(ServiceHealthRow {
             service: name,
             port: *port,
-            url: format!("http://localhost:{port}"),
+            url: format!("http://{probe_host}:{port}"),
             status,
         });
     }
     Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Subscription lifecycle worker (spawned from main, ticks every minute):
+/// expires trials, cancels at period end, and renews active subscriptions by
+/// issuing the next invoice and extending the period. Free plans (price 0)
+/// renew without an invoice.
+pub async fn subscription_lifecycle_tick(db: &Db) {
+    // Expired trials.
+    if let Ok(rows) = sqlx::query_as::<_, (Uuid, String)>(
+        "UPDATE shared.tenant_subscription_plans SET status = 'expired', updated_at = now() \
+         WHERE status = 'trial' AND trial_ends_at IS NOT NULL AND trial_ends_at < now() \
+         RETURNING tenant_id, plan",
+    )
+    .fetch_all(db)
+    .await
+    {
+        for (tenant_id, plan) in rows {
+            tracing::info!(%tenant_id, %plan, "trial expired by lifecycle worker");
+            let _ = sqlx::query(
+                "INSERT INTO shared.platform_audit_logs (actor_id, action, target_type, target_id, metadata) \
+                 VALUES (NULL, 'platform.subscription.trial_expired', 'organisation', $1, $2)",
+            )
+            .bind(tenant_id)
+            .bind(serde_json::json!({ "plan": plan }))
+            .execute(db)
+            .await;
+        }
+    }
+
+    // Period-end handling for active subscriptions.
+    let due: Vec<(Uuid, String, bool, Option<chrono::DateTime<Utc>>)> = sqlx::query_as(
+        r#"SELECT s.tenant_id, s.plan, s.cancel_at_period_end, s.period_ends_at
+           FROM shared.tenant_subscription_plans s
+           WHERE s.status = 'active' AND s.period_ends_at IS NOT NULL AND s.period_ends_at < now()
+           LIMIT 100"#,
+    )
+    .fetch_all(db)
+    .await
+    .unwrap_or_default();
+
+    for (tenant_id, plan, cancel_at_end, period_end) in due {
+        if cancel_at_end {
+            let _ = sqlx::query(
+                "UPDATE shared.tenant_subscription_plans SET status = 'cancelled', updated_at = now() WHERE tenant_id = $1 AND status = 'active'",
+            )
+            .bind(tenant_id)
+            .execute(db)
+            .await;
+            let _ = sqlx::query(
+                "INSERT INTO shared.platform_audit_logs (actor_id, action, target_type, target_id, metadata) \
+                 VALUES (NULL, 'platform.subscription.cancelled_at_period_end', 'organisation', $1, $2)",
+            )
+            .bind(tenant_id)
+            .bind(serde_json::json!({ "plan": plan }))
+            .execute(db)
+            .await;
+            continue;
+        }
+        let Some(period_end) = period_end else {
+            continue;
+        };
+        let pricing: Option<(i32, String, String)> = sqlx::query_as(
+            "SELECT price_cents, currency, interval FROM shared.subscription_plans WHERE code = $1",
+        )
+        .bind(&plan)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten();
+        let (price_cents, currency, interval) =
+            pricing.unwrap_or_else(|| (0, "INR".into(), "month".into()));
+        let next_end = match interval.as_str() {
+            "year" => period_end + chrono::Duration::days(365),
+            "week" => period_end + chrono::Duration::days(7),
+            "day" => period_end + chrono::Duration::days(1),
+            _ => period_end + chrono::Duration::days(30),
+        };
+        let mut tx = match db.begin().await {
+            Ok(tx) => tx,
+            Err(_) => continue,
+        };
+        if price_cents > 0 {
+            let _ = sqlx::query(
+                r#"INSERT INTO shared.subscription_invoices (tenant_id, plan, amount, currency, status, provider, reference, due_date)
+                   VALUES ($1, $2, $3::numeric / 100, $4, 'issued', 'manual', 'auto-renewal', CURRENT_DATE + 7)"#,
+            )
+            .bind(tenant_id)
+            .bind(&plan)
+            .bind(price_cents)
+            .bind(&currency)
+            .execute(&mut *tx)
+            .await;
+        }
+        let _ = sqlx::query(
+            "UPDATE shared.tenant_subscription_plans SET period_ends_at = $2, updated_at = now() WHERE tenant_id = $1 AND status = 'active'",
+        )
+        .bind(tenant_id)
+        .bind(next_end)
+        .execute(&mut *tx)
+        .await;
+        let _ = tx.commit().await;
+        let _ = sqlx::query(
+            "INSERT INTO shared.platform_audit_logs (actor_id, action, target_type, target_id, metadata) \
+             VALUES (NULL, 'platform.subscription.renewed', 'organisation', $1, $2)",
+        )
+        .bind(tenant_id)
+        .bind(serde_json::json!({ "plan": plan, "invoice_amount_cents": price_cents }))
+        .execute(db)
+        .await;
+    }
+}
+
+/// Real SaaS aggregates for the platform dashboard. Every number is a live
+/// count over control-plane tables; a failed query is an error, never a zero.
+async fn platform_dashboard_stats(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require_platform(&user, &db).await?;
+    let stats: serde_json::Value = sqlx::query_scalar(
+        r#"SELECT json_build_object(
+            'tenants_total', (SELECT count(*) FROM org.tenants WHERE slug <> 'platform'),
+            'tenants_active', (SELECT count(*) FROM org.tenants WHERE status = 'active' AND slug <> 'platform'),
+            'tenants_suspended', (SELECT count(*) FROM org.tenants WHERE status = 'suspended'),
+            'tenants_by_lifecycle', COALESCE((SELECT json_object_agg(lifecycle_state, n) FROM (
+                SELECT lifecycle_state, count(*)::text AS n FROM org.tenants
+                WHERE slug <> 'platform' GROUP BY lifecycle_state) s), '{}'::json),
+            'tenants_new_30d', (SELECT count(*) FROM org.tenants WHERE slug <> 'platform' AND registered_at > now() - interval '30 days'),
+            'provisioning_failed', (SELECT count(*) FROM shared.provisioning_jobs WHERE status = 'failed'),
+            'provisioning_pending', (SELECT count(*) FROM shared.provisioning_jobs WHERE status IN ('pending','running','validating','provisioning_server','applying_migrations','verifying')),
+            'subscriptions_active', (SELECT count(*) FROM shared.tenant_subscription_plans WHERE status = 'active'),
+            'mrr_cents', COALESCE((SELECT sum(p.price_cents) FROM shared.tenant_subscription_plans s
+                JOIN shared.subscription_plans p ON p.code = s.plan
+                WHERE s.status = 'active' AND p.interval = 'month'), 0),
+            'arr_cents', COALESCE((SELECT sum(p.price_cents) * 12 FROM shared.tenant_subscription_plans s
+                JOIN shared.subscription_plans p ON p.code = s.plan
+                WHERE s.status = 'active' AND p.interval = 'month'), 0)
+                + COALESCE((SELECT sum(p.price_cents) FROM shared.tenant_subscription_plans s
+                JOIN shared.subscription_plans p ON p.code = s.plan
+                WHERE s.status = 'active' AND p.interval = 'year'), 0),
+            'module_activations', (SELECT count(*) FROM shared.tenant_module_assignments WHERE enabled),
+            'subscriptions_trial', (SELECT count(*) FROM shared.tenant_subscription_plans WHERE status = 'trial'),
+            'subscriptions_expired', (SELECT count(*) FROM shared.tenant_subscription_plans WHERE status = 'expired'),
+            'renewals_due_14d', (SELECT count(*) FROM shared.tenant_subscription_plans
+                WHERE period_ends_at IS NOT NULL AND period_ends_at <= now() + interval '14 days' AND period_ends_at > now() - interval '7 days'),
+            'invoices_paid_cents', COALESCE((SELECT sum(amount) FROM shared.subscription_payments WHERE status = 'recorded'), 0),
+            'invoices_outstanding', (SELECT count(*) FROM shared.subscription_invoices WHERE status = 'issued'),
+            'invoices_failed', (SELECT count(*) FROM shared.subscription_invoices WHERE status = 'failed'),
+            'invoices_overdue_amount', COALESCE((SELECT sum(amount) FROM shared.subscription_invoices WHERE status = 'issued' AND due_date < CURRENT_DATE), 0),
+            'modules_available', (SELECT count(*) FROM shared.product_modules WHERE enabled),
+            'module_requests_pending', (SELECT count(*) FROM shared.module_requests WHERE status = 'pending'),
+            'servers_total', (SELECT count(*) FROM shared.database_servers),
+            'servers_healthy', (SELECT count(*) FROM shared.database_servers WHERE status = 'active'),
+            'tenant_databases', (SELECT count(*) FROM shared.tenant_databases WHERE status = 'active'),
+            'storage_bytes', COALESCE((SELECT sum(value) FROM shared.tenant_resource_usage WHERE metric = 'database_size_bytes'), 0),
+            'support_open', (SELECT count(*) FROM shared.support_tickets WHERE status NOT IN ('closed','resolved')),
+            'incidents_open', (SELECT count(*) FROM shared.platform_incidents WHERE status <> 'resolved'),
+            'migrations_failed', (SELECT count(*) FROM shared.tenant_migration_runs WHERE status = 'failed')
+        )"#,
+    )
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(stats)))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct PlatformIncidentRow {
+    id: Uuid,
+    title: String,
+    severity: String,
+    status: String,
+    service: Option<String>,
+    detail: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+async fn list_platform_incidents(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<PlatformIncidentRow>>>> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, PlatformIncidentRow>(
+        "SELECT id, title, severity, status, service, detail, created_at FROM shared.platform_incidents ORDER BY created_at DESC LIMIT 100",
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+#[derive(Deserialize)]
+struct CreateIncidentRequest {
+    title: String,
+    #[serde(default)]
+    severity: Option<String>,
+    service: Option<String>,
+    detail: Option<String>,
+}
+
+async fn create_platform_incident(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<CreateIncidentRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<PlatformIncidentRow>>)> {
+    require_platform(&user, &db).await?;
+    let severity = body.severity.as_deref().unwrap_or("minor");
+    if !matches!(severity, "minor" | "major" | "critical") {
+        return Err(ApiError::Validation(
+            "severity must be minor, major or critical".into(),
+        ));
+    }
+    let row = sqlx::query_as::<_, PlatformIncidentRow>(
+        r#"INSERT INTO shared.platform_incidents (title, severity, service, detail, created_by)
+           VALUES ($1,$2,$3,$4,$5)
+           RETURNING id, title, severity, status, service, detail, created_at"#,
+    )
+    .bind(non_empty(&body.title, "title")?)
+    .bind(severity)
+    .bind(&body.service)
+    .bind(&body.detail)
+    .bind(user.user_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.incident_created",
+        row.id,
+        serde_json::json!({ "title": row.title }),
+    )
+    .await;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+#[derive(Deserialize)]
+struct UpdateIncidentRequest {
+    status: String,
+}
+
+async fn update_platform_incident(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<UpdateIncidentRequest>,
+) -> ApiResult<Json<ApiResponse<PlatformIncidentRow>>> {
+    require_platform(&user, &db).await?;
+    if !matches!(body.status.as_str(), "acknowledged" | "resolved" | "open") {
+        return Err(ApiError::Validation(
+            "status must be open, acknowledged or resolved".into(),
+        ));
+    }
+    let row = sqlx::query_as::<_, PlatformIncidentRow>(
+        r#"UPDATE shared.platform_incidents
+           SET status = $2, acknowledged_by = CASE WHEN $2 = 'acknowledged' THEN $3 ELSE acknowledged_by END,
+               resolved_at = CASE WHEN $2 = 'resolved' THEN now() ELSE resolved_at END,
+               updated_at = now()
+           WHERE id = $1
+           RETURNING id, title, severity, status, service, detail, created_at"#,
+    )
+    .bind(id)
+    .bind(&body.status)
+    .bind(user.user_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.incident_updated",
+        id,
+        serde_json::json!({ "status": body.status }),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(row)))
 }
 
 /// Liveness: process up only. readyz verifies the database.

@@ -31,7 +31,7 @@ export const RULE_SCOPES: { id: RuleScope; label: string; color: ChipColor }[] =
   { id: "file", label: "File type", color: "cyan" },
 ];
 
-export const RULE_PROJECTS = ["acme-web", "acme-mobile", "design-system"];
+export const RULE_PROJECTS = ["ABC-web", "ABC-mobile", "design-system"];
 
 export const RULES: Rule[] = [
   {
@@ -53,7 +53,7 @@ export const RULES: Rule[] = [
     title: "Server components first",
     body: "Keep components on the server unless they need state, effects or browser APIs.",
     scope: "project",
-    target: "acme-web",
+    target: "ABC-web",
     enabled: true,
   },
   {
@@ -69,7 +69,7 @@ export const RULES: Rule[] = [
     title: "Test every bug fix",
     body: "Write a failing test that reproduces the bug before changing any code.",
     scope: "project",
-    target: "acme-mobile",
+    target: "ABC-mobile",
     enabled: false,
   },
 ];

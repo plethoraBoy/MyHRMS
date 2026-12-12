@@ -189,7 +189,7 @@ export function PayrollView() {
       header: "",
       cell: (run) => (
         <div className="flex gap-1">
-          <Button variant="ghost" size="xs" onClick={() => setViewRunId(run.id)}>
+          <Button variant="secondary" size="xs" onClick={() => setViewRunId(run.id)}>
             View
           </Button>
           {canProcess && run.status === "draft" && (
@@ -230,7 +230,7 @@ export function PayrollView() {
       id: "actions",
       header: "",
       cell: (row) => (
-        <Button variant="ghost" size="xs" onClick={() => setViewSlipId(row.id)}>
+        <Button variant="secondary" size="xs" onClick={() => setViewSlipId(row.id)}>
           View
         </Button>
       ),
@@ -343,6 +343,7 @@ export function PayrollView() {
                 }
               >
                 <DataTable
+                  flush
                   aria-label="Salary components"
                   columns={componentColumns}
                   rows={components.data?.data ?? []}

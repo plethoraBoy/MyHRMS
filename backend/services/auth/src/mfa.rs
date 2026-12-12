@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-pub const ISSUER: &str = "Dorcos HR";
+pub const ISSUER: &str = "MyHRMS";
 pub const RECOVERY_CODE_COUNT: usize = 10;
 
 pub fn routes() -> Router {

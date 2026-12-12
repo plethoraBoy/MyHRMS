@@ -70,7 +70,7 @@ export const PLUGIN_CATALOG: Plugin[] = [
   {
     id: "screenshot",
     name: "Screenshot to component",
-    publisher: "Acme Labs",
+    publisher: "ABC Labs",
     version: "1.8.0",
     description: "Turns a screenshot into a component built from your design system.",
     icon: RiScreenshot2Line,
@@ -100,7 +100,7 @@ export const PLUGIN_CATALOG: Plugin[] = [
   {
     id: "changelog",
     name: "Changelog writer",
-    publisher: "Acme Labs",
+    publisher: "ABC Labs",
     version: "1.2.2",
     description: "Drafts release notes from merged pull requests.",
     icon: RiFileList3Line,
@@ -120,7 +120,7 @@ export const PLUGIN_CATALOG: Plugin[] = [
   {
     id: "a11y-audit",
     name: "Accessibility audit",
-    publisher: "Acme Labs",
+    publisher: "ABC Labs",
     version: "1.4.0",
     description: "Checks contrast, labels and keyboard paths on every page.",
     icon: RiEyeLine,
@@ -180,7 +180,7 @@ export const PLUGIN_CATALOG: Plugin[] = [
   {
     id: "profiler",
     name: "Performance profiler",
-    publisher: "Acme Labs",
+    publisher: "ABC Labs",
     version: "2.0.0",
     description: "Records page loads and points at the slowest components.",
     icon: RiDashboard3Line,

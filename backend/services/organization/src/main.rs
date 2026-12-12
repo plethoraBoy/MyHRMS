@@ -12,6 +12,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let internal_token = std::env::var("INTERNAL_SERVICE_TOKEN")
         .expect("INTERNAL_SERVICE_TOKEN must be set (see .env.example)");
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    // Subscription lifecycle: trial expiry, period-end cancellation, renewals.
+    let lifecycle_db = db.clone();
+    tokio::spawn(async move {
+        loop {
+            api::subscription_lifecycle_tick(&lifecycle_db).await;
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    });
     let app = api::router(db, jwt, internal_token).layer(axum::Extension(pools));
     let addr = bind_addr("0.0.0.0:8082");
     let listener = tokio::net::TcpListener::bind(&addr).await?;

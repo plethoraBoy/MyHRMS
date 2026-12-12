@@ -4,12 +4,13 @@ mod dto;
 mod health;
 mod internal;
 mod session;
+mod sso;
 
 use axum::Router;
 use axum::extract::Extension;
 use axum::routing::{delete, get, patch, post};
 use chrono::{DateTime, Utc};
-use hrms_common::ApiResult;
+use hrms_common::{ApiError, ApiResult};
 use hrms_database::{Db, map_db_error};
 use hrms_security::{InternalToken, JwtConfig};
 use uuid::Uuid;
@@ -69,6 +70,22 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             delete(access::revoke_role),
         )
         .route(
+            "/api/v1/auth/access/invites",
+            post(access::create_invite),
+        )
+        .route(
+            "/api/v1/auth/access/invites/accept",
+            post(access::accept_invite),
+        )
+        .route(
+            "/api/v1/auth/access/users/{id}/status",
+            axum::routing::patch(access::set_user_status),
+        )
+        .route(
+            "/api/v1/auth/access/users/{id}/sessions",
+            axum::routing::delete(access::revoke_user_sessions),
+        )
+        .route(
             "/api/v1/auth/access/users/{id}/permissions",
             post(access::grant_permission),
         )
@@ -81,6 +98,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             delete(access::revoke_permission),
         )
         .merge(crate::mfa::routes())
+        .merge(sso::routes())
         .route("/internal/users", post(internal::internal_create_user))
         .route(
             "/internal/users/{id}",
@@ -98,6 +116,48 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
         .layer(Extension(pools))
+}
+
+/// Real client address, forwarded by the gateway. The gateway overwrites any
+/// client-supplied value, so the last entry is the hop we trust.
+fn client_ip(headers: &axum::http::HeaderMap) -> Option<std::net::IpAddr> {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next_back())
+        .map(str::trim)
+        .and_then(|value| value.parse().ok())
+}
+
+/// Enforces a tenant's optional sign-in allowlist (`security.ip_allowlist` in
+/// org.tenant_settings, addresses or CIDR ranges). Fails closed when the list
+/// is set but the caller's address cannot be determined.
+async fn enforce_ip_allowlist(
+    db: &Db,
+    tenant_id: Uuid,
+    headers: &axum::http::HeaderMap,
+) -> ApiResult<()> {
+    let allowlist: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM org.tenant_settings WHERE tenant_id = $1 AND key = 'security.ip_allowlist'",
+    )
+    .bind(tenant_id)
+    .fetch_optional(db)
+    .await
+    .map_err(map_db_error)?;
+    let Some(allowlist) = allowlist.filter(|value| !value.trim().is_empty()) else {
+        return Ok(());
+    };
+    match client_ip(headers) {
+        Some(ip) if crate::policy::ip_allowed(ip, &allowlist) => Ok(()),
+        Some(ip) => {
+            tracing::warn!(%ip, %tenant_id, "sign-in blocked by the tenant IP allowlist");
+            Err(ApiError::Forbidden)
+        }
+        None => {
+            tracing::warn!(%tenant_id, "tenant IP allowlist is set but the client IP is unknown");
+            Err(ApiError::Forbidden)
+        }
+    }
 }
 
 /// Opaque, single-use refresh token. The tenant id prefix lets the server find

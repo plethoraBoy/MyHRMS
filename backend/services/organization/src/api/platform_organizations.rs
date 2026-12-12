@@ -6,6 +6,13 @@ pub(super) struct PlatformOrganization {
     name: String,
     slug: String,
     status: String,
+    lifecycle_state: String,
+    region: Option<String>,
+    timezone: String,
+    locale: String,
+    currency: String,
+    billing_contact_email: Option<String>,
+    plan: Option<String>,
     db_name: Option<String>,
     db_status: Option<String>,
     last_error: Option<String>,
@@ -17,12 +24,41 @@ pub(super) struct PlatformOrganization {
 }
 
 #[derive(Debug, Deserialize)]
+pub(super) struct OrganizationListQuery {
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub db_status: Option<String>,
+    #[serde(default)]
+    pub search: Option<String>,
+    #[serde(default)]
+    pub page: Option<i64>,
+    #[serde(default)]
+    pub per_page: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct OrganizationUpdateRequest {
+    pub name: Option<String>,
+    pub billing_contact_email: Option<String>,
+    pub region: Option<String>,
+    pub timezone: Option<String>,
+    pub locale: Option<String>,
+    pub currency: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub(super) struct CreateOrganizationRequest {
     name: String,
     slug: String,
     admin_email: String,
     admin_full_name: String,
     admin_password: String,
+    /// Subscription plan code; defaults to "standard".
+    #[serde(default)]
+    plan: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -31,7 +67,9 @@ pub(super) struct OrganizationStatusRequest {
 }
 
 pub(super) const PLATFORM_ORGANIZATION_SELECT: &str = r#"
-    SELECT t.id, t.name, t.slug, t.status,
+    SELECT t.id, t.name, t.slug, t.status, t.lifecycle_state,
+           t.region, t.timezone, t.locale, t.currency, t.billing_contact_email,
+           sp.plan,
            d.db_name, d.status AS db_status, d.last_error,
            s.provider AS server_provider, s.host AS server_host,
            s.port AS server_port, s.status AS server_status,
@@ -39,20 +77,154 @@ pub(super) const PLATFORM_ORGANIZATION_SELECT: &str = r#"
     FROM org.tenants t
     LEFT JOIN shared.tenant_databases d ON d.tenant_id = t.id
     LEFT JOIN shared.database_servers s ON s.tenant_id = t.id
+    LEFT JOIN shared.tenant_subscription_plans sp ON sp.tenant_id = t.id
 "#;
 
 pub(super) async fn list_platform_organizations(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    axum::extract::Query(query): axum::extract::Query<OrganizationListQuery>,
 ) -> ApiResult<Json<ApiResponse<Vec<PlatformOrganization>>>> {
     require_platform(&user, &db).await?;
+    let per_page = query.per_page.unwrap_or(200).clamp(1, 500);
+    let page = query.page.unwrap_or(1).max(1);
+    let search = query
+        .search
+        .as_ref()
+        .map(|s| format!("%{}%", s.to_lowercase()));
+    let total: i64 = sqlx::query_scalar(
+        r#"SELECT count(*) FROM org.tenants t
+           LEFT JOIN shared.tenant_databases d ON d.tenant_id = t.id
+           LEFT JOIN shared.tenant_subscription_plans sp ON sp.tenant_id = t.id
+           WHERE ($1::text IS NULL OR t.status = $1)
+             AND ($2::text IS NULL OR sp.plan = $2)
+             AND ($3::text IS NULL OR d.status = $3)
+             AND ($4::text IS NULL OR lower(t.name) LIKE $4 OR lower(t.slug) LIKE $4)"#,
+    )
+    .bind(&query.status)
+    .bind(&query.plan)
+    .bind(&query.db_status)
+    .bind(&search)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
     let rows = sqlx::query_as::<_, PlatformOrganization>(sqlx::AssertSqlSafe(format!(
-        "{PLATFORM_ORGANIZATION_SELECT} ORDER BY t.created_at"
+        "{PLATFORM_ORGANIZATION_SELECT}
+         WHERE ($1::text IS NULL OR t.status = $1)
+           AND ($2::text IS NULL OR sp.plan = $2)
+           AND ($3::text IS NULL OR d.status = $3)
+           AND ($4::text IS NULL OR lower(t.name) LIKE $4 OR lower(t.slug) LIKE $4)
+         ORDER BY t.created_at DESC LIMIT $5 OFFSET $6"
     )))
+    .bind(&query.status)
+    .bind(&query.plan)
+    .bind(&query.db_status)
+    .bind(&search)
+    .bind(per_page)
+    .bind((page - 1) * per_page)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
-    Ok(Json(ApiResponse::new(rows)))
+    Ok(Json(ApiResponse {
+        data: rows,
+        meta: Some(serde_json::json!({ "total": total, "page": page, "per_page": per_page })),
+    }))
+}
+
+/// Edit tenant profile/configuration. The slug, status and lifecycle are not
+/// editable here (status has its own guarded endpoint).
+pub(super) async fn update_platform_organization(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<OrganizationUpdateRequest>,
+) -> ApiResult<Json<ApiResponse<PlatformOrganization>>> {
+    require_platform(&user, &db).await?;
+    if let Some(email) = &body.billing_contact_email {
+        if !email.is_empty() && !email.contains('@') {
+            return Err(ApiError::Validation(
+                "billing_contact_email must be a valid email".into(),
+            ));
+        }
+    }
+    if let Some(currency) = &body.currency {
+        let c = currency.trim().to_uppercase();
+        if c.len() != 3 || !c.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return Err(ApiError::Validation(
+                "currency must be a 3-letter code".into(),
+            ));
+        }
+    }
+    let updated = sqlx::query(
+        r#"UPDATE org.tenants SET
+              name = COALESCE($2, name),
+              billing_contact_email = COALESCE($3, billing_contact_email),
+              region = COALESCE($4, region),
+              timezone = COALESCE($5, timezone),
+              locale = COALESCE($6, locale),
+              currency = COALESCE($7, currency)
+           WHERE id = $1"#,
+    )
+    .bind(id)
+    .bind(
+        body.name
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty()),
+    )
+    .bind(
+        body.billing_contact_email
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty()),
+    )
+    .bind(
+        body.region
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty()),
+    )
+    .bind(
+        body.timezone
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty()),
+    )
+    .bind(
+        body.locale
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty()),
+    )
+    .bind(
+        body.currency
+            .as_deref()
+            .map(|v| v.trim().to_uppercase())
+            .filter(|v| !v.is_empty()),
+    )
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?
+    .rows_affected();
+    if updated == 0 {
+        return Err(ApiError::NotFound);
+    }
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.organisation.updated",
+        id,
+        serde_json::json!({ "name": body.name }),
+    )
+    .await;
+    let row = sqlx::query_as::<_, PlatformOrganization>(sqlx::AssertSqlSafe(format!(
+        "{PLATFORM_ORGANIZATION_SELECT} WHERE t.id = $1"
+    )))
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(row)))
 }
 
 pub(super) async fn platform_organization(
@@ -80,6 +252,13 @@ pub(super) async fn create_platform_organization(
     require_platform(&user, &db).await?;
     let name = non_empty(&body.name, "name")?.to_owned();
     let slug = validate_slug(&body.slug)?;
+    ensure_provisionable(&slug)?;
+    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    if slug == platform_slug {
+        return Err(ApiError::Validation(
+            "that slug is reserved for the platform tenant".into(),
+        ));
+    }
     let email = non_empty(&body.admin_email, "admin_email")?.to_lowercase();
     let admin_name = non_empty(&body.admin_full_name, "admin_full_name")?.to_owned();
     if !email.contains('@') || body.admin_password.len() < 12 {
@@ -87,9 +266,28 @@ pub(super) async fn create_platform_organization(
             "valid admin email and 12+ character password required".into(),
         ));
     }
+    let plan = body
+        .plan
+        .as_deref()
+        .map(str::trim)
+        .filter(|plan| !plan.is_empty())
+        .unwrap_or("standard")
+        .to_lowercase();
+    let plan_ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM shared.subscription_plans WHERE code = $1 AND status <> 'archived')",
+    )
+    .bind(&plan)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    if !plan_ok {
+        return Err(ApiError::Validation(format!(
+            "unknown or archived subscription plan '{plan}'"
+        )));
+    }
 
     let tenant_id: Uuid =
-        sqlx::query_scalar("INSERT INTO org.tenants (name, slug) VALUES ($1, $2) RETURNING id")
+        sqlx::query_scalar("INSERT INTO org.tenants (name, slug, lifecycle_state) VALUES ($1, $2, 'registered') RETURNING id")
             .bind(&name)
             .bind(&slug)
             .fetch_one(&db)
@@ -101,6 +299,10 @@ pub(super) async fn create_platform_organization(
                 _ => map_db_error(e),
             })?;
 
+    let _ = sqlx::query("UPDATE org.tenants SET lifecycle_state = 'provisioning' WHERE id = $1")
+        .bind(tenant_id)
+        .execute(&db)
+        .await;
     let tenant_url = provision_tenant_database(&db, tenant_id, &slug).await?;
 
     let admin_result = create_tenant_admin(
@@ -130,10 +332,19 @@ pub(super) async fn create_platform_organization(
         return Err(error);
     }
 
-    // New organisations start on the standard plan; operators can change it.
+    // The operator picks the plan at creation (standard by default); it can
+    // still be changed later from Billing & Subscriptions.
     let _ = sqlx::query(
         "INSERT INTO shared.tenant_subscription_plans (tenant_id, plan, status, limits)
-         VALUES ($1, 'standard', 'active', '{}') ON CONFLICT (tenant_id) DO NOTHING",
+         VALUES ($1, $2, 'active', '{}') ON CONFLICT (tenant_id) DO NOTHING",
+    )
+    .bind(tenant_id)
+    .bind(&plan)
+    .execute(&db)
+    .await;
+    // Provisioning + initial admin succeeded: the tenant may go active.
+    let _ = sqlx::query(
+        "UPDATE org.tenants SET lifecycle_state = 'active', provisioned_at = now() WHERE id = $1",
     )
     .bind(tenant_id)
     .execute(&db)
@@ -297,13 +508,20 @@ pub(super) async fn set_platform_organization_status(
         }
     }
     let mut tx = db.begin().await.map_err(map_db_error)?;
-    let updated = sqlx::query("UPDATE org.tenants SET status = $2 WHERE id = $1")
-        .bind(id)
-        .bind(&status)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_db_error)?
-        .rows_affected();
+    // Lifecycle follows the org status so the two never drift apart.
+    let updated = sqlx::query(
+        "UPDATE org.tenants SET status = $2,
+            lifecycle_state = CASE WHEN $2 = 'suspended' THEN 'suspended'
+                                   WHEN lifecycle_state = 'suspended' THEN 'active'
+                                   ELSE lifecycle_state END
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&status)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?
+    .rows_affected();
     if updated == 0 {
         return Err(ApiError::NotFound);
     }

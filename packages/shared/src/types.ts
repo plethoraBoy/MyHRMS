@@ -484,6 +484,7 @@ export interface AccessUserRow {
   email: string;
   full_name: string;
   status: string;
+  mfa_enabled: boolean;
   roles: string[];
   extra_permissions: string[];
 }
@@ -492,6 +493,7 @@ export interface AccessRoleRow {
   name: string;
   permissions: string[];
   is_custom: boolean;
+  label: string | null;
 }
 
 export interface AccessPermissionRow {
@@ -518,6 +520,13 @@ export interface PlatformOrganization {
   name: string;
   slug: string;
   status: string;
+  lifecycle_state?: string;
+  region?: string | null;
+  timezone?: string;
+  locale?: string;
+  currency?: string;
+  billing_contact_email?: string | null;
+  plan?: string | null;
   db_name: string | null;
   db_status: string | null;
   last_error: string | null;
@@ -579,6 +588,9 @@ export interface SubscriptionRow {
   plan: string;
   status: string;
   limits: Record<string, unknown>;
+  trial_ends_at?: string | null;
+  period_ends_at?: string | null;
+  cancel_at_period_end?: boolean;
   updated_at: string;
 }
 

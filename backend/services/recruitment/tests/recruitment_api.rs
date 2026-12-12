@@ -64,14 +64,14 @@ async fn send(
 }
 
 async fn seed_company(db: &PgPool, tenant: Uuid) -> Uuid {
-    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Acme', $2)")
+    sqlx::query("INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'ABC', $2)")
         .bind(tenant)
-        .bind(format!("acme-{tenant}"))
+        .bind(format!("ABC-{tenant}"))
         .execute(db)
         .await
         .unwrap();
     sqlx::query_scalar(
-        "INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1,'Acme','IN') RETURNING id",
+        "INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1,'ABC','IN') RETURNING id",
     )
     .bind(tenant)
     .fetch_one(db)

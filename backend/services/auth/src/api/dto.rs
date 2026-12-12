@@ -58,6 +58,16 @@ pub struct CreateUserRequest {
 pub struct AuditQuery {
     #[serde(flatten)]
     pub page: PageRequest,
+    #[serde(default)]
+    pub actor_id: Option<Uuid>,
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub entity_type: Option<String>,
+    #[serde(default)]
+    pub from: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default)]
+    pub to: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Debug, Serialize, FromRow)]
@@ -66,6 +76,7 @@ pub(super) struct AccessUserRow {
     pub email: String,
     pub full_name: String,
     pub status: String,
+    pub mfa_enabled: bool,
     pub roles: Vec<String>,
     pub extra_permissions: Vec<String>,
 }
@@ -81,6 +92,7 @@ pub(super) struct RoleRow {
     pub name: String,
     pub permissions: Vec<String>,
     pub is_custom: bool,
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,6 +103,28 @@ pub(super) struct RoleBody {
 #[derive(Debug, Deserialize)]
 pub(super) struct PermissionBody {
     pub code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct UserStatusBody {
+    pub status: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct InviteCreate {
+    pub email: String,
+    #[serde(default)]
+    pub full_name: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct InviteAccept {
+    pub token: String,
+    pub password: String,
+    #[serde(default)]
+    pub full_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -132,6 +166,10 @@ pub(super) struct CreateRoleRequest {
 pub(super) struct UpdateRoleRequest {
     #[serde(default)]
     pub permissions: Vec<String>,
+    /// Display label for this workspace's copy of the role. `None` leaves the
+    /// current label untouched; an empty string clears it back to the code.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 #[derive(Serialize, FromRow)]

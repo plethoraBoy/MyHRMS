@@ -1,3 +1,5 @@
+use std::net::IpAddr;
+
 use chrono::{DateTime, Duration, Utc};
 
 pub const MAX_ATTEMPTS: i32 = 5;
@@ -14,6 +16,57 @@ pub fn after_failure(attempts: i32, now: DateTime<Utc>) -> (i32, Option<DateTime
         (attempts, Some(now + Duration::minutes(LOCK_MINUTES)))
     } else {
         (attempts, None)
+    }
+}
+
+/// Matches one client IP against a tenant allowlist of comma/space separated
+/// addresses or CIDR ranges ("203.0.113.10, 10.0.0.0/8, 2001:db8::/32").
+/// An empty allowlist allows everything; unparseable entries match nothing.
+pub fn ip_allowed(ip: IpAddr, allowlist: &str) -> bool {
+    let entries: Vec<&str> = allowlist
+        .split([',', ' ', '\n', '\t'])
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .collect();
+    entries.is_empty() || entries.iter().any(|entry| entry_matches(ip, entry))
+}
+
+fn entry_matches(ip: IpAddr, entry: &str) -> bool {
+    match entry.split_once('/') {
+        Some((network, prefix)) => {
+            let (Ok(network), Ok(prefix)) = (network.parse::<IpAddr>(), prefix.parse::<u8>())
+            else {
+                return false;
+            };
+            match (network, ip) {
+                (IpAddr::V4(net), IpAddr::V4(ip)) => {
+                    prefix <= 32
+                        && v4_mask(u32::from(net), prefix) == v4_mask(u32::from(ip), prefix)
+                }
+                (IpAddr::V6(net), IpAddr::V6(ip)) => {
+                    prefix <= 128
+                        && v6_mask(u128::from(net), prefix) == v6_mask(u128::from(ip), prefix)
+                }
+                _ => false,
+            }
+        }
+        None => entry.parse::<IpAddr>().is_ok_and(|allowed| allowed == ip),
+    }
+}
+
+fn v4_mask(value: u32, prefix: u8) -> u32 {
+    if prefix == 0 {
+        0
+    } else {
+        value & (u32::MAX << (32 - prefix))
+    }
+}
+
+fn v6_mask(value: u128, prefix: u8) -> u128 {
+    if prefix == 0 {
+        0
+    } else {
+        value & (u128::MAX << (128 - prefix))
     }
 }
 
@@ -34,5 +87,25 @@ mod tests {
     #[test]
     fn null_deadline_is_not_locked() {
         assert!(!is_locked(None, Utc::now()));
+    }
+
+    #[test]
+    fn allowlist_matches_exact_ips_and_cidr_ranges() {
+        let ip = "10.1.2.3".parse::<IpAddr>().unwrap();
+        assert!(ip_allowed(ip, ""));
+        assert!(ip_allowed(ip, "10.1.2.3"));
+        assert!(ip_allowed(ip, "10.0.0.0/8"));
+        assert!(ip_allowed(ip, " 192.168.0.0/16 , 10.1.2.3 "));
+        assert!(!ip_allowed(ip, "10.2.0.0/16"));
+        assert!(!ip_allowed(ip, "192.168.0.0/16"));
+        assert!(!ip_allowed(ip, "not-an-ip"));
+        // IPv6 exact + range, and families never cross-match.
+        let v6 = "2001:db8::5".parse::<IpAddr>().unwrap();
+        assert!(ip_allowed(v6, "2001:db8::/32"));
+        assert!(ip_allowed(v6, "2001:db8::5"));
+        assert!(!ip_allowed(v6, "10.0.0.0/8"));
+        assert!(!ip_allowed(ip, "2001:db8::/32"));
+        // /0 allows everything of that family.
+        assert!(ip_allowed(ip, "0.0.0.0/0"));
     }
 }

@@ -930,15 +930,15 @@ fn evaluate_module_inner<'a>(
         if let Some(enabled) = assignment {
             return Ok(enabled);
         }
-        let plan_row: Option<(String, String)> = sqlx::query_as(
-            "SELECT plan, status FROM shared.tenant_subscription_plans \
+        let plan_row: Option<(String, String, Option<chrono::DateTime<chrono::Utc>>, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
+            "SELECT plan, status, trial_ends_at, period_ends_at FROM shared.tenant_subscription_plans \
              WHERE tenant_id = $1",
         )
         .bind(tenant_id)
         .fetch_optional(master)
         .await
         .map_err(map_db_error)?;
-        let Some((plan, subscription_status)) = plan_row else {
+        let Some((plan, subscription_status, trial_ends_at, period_ends_at)) = plan_row else {
             // Legacy/bootstrap tenants predating subscription provisioning
             // have no plan row. Global state and explicit assignments above
             // still apply; treat the tenant as unconfigured rather than
@@ -946,7 +946,14 @@ fn evaluate_module_inner<'a>(
             // row (create + retry paths), so this is not a bypass for them.
             return Ok(true);
         };
-        if subscription_status != "active" {
+        let now = chrono::Utc::now();
+        let entitled = match subscription_status.as_str() {
+            "active" => period_ends_at.is_none_or(|end| end > now),
+            // A trial inside its window gets its plan's modules.
+            "trial" => trial_ends_at.is_none_or(|end| end > now),
+            _ => false,
+        };
+        if !entitled {
             return Ok(false);
         }
         let in_plan: bool = sqlx::query_scalar(

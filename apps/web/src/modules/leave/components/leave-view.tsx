@@ -181,7 +181,7 @@ export function LeaveView() {
       <LeaveAnalytics />
 
       <SectionCard title="My balances" description="A balance opens the first time you apply for that leave type.">
-        <div className="p-5 pt-0">
+        <div className="p-5 pt-4">
           {balances.isLoading ? (
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}
@@ -295,7 +295,7 @@ function LeaveDelegationsPanel() {
 
   return (
     <SectionCard title="Approval delegation" description="Hand your leave approvals to a delegate for a fixed window (e.g. while you are away).">
-      <div className="flex flex-col gap-4 p-5 pt-0">
+      <div className="flex flex-col gap-4 p-5 pt-4">
         <div className="grid gap-3 md:grid-cols-4">
           <Select label="Delegate" selectedKey={delegateId || "none"} onSelectionChange={(key) => setDelegateId(String(key) === "none" ? "" : String(key))}>
             <SelectItem id="none">Select employee</SelectItem>
@@ -327,12 +327,12 @@ function LeaveDelegationsPanel() {
         ) : (
           <ul className="flex flex-col gap-2">
             {mine.map((d) => (
-              <li key={d.id} className="flex items-center justify-between rounded-xl border border-border-primary-default p-3">
+              <li key={d.id} className="flex items-center justify-between rounded-xl border border-border-button-default p-3">
                 <span className="text-body-2-regular text-text-primary">
                   Delegate {d.delegate_user_id.slice(0, 8)} · {d.starts_on} → {d.ends_on}
                   {d.reason ? ` · ${d.reason}` : ""}
                 </span>
-                <Button variant="ghost" size="xs" disabled={remove.isPending} onClick={() => remove.mutate(d.id)}>
+                <Button variant="danger" size="xs" disabled={remove.isPending} onClick={() => remove.mutate(d.id)}>
                   Revoke
                 </Button>
               </li>
@@ -386,7 +386,7 @@ function ReviewAction({ row, onDone }: { row: LeaveApplication; onDone: () => vo
           {error && <p role="alert" className="mt-2 text-body-2-medium text-text-error-primary">{error}</p>}
         </ModalBody>
         <ModalFooter>
-          <Button variant="ghost" disabled={decide.isPending} leadingIcon={RiCloseLine} onClick={() => decide.mutate("reject")}>
+          <Button variant="danger" disabled={decide.isPending} leadingIcon={RiCloseLine} onClick={() => decide.mutate("reject")}>
             Reject
           </Button>
           <Button variant="primary" disabled={decide.isPending} leadingIcon={RiCheckLine} onClick={() => decide.mutate("approve")}>

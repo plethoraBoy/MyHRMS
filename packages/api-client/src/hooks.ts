@@ -319,10 +319,17 @@ export function useAccessPermissions(enabled = true) {
   return useQuery({ queryKey: ["access", "permissions"], queryFn: () => api.accessPermissions(), enabled });
 }
 
-export function usePlatformOrganizations(enabled = true) {
+export function usePlatformOrganizations(
+  paramsOrEnabled:
+    | boolean
+    | { status?: string; plan?: string; db_status?: string; search?: string; page?: number; per_page?: number } = {},
+  enabledArg = true,
+) {
+  const params = typeof paramsOrEnabled === "boolean" ? {} : paramsOrEnabled;
+  const enabled = typeof paramsOrEnabled === "boolean" ? paramsOrEnabled : enabledArg;
   return useQuery({
-    queryKey: ["platform", "organizations"],
-    queryFn: () => api.platformOrganizations(),
+    queryKey: ["platform", "organizations", params],
+    queryFn: () => api.platformOrganizations(params),
     enabled,
     refetchInterval: 5000,
   });
@@ -369,10 +376,13 @@ export function usePlatformDatabaseServers(enabled = true) {
   });
 }
 
-export function usePlatformAuditLogs(enabled = true) {
+export function usePlatformAuditLogs(
+  params: { actor_id?: string; action?: string; target_id?: string; from?: string; to?: string; page?: number; per_page?: number } = {},
+  enabled = true,
+) {
   return useQuery({
-    queryKey: ["platform", "audit-logs"],
-    queryFn: () => api.platformAuditLogs(),
+    queryKey: ["platform", "audit-logs", params],
+    queryFn: () => api.platformAuditLogs(params),
     enabled,
   });
 }
@@ -451,6 +461,23 @@ export function usePlatformAnnouncements(enabled = true) {
 
 export function useSessions(enabled = true) {
   return useQuery({ queryKey: ["auth", "sessions"], queryFn: () => api.sessions(), enabled });
+}
+
+export function usePlatformDashboardStats(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "dashboard-stats"],
+    queryFn: () => api.platformDashboardStats(),
+    enabled,
+    refetchInterval: 60_000,
+  });
+}
+
+export function usePlatformIncidents(enabled = true) {
+  return useQuery({
+    queryKey: ["platform", "incidents"],
+    queryFn: () => api.platformIncidents(),
+    enabled,
+  });
 }
 
 export function usePlatformServiceHealth(enabled = true) {

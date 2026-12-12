@@ -4,8 +4,8 @@
 #
 # Usage:
 #   powershell -File scripts/migrate-legacy-tenant.ps1 `
-#     -SourceContainer dorcos_hrms-postgres-1 -SourceDatabase legacy_fixture `
-#     -TargetContainer dorcos_hrms-postgres-1 -TargetDatabase target_fixture `
+#     -SourceContainer <project>-postgres-1 -SourceDatabase legacy_fixture `
+#     -TargetContainer <project>-postgres-1 -TargetDatabase target_fixture `
 #     -TenantId <uuid> [-ReconcileOnly] [-CheckpointFile path]
 #
 # Notes:

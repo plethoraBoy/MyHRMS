@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType, MouseEventHandler, ReactNode } from "react";
 
 import { buttonStyles } from "@workspace/ui/components/base/buttons/button";
 import { cx } from "@workspace/ui/utils/cx";
@@ -24,6 +24,7 @@ export function LinkButton({
   iconOnly = false,
   "aria-label": ariaLabel,
   className,
+  onClick,
   children,
 }: {
   href: string;
@@ -33,12 +34,14 @@ export function LinkButton({
   iconOnly?: boolean;
   "aria-label"?: string;
   className?: string;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
   children?: ReactNode;
 }) {
   return (
     <Link
       href={href}
       aria-label={ariaLabel}
+      onClick={onClick}
       className={cx(
         buttonStyles.base,
         buttonStyles.variant[variant],

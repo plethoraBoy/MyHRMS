@@ -20,8 +20,10 @@ import type { Row } from "./studio/studio-ui";
 const TABS = ["overview", "modules", "apis", "services", "features", "schema", "billing", "integrations", "releases"] as const;
 type Tab = (typeof TABS)[number];
 
-export function PlatformControlCenter() {
-  const [tab, setTab] = useState<Tab>("overview");
+export type StudioTab = (typeof TABS)[number];
+
+export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?: StudioTab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [modules, setModules] = useState<Row[]>([]);
   const [apis, setApis] = useState<Row[]>([]);
   const [services, setServices] = useState<Row[]>([]);
@@ -330,8 +332,8 @@ export function PlatformControlCenter() {
             testResult={testResult}
           />
         )}
-        {tab === "services" && <ServicesPanel services={services} />}
-        {tab === "features" && <FeaturesPanel features={features} onNew={openForm(setFeatureForm)} />}
+        {tab === "services" && <ServicesPanel services={services} mutate={mutate} />}
+        {tab === "features" && <FeaturesPanel features={features} onNew={openForm(setFeatureForm)} mutate={mutate} />}
         {tab === "schema" && (
           <SchemaPanel
             entities={entities}

@@ -37,7 +37,7 @@ export const GIT_PROVIDERS: GitProvider[] = [
     name: "GitHub",
     logo: { icon: RiGithubFill },
     pitch: "Push branches and open pull requests on GitHub.",
-    account: "acme-dev",
+    account: "ABC-dev",
     repositories: 12,
     connected: true,
   },
@@ -46,7 +46,7 @@ export const GIT_PROVIDERS: GitProvider[] = [
     name: "GitLab",
     logo: { brand: "gitlab" },
     pitch: "Push branches and open merge requests on GitLab.",
-    account: "acme-dev",
+    account: "ABC-dev",
     repositories: 4,
     connected: false,
   },
@@ -55,13 +55,13 @@ export const GIT_PROVIDERS: GitProvider[] = [
     name: "Bitbucket",
     logo: { brand: "bitbucket" },
     pitch: "Push branches and open pull requests on Bitbucket.",
-    account: "acme-dev",
+    account: "ABC-dev",
     repositories: 2,
     connected: false,
   },
 ];
 
-export const GIT_AUTHOR = { name: "Mertcan", email: "mertcan@acme.com" };
+export const GIT_AUTHOR = { name: "ABC Admin", email: "admin@abc-company.com" };
 
 export const GIT_BRANCH_PREFIX = "agent/";
 

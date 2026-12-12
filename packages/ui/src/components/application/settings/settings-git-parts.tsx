@@ -144,7 +144,7 @@ export function gitBranchPrefixError(prefix: string): string | null {
 /** A plain shape check, enough for a settings field. */
 export function gitEmailError(email: string): string | null {
   if (email.trim() === "") return "Enter an email for your commits.";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "Enter an email like name@acme.com.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "Enter an email like name@ABC.com.";
   return null;
 }
 

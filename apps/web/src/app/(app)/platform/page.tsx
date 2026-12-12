@@ -1,5 +1,5 @@
-import { PlatformControlCenter } from "@/modules/platform/components/platform-control-center";
+import { PlatformDashboard } from "@/modules/platform/components/platform-dashboard";
 
 export default function PlatformPage() {
-  return <PlatformControlCenter />;
+  return <PlatformDashboard />;
 }

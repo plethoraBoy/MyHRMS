@@ -74,6 +74,35 @@ pub(super) async fn create_employee(
             "company not found in your tenant".into(),
         ));
     }
+    // Plan seat limit (limits.max_employees from the control plane), when set.
+    let limits_response = client
+        .get(format!(
+            "{}/internal/tenant-limits?tenant_id={}",
+            clients.org_url,
+            user.tenant_id()
+        ))
+        .header("x-internal-token", &clients.internal_token)
+        .send()
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    if limits_response.status().is_success() {
+        if let Ok(payload) = limits_response.json::<ApiResponse<serde_json::Value>>().await {
+            if let Some(max) = payload.data["limits"]["max_employees"].as_i64() {
+                let current: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM emp.employees WHERE tenant_id = $1 AND status IN ('active', 'probation')",
+                )
+                .bind(user.tenant_id())
+                .fetch_one(&db)
+                .await
+                .map_err(map_db_error)?;
+                if current >= max {
+                    return Err(ApiError::Conflict(
+                        "employee limit reached for this plan; upgrade the subscription to add more".into(),
+                    ));
+                }
+            }
+        }
+    }
     if let Some(manager) = body.manager_id {
         let found: Option<Uuid> =
             sqlx::query_scalar("SELECT id FROM emp.employees WHERE id = $1 AND tenant_id = $2")

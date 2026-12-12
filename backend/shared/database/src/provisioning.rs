@@ -35,6 +35,23 @@ fn tenant_host() -> String {
     env("TENANT_DB_HOST").unwrap_or_else(|| "localhost".into())
 }
 
+/// Host the *calling process* uses to reach a published tenant port. On a
+/// developer machine that is the published host itself; inside a container
+/// localhost is the container, so connections must go through the host
+/// gateway (Docker Desktop / Kiri publish ports on the host). An explicit
+/// TENANT_DB_CONNECT_HOST always wins.
+fn connect_host(published: &str) -> String {
+    if let Some(explicit) = env("TENANT_DB_CONNECT_HOST") {
+        return explicit;
+    }
+    let loopback = published == "localhost" || published == "127.0.0.1";
+    if loopback && std::path::Path::new("/.dockerenv").exists() {
+        "host.docker.internal".into()
+    } else {
+        published.to_string()
+    }
+}
+
 /// Key used for credential encryption. Production must supply HRMS_SECRET_KEY
 /// from a secrets manager; the derived development key is only for local runs.
 fn secret_key() -> Result<String, ApiError> {
@@ -235,6 +252,9 @@ async fn ensure_local_server(
             docker(&[
                 arg("run"),
                 arg("-d"),
+                // Tenant DBs must survive host/Kiri restarts (dev machines reboot).
+                arg("--restart"),
+                arg("unless-stopped"),
                 arg("--name"),
                 container.clone(),
                 arg("-e"),
@@ -256,7 +276,7 @@ async fn ensure_local_server(
     }
     tracing::info!(%tenant_id, port, container, "dedicated postgres container ready");
     Ok(ServerEndpoint {
-        host: host.to_string(),
+        host: connect_host(host),
         port,
         admin_user,
         admin_password,
@@ -530,10 +550,18 @@ pub(crate) async fn cleanup_server(master: &Db, tenant_id: Uuid) {
                 .status()
                 .await;
         }
-        let _ = sqlx::query("DELETE FROM shared.database_servers WHERE id = $1")
-            .bind(server_id)
-            .execute(master)
-            .await;
+        // Guard 0047 blocks registry deletes by default; this cleanup is the
+        // one legitimate delete, so it opts in explicitly for its transaction.
+        if let Ok(mut tx) = master.begin().await {
+            let _ = sqlx::query("SELECT set_config('hrms.allow_destructive', 'on', true)")
+                .execute(&mut *tx)
+                .await;
+            let _ = sqlx::query("DELETE FROM shared.database_servers WHERE id = $1")
+                .bind(server_id)
+                .execute(&mut *tx)
+                .await;
+            let _ = tx.commit().await;
+        }
         let _ = sqlx::query(
             "UPDATE shared.tenant_databases
              SET status='failed', db_url=NULL, secret_ref=NULL, server_id=NULL,
@@ -598,6 +626,6 @@ mod tests {
 
     #[test]
     fn identifiers_are_sanitized() {
-        assert_eq!(sanitize_identifier("Acme-HR 1"), "acme_hr_1");
+        assert_eq!(sanitize_identifier("ABC-HR 1"), "ABC_hr_1");
     }
 }

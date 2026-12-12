@@ -30,7 +30,8 @@ import {
 } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/stores/auth-store";
-import { isPlatformWorkspace } from "@/lib/navigation";
+import { activePreviewGrant } from "@/stores/preview-store";
+import { PLATFORM_TENANT_SLUG, isPlatformWorkspace } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
 import { OrganizationPanel } from "@/modules/organization/components/organization-panel";
 import { WorkforceAnalytics } from "@/modules/analytics/components/workforce-analytics";
@@ -46,7 +47,13 @@ function TenantOverview() {
   const user = useAuth((state) => state.user);
   const permissions = user?.permissions ?? [];
   const canManageOrg = hasPermission(permissions, PERMISSIONS.organizationManage);
-  const canViewEmployees = hasPermission(permissions, PERMISSIONS.employeeView);
+  // Workforce aggregates are HR/manager data (mirrors the backend analytics
+  // policy): elevated HR/admin roles, or a manager (scoped to their reports).
+  // A plain employee holds employee.view for the directory but sees only
+  // their personal dashboard here.
+  const roles = user?.roles ?? [];
+  const isElevatedRole = ["super_admin", "tenant_admin", "hr_manager", "hr_executive"].some((r) => roles.includes(r));
+  const canViewWorkforce = isElevatedRole || roles.includes("manager");
   const canCreateEmployee = hasPermission(permissions, PERMISSIONS.employeeCreate);
   const canViewLeave = hasPermission(permissions, PERMISSIONS.leaveView);
   const canApplyLeave = hasPermission(permissions, PERMISSIONS.leaveApply);
@@ -68,7 +75,7 @@ function TenantOverview() {
     const pending = leaveList.filter((l) => l.status === "pending").length;
     const activePct = employeeList.length ? Math.round((active / employeeList.length) * 100) : 0;
     const items: Stat[] = [];
-    if (canViewEmployees) {
+    if (canViewWorkforce) {
       items.push({ icon: RiTeamLine, label: "Workforce", value: String(employeeList.length), delta: "employees", deltaColor: "neutral" });
       items.push({ icon: RiGroupLine, label: "Active employees", value: String(active), delta: `${activePct}%`, deltaColor: "lime" });
     }
@@ -79,14 +86,14 @@ function TenantOverview() {
       items.push({ icon: RiBuilding2Line, label: "Departments", value: String(departmentList.length), delta: `${companyList.length} companies`, deltaColor: "neutral" });
     }
     return items;
-  }, [employeeList, leaveList, companyList, departmentList, canViewEmployees, canViewLeave, canManageOrg]);
+  }, [employeeList, leaveList, companyList, departmentList, canViewWorkforce, canViewLeave, canManageOrg]);
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         eyebrow={new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
         title={`Welcome back, ${user?.fullName?.split(" ")[0] ?? "there"}`}
-        description="Your HR workspace."
+        description={canViewWorkforce ? "Your HR workspace." : "Your workspace."}
         actions={
           <>
             {canApplyLeave && (
@@ -175,7 +182,8 @@ function TenantOverview() {
 function PlatformOverview() {
   const organizations = usePlatformOrganizations();
   const jobs = usePlatformProvisioningJobs();
-  const rows = organizations.data?.data ?? [];
+  // The platform tenant is the operator, not a customer: never list or count it.
+  const rows = (organizations.data?.data ?? []).filter((row) => row.slug !== PLATFORM_TENANT_SLUG);
   const jobRows = jobs.data?.data ?? [];
 
   const active = rows.filter((row) => row.status === "active").length;
@@ -202,7 +210,7 @@ function PlatformOverview() {
         title="Platform overview"
         description="Customer organizations, their dedicated databases and provisioning health."
         actions={
-          <LinkButton href="/platform" variant="primary" size="small" leadingIcon={RiAddLine}>
+          <LinkButton href="/platform/organizations" variant="primary" size="small" leadingIcon={RiAddLine}>
             Manage organizations
           </LinkButton>
         }
@@ -277,5 +285,8 @@ function PlatformOverview() {
 
 export function OverviewView() {
   const user = useAuth((state) => state.user);
+  // While previewing a customer tenant the operator works in that tenant's
+  // workspace: show the tenant overview, never platform internals.
+  if (activePreviewGrant()) return <TenantOverview />;
   return isPlatformWorkspace(user?.tenantSlug) ? <PlatformOverview /> : <TenantOverview />;
 }

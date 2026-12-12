@@ -80,3 +80,29 @@ pub(super) async fn upsert_platform_setting(
     .await;
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub(super) async fn delete_platform_setting(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(key): Path<String>,
+) -> ApiResult<StatusCode> {
+    require_platform(&user, &db).await?;
+    let deleted = sqlx::query("DELETE FROM shared.platform_settings WHERE key = $1")
+        .bind(&key)
+        .execute(&db)
+        .await
+        .map_err(map_db_error)?
+        .rows_affected();
+    if deleted == 0 {
+        return Err(ApiError::NotFound);
+    }
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.setting.deleted",
+        user.tenant_id(),
+        serde_json::json!({ "key": key }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}

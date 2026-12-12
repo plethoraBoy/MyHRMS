@@ -43,6 +43,13 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${ORG_ADDR:-0.0.0.0:8082}
+      # Tenant provisioning drives the host engine (Kiri socket in dev).
+      DOCKER_HOST: unix:///run/kiri/docker.sock
+    # Root is required to open the engine socket (srw-rw---- root). Dev-only:
+    # provisioning a tenant already implies host-engine control.
+    user: "0"
+    volumes:
+      - /run/kiri/docker.sock:/run/kiri/docker.sock
     depends_on:
       postgres: { condition: service_healthy }
     ports: ["8082:8082"]
@@ -53,8 +60,8 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${EMPLOYEE_ADDR:-0.0.0.0:8083}
-      AUTH_URL: ${AUTH_URL:-http://auth:8081}
-      ORG_URL: ${ORG_URL:-http://organization:8082}
+      AUTH_URL: http://auth:8081
+      ORG_URL: http://organization:8082
     depends_on:
       postgres: { condition: service_healthy }
       auth: { condition: service_started }
@@ -67,7 +74,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${LEAVE_ADDR:-0.0.0.0:8084}
-      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+      EMPLOYEE_URL: http://employee:8083
     depends_on:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
@@ -78,19 +85,19 @@ services:
     env_file: .env
     environment:
       BIND_ADDR: ${GATEWAY_ADDR:-0.0.0.0:8080}
-      AUTH_URL: ${AUTH_URL:-http://auth:8081}
-      ORG_URL: ${ORG_URL:-http://organization:8082}
-      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
-      LEAVE_URL: ${LEAVE_URL:-http://leave:8084}
-      NOTIFICATION_URL: ${NOTIFICATION_URL:-http://notification:8085}
-      ATTENDANCE_URL: ${ATTENDANCE_URL:-http://attendance:8086}
-      PAYROLL_URL: ${PAYROLL_URL:-http://payroll:8087}
-      RECRUITMENT_URL: ${RECRUITMENT_URL:-http://recruitment:8088}
-      PERFORMANCE_URL: ${PERFORMANCE_URL:-http://performance:8089}
-      LEARNING_URL: ${LEARNING_URL:-http://learning:8090}
-      EXPENSE_URL: ${EXPENSE_URL:-http://expense:8091}
-      SERVICEDESK_URL: ${SERVICEDESK_URL:-http://servicedesk:8092}
-      ONBOARDING_URL: ${ONBOARDING_URL:-http://onboarding:8093}
+      AUTH_URL: http://auth:8081
+      ORG_URL: http://organization:8082
+      EMPLOYEE_URL: http://employee:8083
+      LEAVE_URL: http://leave:8084
+      NOTIFICATION_URL: http://notification:8085
+      ATTENDANCE_URL: http://attendance:8086
+      PAYROLL_URL: http://payroll:8087
+      RECRUITMENT_URL: http://recruitment:8088
+      PERFORMANCE_URL: http://performance:8089
+      LEARNING_URL: http://learning:8090
+      EXPENSE_URL: http://expense:8091
+      SERVICEDESK_URL: http://servicedesk:8092
+      ONBOARDING_URL: http://onboarding:8093
     depends_on:
       - auth
       - organization
@@ -123,7 +130,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${ATTENDANCE_ADDR:-0.0.0.0:8086}
-      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+      EMPLOYEE_URL: http://employee:8083
     depends_on:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
@@ -135,7 +142,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${PAYROLL_ADDR:-0.0.0.0:8087}
-      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+      EMPLOYEE_URL: http://employee:8083
     depends_on:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
@@ -157,7 +164,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${PERFORMANCE_ADDR:-0.0.0.0:8089}
-      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+      EMPLOYEE_URL: http://employee:8083
     depends_on:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
@@ -169,7 +176,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${LEARNING_ADDR:-0.0.0.0:8090}
-      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+      EMPLOYEE_URL: http://employee:8083
     depends_on:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
@@ -181,7 +188,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${EXPENSE_ADDR:-0.0.0.0:8091}
-      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+      EMPLOYEE_URL: http://employee:8083
     depends_on:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
@@ -193,7 +200,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${SERVICEDESK_ADDR:-0.0.0.0:8092}
-      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+      EMPLOYEE_URL: http://employee:8083
     depends_on:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
@@ -205,7 +212,7 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${ONBOARDING_ADDR:-0.0.0.0:8093}
-      EMPLOYEE_URL: ${EMPLOYEE_URL:-http://employee:8083}
+      EMPLOYEE_URL: http://employee:8083
     depends_on:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }

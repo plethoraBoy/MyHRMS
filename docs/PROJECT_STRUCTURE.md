@@ -5,7 +5,7 @@ shared TypeScript packages, and the Rust backend workspace. The structure below
 is the current on-disk layout, not a target.
 
 ```
-dorcos_hrms/
+myhrms/
 ├── apps/
 │   └── web/                        Next.js 16 App Router frontend (MyHRMSAdmin)
 │       ├── public/

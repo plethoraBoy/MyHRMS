@@ -24,7 +24,14 @@ const STATUS_TONE: Record<string, StatusTone> = {
 
 export function WorkforceAnalytics() {
   const user = useAuth((state) => state.user);
-  const canView = Boolean(user && hasPermission(user.permissions, PERMISSIONS.employeeView));
+  // Mirrors the backend analytics policy: elevated HR/admin roles (whole
+  // tenant) or a manager (their reports). Plain employees never see this.
+  const roles = user?.roles ?? [];
+  const canView = Boolean(
+    user &&
+      (roles.includes("manager") ||
+        ["super_admin", "tenant_admin", "hr_manager", "hr_executive"].some((r) => roles.includes(r))),
+  );
   if (!canView) return null;
   return <WorkforceAnalyticsBody />;
 }

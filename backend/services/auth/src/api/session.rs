@@ -24,6 +24,7 @@ fn dummy_hash() -> &'static str {
 pub(super) async fn login(
     Extension(db): Extension<Db>,
     Extension(jwt): Extension<JwtConfig>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<LoginRequest>,
 ) -> ApiResult<Json<ApiResponse<LoginResponse>>> {
     let tenant_slug = non_empty(&body.tenant_slug, "tenant_slug")?;
@@ -46,6 +47,9 @@ pub(super) async fn login(
         Some(id) => hrms_database::pool_for_tenant(&db, id, 5).await?,
         None => db.clone(),
     };
+    if let Some(id) = tenant_id {
+        super::enforce_ip_allowlist(&login_db, id, &headers).await?;
+    }
 
     let row = sqlx::query_as::<_, UserRow>(
         r#"SELECT u.id, u.tenant_id, u.email, u.full_name, u.password_hash,
@@ -128,20 +132,38 @@ pub(super) async fn login(
     .await
     .map_err(map_db_error)?;
 
+    let response = complete_login(&login_db, &jwt, &tenant_slug, row.id).await?;
+    Ok(Json(ApiResponse::new(response)))
+}
+
+/// Issues the session for an already-authenticated user: access token,
+/// refresh token, audit entry. Shared by password login and SSO.
+pub(super) async fn complete_login(
+    login_db: &Db,
+    jwt: &JwtConfig,
+    tenant_slug: &str,
+    user_id: Uuid,
+) -> ApiResult<LoginResponse> {
+    let (tenant_id, email, full_name): (Uuid, String, String) =
+        sqlx::query_as("SELECT tenant_id, email, full_name FROM auth.users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(login_db)
+            .await
+            .map_err(map_db_error)?;
     let roles: Vec<String> = sqlx::query_scalar(
         r#"SELECT r.name FROM auth.roles r
            JOIN auth.user_roles ur ON ur.role_id = r.id
            WHERE ur.user_id = $1"#,
     )
-    .bind(row.id)
-    .fetch_all(&login_db)
+    .bind(user_id)
+    .fetch_all(login_db)
     .await
     .map_err(map_db_error)?;
 
     let permissions: Vec<String> =
         sqlx::query_scalar("SELECT * FROM auth.effective_permissions($1)")
-            .bind(row.id)
-            .fetch_all(&login_db)
+            .bind(user_id)
+            .fetch_all(login_db)
             .await
             .map_err(map_db_error)?;
 
@@ -152,39 +174,39 @@ pub(super) async fn login(
         .and_then(|v| v.parse().ok())
         .unwrap_or(900);
     let token = hrms_security::issue(
-        &jwt,
-        row.id,
-        row.tenant_id,
+        jwt,
+        user_id,
+        tenant_id,
         roles.clone(),
         permissions.clone(),
         expires_in,
     )?;
     write_audit(
-        &login_db,
-        row.tenant_id,
-        Some(row.id),
+        login_db,
+        tenant_id,
+        Some(user_id),
         "login.success",
         "user",
-        row.id,
+        user_id,
         None,
     )
     .await;
 
-    let refresh_token = issue_refresh(&login_db, row.tenant_id, row.id).await?;
+    let refresh_token = issue_refresh(login_db, tenant_id, user_id).await?;
 
-    Ok(Json(ApiResponse::new(LoginResponse {
+    Ok(LoginResponse {
         access_token: token,
         refresh_token,
         token_type: "Bearer",
         expires_in,
-        user_id: row.id,
-        tenant_id: row.tenant_id,
-        tenant_slug,
-        email: row.email,
-        full_name: row.full_name,
+        user_id,
+        tenant_id,
+        tenant_slug: tenant_slug.to_owned(),
+        email,
+        full_name,
         roles,
         permissions,
-    })))
+    })
 }
 
 /// Exchanges a single-use refresh token for a new access + refresh pair.
@@ -192,6 +214,7 @@ pub(super) async fn login(
 pub(super) async fn refresh(
     Extension(db): Extension<Db>,
     Extension(jwt): Extension<JwtConfig>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<RefreshRequest>,
 ) -> ApiResult<Json<ApiResponse<LoginResponse>>> {
     let (tenant_part, _) = body
@@ -200,11 +223,12 @@ pub(super) async fn refresh(
         .ok_or(ApiError::Unauthorized)?;
     let tenant_id: Uuid = tenant_part.parse().map_err(|_| ApiError::Unauthorized)?;
     let tenant_db = hrms_database::pool_for_tenant(&db, tenant_id, 5).await?;
+    super::enforce_ip_allowlist(&tenant_db, tenant_id, &headers).await?;
     let hash = refresh_hash(&body.refresh_token);
 
     let mut tx = tenant_db.begin().await.map_err(map_db_error)?;
-    let found: Option<(Uuid, Uuid, bool, Option<Uuid>)> = sqlx::query_as(
-        r#"SELECT id, user_id, revoked_at IS NOT NULL, replaced_by
+    let found: Option<(Uuid, Uuid, bool, Option<Uuid>, DateTime<Utc>)> = sqlx::query_as(
+        r#"SELECT id, user_id, revoked_at IS NOT NULL, replaced_by, last_used_at
            FROM auth.refresh_tokens
            WHERE token_hash = $1 AND expires_at > now()
            FOR UPDATE"#,
@@ -213,10 +237,28 @@ pub(super) async fn refresh(
     .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?;
-    let Some((token_id, user_id, revoked, replaced_by)) = found else {
+    let Some((token_id, user_id, revoked, replaced_by, last_used_at)) = found else {
         tx.rollback().await.ok();
         return Err(ApiError::Unauthorized);
     };
+    // Idle timeout: a session untouched for too long is dead even if the
+    // absolute 30-day expiry has not passed. Revoke the family on the way out.
+    let idle_hours: i64 = std::env::var("REFRESH_IDLE_HOURS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|hours| *hours > 0)
+        .unwrap_or(8);
+    if !revoked && last_used_at < Utc::now() - chrono::Duration::hours(idle_hours) {
+        sqlx::query(
+            "UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        tx.commit().await.ok();
+        return Err(ApiError::Unauthorized);
+    }
     if revoked {
         // Two tabs refreshing the same token is benign: hand back the live
         // successor. Only a reuse whose successor is gone looks like theft.

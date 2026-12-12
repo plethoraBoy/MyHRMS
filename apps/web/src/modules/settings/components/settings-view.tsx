@@ -463,7 +463,7 @@ function SessionsPanel() {
                 </div>
                 {!session.revoked_at && (
                   <Button
-                    variant="ghost"
+                    variant="danger"
                     size="xs"
                     disabled={revoke.isPending}
                     onClick={() => revoke.mutate(session.id)}
@@ -495,6 +495,68 @@ function AppearancePanel() {
         <LinkButton href="/theme" variant="secondary" size="small" leadingIcon={RiPaletteLine}>
           Open theme designer
         </LinkButton>
+      </div>
+    </SectionCard>
+  );
+}
+
+function IpAllowlistPanel() {
+  const user = useAuth((state) => state.user);
+  const permissions = user?.permissions ?? [];
+  const canManage = permissions.includes(PERMISSIONS.organizationManage) || permissions.includes("*");
+  const queryClient = useQueryClient();
+  const settings = useTenantSettings();
+  const current = settings.data?.data?.["security.ip_allowlist"] ?? "";
+  const [value, setValue] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const draft = value ?? current;
+
+  const save = useMutation({
+    mutationFn: (next: string) => api.putTenantSettings({ "security.ip_allowlist": next }),
+    onSuccess: () => {
+      setError(null);
+      setValue(null);
+      toast.success("IP allowlist saved.");
+      void queryClient.invalidateQueries({ queryKey: ["tenant", "settings"] });
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to save the IP allowlist"),
+  });
+
+  if (!canManage) return null;
+
+  return (
+    <SectionCard
+      title="IP allowlist"
+      description="Restrict sign-in to your office or VPN addresses. Applies to password and single sign-on."
+    >
+      <div className="flex flex-col gap-4 p-5">
+        <Input
+          label="Allowed addresses"
+          value={draft}
+          onChange={setValue}
+          placeholder="203.0.113.10, 10.0.0.0/8"
+          hint="Comma-separated IP addresses or CIDR ranges (IPv4 or IPv6). Leave empty to allow every address."
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="primary"
+            size="small"
+            disabled={draft.trim() === current.trim() || save.isPending}
+            onClick={() => save.mutate(draft.trim())}
+          >
+            {save.isPending ? "Saving…" : "Save allowlist"}
+          </Button>
+          {current.trim() !== "" && (
+            <Button variant="danger" size="small" disabled={save.isPending} onClick={() => save.mutate("")}>
+              Remove restriction
+            </Button>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="text-body-2-medium text-text-error-primary">
+            {error}
+          </p>
+        )}
       </div>
     </SectionCard>
   );
@@ -548,7 +610,7 @@ function BrandingPanel() {
         </p>
         <div className="grid gap-3 md:grid-cols-3">
           <Input label="Primary colour (hex)" value={primaryColor} onChange={setPrimaryColor} placeholder="#2563eb" />
-          <Input label="Display name" value={displayName} onChange={setDisplayName} placeholder="Acme HR" />
+          <Input label="Display name" value={displayName} onChange={setDisplayName} placeholder="ABC Company" />
           <Input label="Logo URL" value={logoUrl} onChange={setLogoUrl} placeholder="https://…/logo.svg" />
         </div>
         {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
@@ -582,6 +644,7 @@ export function SettingsView() {
           <div className="flex flex-col gap-4">
             <PasswordPanel />
             <SecurityPanel />
+            <IpAllowlistPanel />
           </div>
         </TabPanel>
         <TabPanel id="sessions" className="mt-4">

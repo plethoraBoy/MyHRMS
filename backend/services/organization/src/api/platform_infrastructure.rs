@@ -43,18 +43,184 @@ pub(super) const JOB_SELECT: &str = r#"
     JOIN org.tenants t ON t.id = j.tenant_id
 "#;
 
+#[derive(Debug, Deserialize)]
+pub(super) struct JobsQuery {
+    #[serde(default)]
+    pub tenant_id: Option<Uuid>,
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
 pub(super) async fn provisioning_jobs(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    axum::extract::Query(query): axum::extract::Query<JobsQuery>,
 ) -> ApiResult<Json<ApiResponse<Vec<ProvisioningJobRow>>>> {
     require_platform(&user, &db).await?;
     let rows = sqlx::query_as::<_, ProvisioningJobRow>(sqlx::AssertSqlSafe(format!(
-        "{JOB_SELECT} ORDER BY j.created_at DESC LIMIT 200"
+        "{JOB_SELECT} WHERE ($1::uuid IS NULL OR j.tenant_id = $1) AND ($2::text IS NULL OR j.status = $2) \
+         ORDER BY j.created_at DESC LIMIT 200"
     )))
+    .bind(query.tenant_id)
+    .bind(&query.status)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Cancel a queued provisioning job. Jobs run synchronously in-request, so in
+/// practice only pending/created rows can be cancelled; running ones finish or
+/// fail on their own and report that here instead of pretending to stop.
+pub(super) async fn cancel_provisioning_job(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    require_platform(&user, &db).await?;
+    let updated = sqlx::query(
+        "UPDATE shared.provisioning_jobs SET status = 'cancelled', step = 'cancelled', finished_at = now() \
+         WHERE id = $1 AND status IN ('pending', 'queued', 'created')",
+    )
+    .bind(id)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?
+    .rows_affected();
+    if updated == 0 {
+        return Err(ApiError::Conflict(
+            "only queued jobs can be cancelled; this job already ran or is running".into(),
+        ));
+    }
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.provisioning.cancelled",
+        id,
+        serde_json::json!({}),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// All tenant backups across tenants (files in BACKUP_DIR named by database).
+pub(super) async fn platform_backups(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<serde_json::Value>>>> {
+    require_platform(&user, &db).await?;
+    let tenants: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
+        r#"SELECT t.id, t.name, t.slug, d.db_name
+           FROM org.tenants t
+           LEFT JOIN shared.tenant_databases d ON d.tenant_id = t.id
+           WHERE t.slug <> $1"#,
+    )
+    .bind(std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into()))
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    if let Ok(entries) = tokio::fs::read_dir(backup_dir()).await {
+        let mut stream = entries;
+        while let Ok(Some(entry)) = stream.next_entry().await {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.ends_with(".dump") {
+                continue;
+            }
+            let (tenant_id, tenant_name, tenant_slug) = tenants
+                .iter()
+                .find(|(_, _, _, db_name)| {
+                    db_name
+                        .as_deref()
+                        .is_some_and(|d| name.starts_with(&format!("{d}-")))
+                })
+                .map(|(id, n, s, _)| (*id, n.clone(), s.clone()))
+                .unwrap_or_default();
+            let meta = entry.metadata().await.ok();
+            out.push(serde_json::json!({
+                "file": name,
+                "tenant_id": tenant_id,
+                "tenant_name": tenant_name,
+                "tenant_slug": tenant_slug,
+                "size": meta.as_ref().map(|m| m.len()).unwrap_or(0),
+                "created_at": meta.and_then(|m| m.modified().ok()).map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339()),
+            }));
+        }
+    }
+    out.sort_by(|a, b| b["created_at"].as_str().cmp(&a["created_at"].as_str()));
+    Ok(Json(ApiResponse::new(out)))
+}
+
+/// Per-tenant usage aggregate: database size + live connections per tenant DB.
+pub(super) async fn platform_usage(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<serde_json::Value>>>> {
+    require_platform(&user, &db).await?;
+    let tenants: Vec<(Uuid, String, String)> =
+        sqlx::query_as("SELECT id, name, slug FROM org.tenants WHERE slug <> $1 ORDER BY name")
+            .bind(std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into()))
+            .fetch_all(&db)
+            .await
+            .map_err(map_db_error)?;
+    let mut out = Vec::new();
+    for (tenant_id, name, slug) in &tenants {
+        let pool = match hrms_database::pool_for_tenant(&db, *tenant_id, 2).await {
+            Ok(pool) => pool,
+            Err(_) => {
+                out.push(serde_json::json!({ "tenant_slug": slug, "tenant_name": name, "reachable": false }));
+                continue;
+            }
+        };
+        let size: Option<i64> = sqlx::query_scalar("SELECT pg_database_size(current_database())")
+            .fetch_optional(&pool)
+            .await
+            .unwrap_or_default();
+        let connections: Option<i64> = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()",
+        )
+        .fetch_optional(&pool)
+        .await
+        .unwrap_or_default();
+        out.push(serde_json::json!({
+            "tenant_slug": slug,
+            "tenant_name": name,
+            "reachable": size.is_some(),
+            "database_size_bytes": size,
+            "connections": connections,
+        }));
+    }
+    Ok(Json(ApiResponse::new(out)))
+}
+
+/// Secret configuration status by name only — values are never returned.
+pub(super) async fn platform_secrets_status(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<serde_json::Value>>>> {
+    require_platform(&user, &db).await?;
+    let check = |name: &str, purpose: &str| {
+        let present = std::env::var(name)
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
+        serde_json::json!({ "name": name, "purpose": purpose, "configured": present })
+    };
+    Ok(Json(ApiResponse::new(vec![
+        check("JWT_SECRET", "Token signing key (auth service)"),
+        check(
+            "INTERNAL_SERVICE_TOKEN",
+            "Service-to-service authentication",
+        ),
+        check("HRMS_SECRET_KEY", "Tenant credential encryption at rest"),
+        check("DATABASE_URL", "Master database connection"),
+        check("REDIS_URL", "Rate limiting / cache"),
+        check("TENANT_DB_BACKUP_COMMAND", "External-provider backups"),
+        check("TENANT_DB_RESTORE_COMMAND", "External-provider restores"),
+        check(
+            "TENANT_DB_PROVISION_COMMAND",
+            "External-provider provisioning",
+        ),
+    ])))
 }
 
 pub(super) async fn provisioning_job(
@@ -94,6 +260,22 @@ pub(super) async fn retry_provisioning_job(
         .map_err(map_db_error)?;
     ensure_provisionable(&slug)?;
     provision_tenant_database(&db, tenant_id, &slug).await?;
+    // Same completion as the provision endpoint: a tenant recovered through
+    // job-retry must still have its default plan (a missing subscription row
+    // silently disables plan gating in the entitlement engine).
+    let _ = sqlx::query(
+        "INSERT INTO shared.tenant_subscription_plans (tenant_id, plan, status, limits)
+         VALUES ($1, 'standard', 'active', '{}') ON CONFLICT (tenant_id) DO NOTHING",
+    )
+    .bind(tenant_id)
+    .execute(&db)
+    .await;
+    let _ = sqlx::query(
+        "UPDATE org.tenants SET lifecycle_state = CASE WHEN lifecycle_state IN ('registered','provisioning','provisioned') THEN 'active' ELSE lifecycle_state END, provisioned_at = COALESCE(provisioned_at, now()) WHERE id = $1",
+    )
+    .bind(tenant_id)
+    .execute(&db)
+    .await;
     let row = sqlx::query_as::<_, ProvisioningJobRow>(sqlx::AssertSqlSafe(format!(
         "{JOB_SELECT} WHERE j.tenant_id = $1 ORDER BY j.created_at DESC LIMIT 1"
     )))
@@ -261,20 +443,199 @@ pub(super) async fn platform_database_servers(
     Ok(Json(ApiResponse::new(rows)))
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct PlatformAuditQuery {
+    #[serde(default)]
+    actor_id: Option<Uuid>,
+    #[serde(default)]
+    action: Option<String>,
+    #[serde(default)]
+    target_id: Option<Uuid>,
+    #[serde(default)]
+    from: Option<DateTime<Utc>>,
+    #[serde(default)]
+    to: Option<DateTime<Utc>>,
+    #[serde(default)]
+    page: Option<i64>,
+    #[serde(default)]
+    per_page: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct RegisterServerBody {
+    tenant_id: Uuid,
+    host: String,
+    port: i32,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    region: Option<String>,
+}
+
+/// Register an externally provisioned tenant database (the operator created
+/// it outside MyHRMS). The row starts 'provisioning' like a managed server;
+/// connectivity is proven by the verify-database endpoint, never assumed.
+pub(super) async fn register_database_server(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<RegisterServerBody>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<DatabaseServerRow>>)> {
+    require_platform(&user, &db).await?;
+    let host = non_empty(&body.host, "host")?.to_owned();
+    if !(1..=65535).contains(&body.port) {
+        return Err(ApiError::Validation("port must be 1-65535".into()));
+    }
+    let provider = body.provider.clone().unwrap_or_else(|| "external".into());
+    sqlx::query(
+        r#"INSERT INTO shared.database_servers (tenant_id, provider, region, host, port, status)
+           VALUES ($1,$2,$3,$4,$5,'provisioning')
+           ON CONFLICT (tenant_id) DO UPDATE SET provider = EXCLUDED.provider,
+               region = EXCLUDED.region, host = EXCLUDED.host, port = EXCLUDED.port,
+               updated_at = now()"#,
+    )
+    .bind(body.tenant_id)
+    .bind(&provider)
+    .bind(&body.region)
+    .bind(&host)
+    .bind(body.port)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.database_server.registered",
+        body.tenant_id,
+        serde_json::json!({ "host": host, "port": body.port, "provider": provider }),
+    )
+    .await;
+    let row = sqlx::query_as::<_, DatabaseServerRow>(
+        r#"SELECT s.tenant_id, t.name AS organisation, s.provider, s.host, s.port, s.status, s.updated_at
+           FROM shared.database_servers s JOIN org.tenants t ON t.id = s.tenant_id
+           WHERE s.tenant_id = $1"#,
+    )
+    .bind(body.tenant_id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ServerStatusBody {
+    status: String,
+}
+
+/// Activate or suspend a registered server row (metadata only; the database
+/// itself is never touched here).
+pub(super) async fn set_database_server_status(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(tenant_id): Path<Uuid>,
+    Json(body): Json<ServerStatusBody>,
+) -> ApiResult<StatusCode> {
+    require_platform(&user, &db).await?;
+    if !matches!(body.status.as_str(), "active" | "suspended") {
+        return Err(ApiError::Validation(
+            "status must be active or suspended".into(),
+        ));
+    }
+    let updated = sqlx::query(
+        "UPDATE shared.database_servers SET status = $2, updated_at = now() WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .bind(&body.status)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?
+    .rows_affected();
+    if updated == 0 {
+        return Err(ApiError::NotFound);
+    }
+    platform_audit(
+        &db,
+        user.user_id(),
+        "platform.database_server.status",
+        tenant_id,
+        serde_json::json!({ "status": body.status }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) async fn platform_audit_logs(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    axum::extract::Query(query): axum::extract::Query<PlatformAuditQuery>,
 ) -> ApiResult<Json<ApiResponse<Vec<PlatformAuditRow>>>> {
     require_platform(&user, &db).await?;
+    let per_page = query.per_page.unwrap_or(50).clamp(1, 200);
+    let page = query.page.unwrap_or(1).max(1);
     let rows = sqlx::query_as::<_, PlatformAuditRow>(
         r#"SELECT id, actor_id, action, target_type, target_id, metadata, created_at
            FROM shared.platform_audit_logs
-           ORDER BY created_at DESC LIMIT 200"#,
+           WHERE ($1::uuid IS NULL OR actor_id = $1)
+             AND ($2::text IS NULL OR action ILIKE '%' || $2 || '%')
+             AND ($3::uuid IS NULL OR target_id = $3)
+             AND ($4::timestamptz IS NULL OR created_at >= $4)
+             AND ($5::timestamptz IS NULL OR created_at <= $5)
+           ORDER BY created_at DESC LIMIT $6 OFFSET $7"#,
     )
+    .bind(query.actor_id)
+    .bind(&query.action)
+    .bind(query.target_id)
+    .bind(query.from)
+    .bind(query.to)
+    .bind(per_page)
+    .bind((page - 1) * per_page)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(rows)))
+}
+
+/// CSV export of the filtered platform audit history.
+pub(super) async fn platform_audit_logs_export(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    axum::extract::Query(query): axum::extract::Query<PlatformAuditQuery>,
+) -> ApiResult<impl axum::response::IntoResponse> {
+    require_platform(&user, &db).await?;
+    let rows = sqlx::query_as::<_, PlatformAuditRow>(
+        r#"SELECT id, actor_id, action, target_type, target_id, metadata, created_at
+           FROM shared.platform_audit_logs
+           WHERE ($1::uuid IS NULL OR actor_id = $1)
+             AND ($2::text IS NULL OR action ILIKE '%' || $2 || '%')
+             AND ($3::uuid IS NULL OR target_id = $3)
+             AND ($4::timestamptz IS NULL OR created_at >= $4)
+             AND ($5::timestamptz IS NULL OR created_at <= $5)
+           ORDER BY created_at DESC LIMIT 5000"#,
+    )
+    .bind(query.actor_id)
+    .bind(&query.action)
+    .bind(query.target_id)
+    .bind(query.from)
+    .bind(query.to)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let mut csv = String::from("id,actor_id,action,target_type,target_id,created_at,metadata\n");
+    for row in &rows {
+        csv.push_str(&format!(
+            "{},{},{},{},{},{},\"{}\"\n",
+            row.id,
+            row.actor_id.map(|a| a.to_string()).unwrap_or_default(),
+            row.action,
+            row.target_type,
+            row.target_id.map(|t| t.to_string()).unwrap_or_default(),
+            row.created_at.to_rfc3339(),
+            row.metadata.to_string().replace('"', "'"),
+        ));
+    }
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8")],
+        csv,
+    ))
 }
 
 pub(super) async fn platform_organization_health(
@@ -499,6 +860,31 @@ pub(super) async fn backup_tenant_database(
         .await
         .map(|m| m.len())
         .unwrap_or(0);
+    // Retention: keep the newest TENANT_DB_BACKUP_RETENTION (default 14)
+    // backups for this database; older files are deleted, never the newest.
+    let keep: usize = std::env::var("TENANT_DB_BACKUP_RETENTION")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(14);
+    if keep > 0 {
+        if let Ok(entries) = tokio::fs::read_dir(backup_dir()).await {
+            let prefix = format!("{db_name}-");
+            let mut files: Vec<std::path::PathBuf> = Vec::new();
+            let mut stream = entries;
+            while let Ok(Some(entry)) = stream.next_entry().await {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with(&prefix) && name.ends_with(".dump") {
+                    files.push(entry.path());
+                }
+            }
+            files.sort();
+            if files.len() > keep {
+                for old in &files[..files.len() - keep] {
+                    let _ = tokio::fs::remove_file(old).await;
+                }
+            }
+        }
+    }
     platform_audit(
         &db,
         user.user_id(),
@@ -526,34 +912,50 @@ pub(super) async fn restore_tenant_database(
     if !valid {
         return Err(ApiError::Validation("invalid backup file".into()));
     }
-    if provider != "local_docker" {
-        return Err(ApiError::Conflict(
-            "restore requires TENANT_DB_RESTORE_COMMAND for this provider".into(),
-        ));
-    }
     let host_path = backup_dir().join(&body.file);
     if !host_path.is_file() {
         return Err(ApiError::NotFound);
     }
     let host_path = host_path.to_str().ok_or(ApiError::Internal)?;
-    let container = format!("hrms-tenant-{}", db_name.replace('_', "-"));
-    let inner = format!("/tmp/restore-{}", body.file);
-    docker(&["cp", host_path, &format!("{container}:{inner}")]).await?;
-    let result = docker(&[
-        "exec",
-        &container,
-        "pg_restore",
-        "-U",
-        "hrms",
-        "-d",
-        &db_name,
-        "--clean",
-        "--if-exists",
-        &inner,
-    ])
-    .await;
-    let _ = docker(&["exec", &container, "rm", "-f", &inner]).await;
-    result?;
+    if provider == "local_docker" {
+        let container = format!("hrms-tenant-{}", db_name.replace('_', "-"));
+        let inner = format!("/tmp/restore-{}", body.file);
+        docker(&["cp", host_path, &format!("{container}:{inner}")]).await?;
+        let result = docker(&[
+            "exec",
+            &container,
+            "pg_restore",
+            "-U",
+            "hrms",
+            "-d",
+            &db_name,
+            "--clean",
+            "--if-exists",
+            &inner,
+        ])
+        .await;
+        let _ = docker(&["exec", &container, "rm", "-f", &inner]).await;
+        result?;
+    } else if let Ok(command_line) = std::env::var("TENANT_DB_RESTORE_COMMAND") {
+        // Operator-supplied restore for external providers (same contract as
+        // TENANT_DB_BACKUP_COMMAND): env carries tenant, backup path and db.
+        let status = tokio::process::Command::new("sh")
+            .arg("-c")
+            .arg(command_line)
+            .env("HRMS_TENANT_ID", id.to_string())
+            .env("HRMS_BACKUP_PATH", host_path)
+            .env("HRMS_DB_NAME", &db_name)
+            .status()
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        if !status.success() {
+            return Err(ApiError::Internal);
+        }
+    } else {
+        return Err(ApiError::Conflict(
+            "no restore mechanism configured for this provider".into(),
+        ));
+    }
     platform_audit(
         &db,
         user.user_id(),
@@ -574,6 +976,18 @@ pub(super) async fn decommission_platform_organization(
     Json(body): Json<DecommissionRequest>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
     require_platform(&user, &db).await?;
+    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    let slug: Option<String> = sqlx::query_scalar("SELECT slug FROM org.tenants WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?;
+    let slug = slug.ok_or(ApiError::NotFound)?;
+    if slug == platform_slug || slug == "default" {
+        return Err(ApiError::Validation(
+            "the platform/default tenant cannot be decommissioned".into(),
+        ));
+    }
     let row: Option<(Uuid, String, String)> = sqlx::query_as(
         "SELECT s.id, s.provider, d.db_name
          FROM shared.database_servers s
@@ -606,7 +1020,9 @@ pub(super) async fn decommission_platform_organization(
     }
 
     if body.purge {
-        sqlx::query("DELETE FROM shared.database_servers WHERE id = $1")
+        // Keep the server row as the audit trail of what existed; mark it
+        // decommissioned instead of erasing the record.
+        sqlx::query("UPDATE shared.database_servers SET status='decommissioned', updated_at=now() WHERE id = $1")
             .bind(server_id)
             .execute(&db)
             .await
@@ -637,11 +1053,25 @@ pub(super) async fn decommission_platform_organization(
         .await
         .map_err(map_db_error)?;
     }
-    sqlx::query("UPDATE org.tenants SET status='suspended' WHERE id = $1")
+    sqlx::query(
+        "UPDATE org.tenants SET status='suspended',
+            lifecycle_state = CASE WHEN $2 THEN 'decommissioned' ELSE 'suspended' END
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(body.purge)
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    // A decommissioned tenant must not keep live sessions or billing.
+    if body.purge {
+        let _ = sqlx::query(
+            "UPDATE shared.tenant_subscription_plans SET status='cancelled', cancel_at_period_end=true WHERE tenant_id = $1",
+        )
         .bind(id)
         .execute(&db)
-        .await
-        .map_err(map_db_error)?;
+        .await;
+    }
     let _ = sqlx::query(
         "INSERT INTO shared.tenant_infrastructure_events (tenant_id, server_id, event, detail)
          VALUES ($1, $2, $3, $4)",

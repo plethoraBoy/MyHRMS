@@ -193,7 +193,7 @@ export function ExpensesView() {
                     <div key={index} className="flex flex-col gap-2 rounded-2xl border border-separator-border p-3">
                       <div className="flex items-center justify-between">
                         <p className="text-caption-1-semibold text-text-tertiary">Item {index + 1}</p>
-                        <Button variant="ghost" size="xs" iconOnly aria-label="Remove item" leadingIcon={RiDeleteBinLine} onClick={() => removeItem(index)} disabled={items.length === 1} />
+                        <Button variant="danger" size="xs" iconOnly aria-label="Remove item" leadingIcon={RiDeleteBinLine} onClick={() => removeItem(index)} disabled={items.length === 1} />
                       </div>
                       <Select label="Category" selectedKey={item.category_id || null} onSelectionChange={(key) => setItem(index, { category_id: String(key ?? "") })}>
                         {(categories.data?.data ?? []).map((category) => (

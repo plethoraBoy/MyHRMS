@@ -5,7 +5,7 @@
 
 use axum::extract::{Extension, Path};
 use axum::http::HeaderMap;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use hrms_common::{ApiError, ApiResponse, ApiResult};
@@ -41,6 +41,14 @@ pub fn routes() -> Router {
         .route("/services/{identifier}", patch(update_service))
         .route("/features", get(list_features).post(create_feature))
         .route("/features/{code}", patch(update_feature))
+        .route(
+            "/tenant-features/{tenant_id}/{feature_code}",
+            put(set_tenant_feature),
+        )
+        .route(
+            "/tenant-features/{tenant_id}",
+            get(list_tenant_features),
+        )
         .route("/releases", get(list_releases))
         .route(
             "/entitlements/{tenant_id}/{module_code}",
@@ -60,6 +68,7 @@ pub fn routes() -> Router {
         .route("/schema/entities/{id}/apply", post(apply_entity_migration))
         .route("/schema/migrations", get(list_schema_migrations))
         .route("/billing/plans", get(list_plans).post(create_plan))
+        .route("/billing/plans/{code}", patch(update_plan))
         .route(
             "/billing/plans/{code}/modules",
             get(plan_modules).put(set_plan_modules),
@@ -292,6 +301,22 @@ async fn create_plan(
     if !valid_code(&code) || name.is_empty() {
         return Err(ApiError::Validation("code and name are required".into()));
     }
+    // Fractional or negative prices used to silently become 0 (or wrap); reject.
+    let price_cents: i64 = match body.get("price_cents") {
+        None => 0,
+        Some(Value::Number(n)) if n.as_i64().is_some_and(|v| (0..=1_000_000_000).contains(&v)) => {
+            n.as_i64().unwrap_or(0)
+        }
+        _ => {
+            return Err(ApiError::Validation(
+                "price_cents must be a non-negative integer".into(),
+            ))
+        }
+    };
+    let interval = str_or(&body, "interval", "month");
+    if !matches!(interval.as_str(), "month" | "year" | "week" | "day") {
+        return Err(ApiError::Validation("interval must be month, year, week or day".into()));
+    }
     let row = sqlx::query_scalar(
         r#"INSERT INTO shared.subscription_plans (code, name, description, price_cents, currency, interval)
            VALUES ($1,$2,$3,$4,$5,$6) RETURNING to_jsonb(subscription_plans.*)"#,
@@ -299,13 +324,71 @@ async fn create_plan(
     .bind(code.clone())
     .bind(name)
     .bind(str_or(&body, "description", ""))
-    .bind(body.get("price_cents").and_then(Value::as_i64).unwrap_or(0) as i32)
+    .bind(price_cents as i32)
     .bind(str_or(&body, "currency", "INR"))
-    .bind(str_or(&body, "interval", "month"))
+    .bind(interval)
     .fetch_one(&db)
     .await
     .map_err(map_db_error)?;
     audit(&db, user.user_id(), "platform.plan.created", &code).await;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+/// Edit or archive (status='archived') a plan. A plan in use by tenants
+/// cannot be archived; it can only be edited.
+async fn update_plan(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(code): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let status = str_or(&body, "status", "");
+    if status == "archived" {
+        let in_use: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM shared.tenant_subscription_plans WHERE plan = $1)",
+        )
+        .bind(&code)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if in_use {
+            return Err(ApiError::Conflict("plan is assigned to tenants; edit it instead of archiving".into()));
+        }
+    }
+    let price_cents: Option<i64> = match body.get("price_cents") {
+        None => None,
+        Some(Value::Number(n)) if n.as_i64().is_some_and(|v| (0..=1_000_000_000).contains(&v)) => {
+            n.as_i64()
+        }
+        _ => {
+            return Err(ApiError::Validation(
+                "price_cents must be a non-negative integer".into(),
+            ))
+        }
+    };
+    let row: Option<Value> = sqlx::query_scalar(
+        r#"UPDATE shared.subscription_plans SET
+              name = COALESCE($2, name),
+              description = COALESCE($3, description),
+              price_cents = COALESCE($4, price_cents),
+              currency = COALESCE($5, currency),
+              interval = COALESCE($6, interval),
+              status = COALESCE($7, status)
+           WHERE code = $1 RETURNING to_jsonb(subscription_plans.*)"#,
+    )
+    .bind(&code)
+    .bind(str_field(&body, "name"))
+    .bind(str_field(&body, "description"))
+    .bind(price_cents.map(|v| v as i32))
+    .bind(str_field(&body, "currency"))
+    .bind(str_field(&body, "interval"))
+    .bind(if status.is_empty() { None } else { Some(status.as_str()) })
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let row = row.ok_or(ApiError::NotFound)?;
+    audit(&db, user.user_id(), "platform.plan.updated", &code).await;
     Ok(Json(ApiResponse::new(row)))
 }
 
@@ -896,8 +979,11 @@ async fn create_module(
     .bind(str_field(&body, "backend_service"))
     .bind(str_field(&body, "api_namespace"))
     .bind(str_or(&body, "db_ownership", "tenant"))
-    .bind(json!(str_field(&body, "dependencies").unwrap_or_default()))
-    .bind(json!(str_field(&body, "permissions").unwrap_or_default()))
+    // JSON columns: bind the client's value as-is (arrays/objects), not a
+    // stringified field — a string here silently stored "" and the
+    // entitlement evaluator skipped the module's dependencies forever.
+    .bind(body.get("dependencies").cloned().unwrap_or_else(|| json!([])))
+    .bind(body.get("permissions").cloned().unwrap_or_else(|| json!([])))
     .bind(str_or(&body, "version", "0.1.0"))
     .bind("draft")
     .bind(false)
@@ -1704,6 +1790,20 @@ async fn publish_module(
     Path(code): Path<String>,
 ) -> ApiResult<Json<ApiResponse<Value>>> {
     crate::api::require_platform(&user, &db).await?;
+    // Publication is the APPROVED step of DRAFT→GENERATED→VALIDATED→TESTED→
+    // APPROVED→PUBLISHED→DEPLOYED: the lifecycle must already say approved.
+    let lifecycle: Option<String> =
+        sqlx::query_scalar("SELECT lifecycle FROM shared.product_modules WHERE code = $1")
+            .bind(&code)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
+    let lifecycle = lifecycle.ok_or(ApiError::NotFound)?;
+    if lifecycle != "approved" {
+        return Err(ApiError::Conflict(
+            "module must be approved before publication (set lifecycle to approved first)".into(),
+        ));
+    }
     let (release_id, stage, _) = latest_release(&db, &code).await?;
     if !["tested", "published", "deployed"].contains(&stage.as_str()) {
         return Err(ApiError::Conflict(
@@ -2499,6 +2599,51 @@ async fn update_feature(
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+/// All feature overrides for one tenant (for the tenant detail toggles).
+async fn list_tenant_features(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(tenant_id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let rows: Vec<Value> = sqlx::query_scalar::<_, Value>(
+        "SELECT to_jsonb(tf) FROM shared.tenant_features tf WHERE tf.tenant_id = $1 ORDER BY tf.feature_code",
+    )
+    .bind(tenant_id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Per-tenant feature toggle — the write path the evaluator already reads.
+async fn set_tenant_feature(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path((tenant_id, feature_code)): Path<(Uuid, String)>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    crate::api::require_platform(&user, &db).await?;
+    let enabled = body
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| ApiError::Validation("enabled (boolean) is required".into()))?;
+    let row = sqlx::query_scalar(
+        r#"INSERT INTO shared.tenant_features (tenant_id, feature_code, enabled)
+           VALUES ($1,$2,$3)
+           ON CONFLICT (tenant_id, feature_code) DO UPDATE SET enabled = EXCLUDED.enabled
+           RETURNING to_jsonb(tenant_features.*)"#,
+    )
+    .bind(tenant_id)
+    .bind(&feature_code)
+    .bind(enabled)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    audit(&db, user.user_id(), "platform.feature.tenant_set", &tenant_id.to_string()).await;
     Ok(Json(ApiResponse::new(row)))
 }
 

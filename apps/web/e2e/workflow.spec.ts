@@ -9,7 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
  * Requires a running stack and an administrator whose credentials are passed
  * through E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD.
  */
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@dorcos.local";
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@abc.local";
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "";
 const TENANT = process.env.E2E_TENANT_SLUG ?? "default";
 const EMPLOYEE_PASSWORD = "E2e-Password-12345";
@@ -78,7 +78,7 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   test.skip(!ADMIN_PASSWORD, "E2E_ADMIN_PASSWORD is required");
 
   const companyName = `E2E Corp ${unique}`;
-  const employeeEmail = `e2e.employee.${unique}@dorcos.local`;
+  const employeeEmail = `e2e.employee.${unique}@abc.local`;
   const leaveReason = `E2E trip ${unique}`;
   const [startDay, endDay] = weekdayWindow();
 

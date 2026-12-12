@@ -1,11 +1,11 @@
-﻿import pathlib
+import pathlib
 
 nodes = r"""
     <!-- Postgres -->
     <div class="node" style="left:465px; top:760px;">
       <div class="tile"><img src="%%ICON_postgresql%%" alt=""></div>
       <div class="name">PostgreSQL</div>
-      <div class="role">17 · schemas</div>
+      <div class="role">17 � schemas</div>
     </div>
 
     <!-- Backend services (Rust/Axum) -->

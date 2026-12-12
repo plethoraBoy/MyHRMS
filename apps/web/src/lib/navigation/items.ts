@@ -97,19 +97,20 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
 ];
 
-/** Platform administration sidebar sections (control plane only). */
+/** Platform administration sidebar sections (control plane only), A–J. */
 export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
   {
     label: "Overview",
     items: [
-      { href: "/platform", label: "Control Center", icon: RiSettings3Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform/dashboard", label: "Dashboard", icon: RiDashboardLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform", label: "Dashboard", icon: RiDashboardLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Tenant Management",
     items: [
       { href: "/platform/organizations", label: "All Organizations", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/admin", label: "Tenant Administrators", icon: RiShieldKeyholeLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/organizations?db_status=provisioning", label: "Tenant Onboarding", icon: RiUserAddLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
@@ -118,18 +119,28 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
       { href: "/platform/infrastructure", label: "Database Servers", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/infrastructure/jobs", label: "Provisioning Jobs", icon: RiRefreshLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/infrastructure/migrations", label: "Database Migrations", icon: RiRefreshLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/infrastructure/backups", label: "Backup & Recovery", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
-    label: "Subscriptions & Billing",
+    label: "Billing & Subscriptions",
     items: [
-      { href: "/platform/billing", label: "Billing & Subscriptions", icon: RiMoneyDollarCircleLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/billing", label: "Subscriptions & Plans", icon: RiMoneyDollarCircleLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/billing/invoices", label: "Invoices & Payments", icon: RiFileTextLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/billing/usage", label: "Usage & Consumption", icon: RiBarChartLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/billing/plans", label: "Pricing & Add-ons", icon: RiMoneyRupeeCircleLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Product & Modules",
     items: [
-      { href: "/platform/modules", label: "Modules & Assignments", icon: RiMoneyRupeeCircleLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/modules", label: "Modules & Studio", icon: RiMoneyRupeeCircleLine, roles: ["super_admin"], platformOnly: true },
+    ],
+  },
+  {
+    label: "Platform Administration",
+    items: [
+      { href: "/platform/admin", label: "Administrators & Roles", icon: RiShieldKeyholeLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
@@ -149,6 +160,7 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/platform/support", label: "Support Tickets", icon: RiQuestionAnswerLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/support/access-grants", label: "Access Grants", icon: RiKey2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/support/activity", label: "Support Activity", icon: RiTimeLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
@@ -161,11 +173,21 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
 
 export const NAV = NAV_SECTIONS.flatMap((section) => section.items);
 
-/** The SaaS operator's workspace. Everything platform-level is gated on it. */
-export const PLATFORM_TENANT_SLUG = "platform";
+/** The SaaS operator's workspace. Everything platform-level is gated on it.
+ * Must match PLATFORM_TENANT_SLUG on the backend (org service env). */
+export const PLATFORM_TENANT_SLUG = process.env.NEXT_PUBLIC_PLATFORM_TENANT_SLUG || "platform";
 
 export function isPlatformWorkspace(tenantSlug: string | undefined): boolean {
   return tenantSlug === PLATFORM_TENANT_SLUG;
+}
+
+/** Display name for the signed-in workspace ("dorcas-hrms" → "Dorcas Hrms"). */
+export function workspaceName(tenantSlug: string | undefined): string {
+  if (!tenantSlug || isPlatformWorkspace(tenantSlug)) return "MyHRMSAdmin";
+  return tenantSlug
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 export function visibleSections(

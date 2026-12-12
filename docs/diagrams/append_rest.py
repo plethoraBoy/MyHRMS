@@ -1,4 +1,4 @@
-﻿import pathlib
+import pathlib
 
 rest = r"""
     <svg class="edges" viewBox="0 0 1400 900" aria-hidden="true">

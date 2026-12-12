@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiAddLine, RiBuilding2Line, RiRefreshLine } from "@remixicon/react";
+import { RiAddLine, RiBuilding2Line, RiKey2Line, RiRefreshLine } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
@@ -18,55 +19,44 @@ import { api, ApiError } from "@workspace/api-client/client";
 import { usePlatformOrganizations } from "@workspace/api-client/hooks";
 
 import { toastApiError } from "../../lib/errors";
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import { PLATFORM_TENANT_SLUG } from "@/lib/navigation/items";
+import { Input } from "@workspace/ui/components/base/input/input";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { DB_TONE } from "../../lib/tones";
 import { CreateOrganizationForm } from "./create-organization-form";
 
 export function OrganizationsSection({ showStats = true }: { showStats?: boolean }) {
   const queryClient = useQueryClient();
-  const organizations = usePlatformOrganizations();
+  const searchParams = useSearchParams();
+  const [statusFilter, setStatusFilter] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [planFilter, setPlanFilter] = useState("");
+  const [dbStatusFilter, setDbStatusFilter] = useState(() => searchParams.get("db_status") ?? "");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const perPage = 25;
+  const organizations = usePlatformOrganizations({
+    status: statusFilter || undefined,
+    plan: planFilter || undefined,
+    db_status: dbStatusFilter || undefined,
+    search: search.trim() || undefined,
+    page,
+    per_page: perPage,
+  });
+  const allOrganizations = usePlatformOrganizations({ per_page: 500 });
   const rows = organizations.data?.data ?? [];
+  const total = organizations.data?.meta?.total ?? rows.length;
 
   const [createOpen, setCreateOpen] = useState(false);
   const [retryOrganization, setRetryOrganization] = useState<PlatformOrganization | null>(null);
-  const [detailsId, setDetailsId] = useState<string | null>(null);
-  const [detailsName, setDetailsName] = useState("");
-  const [usage, setUsage] = useState<Record<string, unknown> | null>(null);
-  const [events, setEvents] = useState<Array<{ id: number; event: string; created_at: string }>>([]);
-  const [backups, setBackups] = useState<Array<{ file: string; size: number }>>([]);
-  const [detailsBusy, setDetailsBusy] = useState(false);
-  const [confirmRestore, setConfirmRestore] = useState<{ id: string; file: string } | null>(null);
-  const [confirmSuspend, setConfirmSuspend] = useState<{ id: string; purge: boolean } | null>(null);
+  const [adminOrganization, setAdminOrganization] = useState<PlatformOrganization | null>(null);
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminName, setAdminName] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
   const fail = (err: unknown) => toastApiError(err, "Platform request failed");
-
-  const loadDetails = async (id: string) => {
-    setDetailsBusy(true);
-    try {
-      const [u, e, b] = await Promise.all([
-        api.platformOrganizationUsage(id),
-        api.platformOrganizationEvents(id),
-        api.listPlatformTenantBackups(id),
-      ]);
-      setUsage(u.data);
-      setEvents(e.data);
-      setBackups(b.data);
-    } catch (err) {
-      fail(err);
-    } finally {
-      setDetailsBusy(false);
-    }
-  };
-
-  const openDetails = (row: PlatformOrganization) => {
-    setDetailsId(row.id);
-    setDetailsName(row.name);
-    setUsage(null);
-    setEvents([]);
-    setBackups([]);
-    void loadDetails(row.id);
-  };
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: "active" | "suspended" }) =>
@@ -87,6 +77,20 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     onError: fail,
   });
 
+  const adminMutation = useMutation({
+    mutationFn: (vars: { tenant_slug: string; new_email?: string; full_name?: string; new_password?: string }) =>
+      api.platformUpdateTenantAdmin(vars),
+    onSuccess: (result) => {
+      toast.success(`Administrator updated: ${result.data.email}.`);
+      setAdminOrganization(null);
+      setAdminEmail("");
+      setAdminName("");
+      setAdminPassword("");
+      refresh();
+    },
+    onError: fail,
+  });
+
   const migrateAllMutation = useMutation({
     mutationFn: () => api.migrateAllPlatformTenants(),
     onSuccess: (result) => {
@@ -100,36 +104,13 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     onError: fail,
   });
 
-  const backupMutation = useMutation({
-    mutationFn: (id: string) => api.backupPlatformTenant(id),
-    onSuccess: () => {
-      toast.success("Backup created successfully.");
-      if (detailsId) void loadDetails(detailsId);
-    },
-    onError: fail,
-  });
-
-  const restoreMutation = useMutation({
-    mutationFn: ({ id, file }: { id: string; file: string }) => api.restorePlatformTenant(id, file),
-    onSuccess: () => toast.success("Backup restored successfully."),
-    onError: fail,
-  });
-
-  const decommissionMutation = useMutation({
-    mutationFn: ({ id, purge }: { id: string; purge: boolean }) =>
-      api.decommissionPlatformOrganization(id, purge),
-    onSuccess: () => {
-      toast.success("Organization suspended successfully.");
-      setDetailsId(null);
-      refresh();
-    },
-    onError: fail,
-  });
-
-  const active = rows.filter((row) => row.status === "active").length;
-  const suspended = rows.filter((row) => row.status === "suspended").length;
-  const pending = rows.filter((row) => row.db_status === "provisioning" || row.db_status === "pending").length;
-  const failed = rows.filter((row) => row.db_status === "failed").length;
+  const allRows = allOrganizations.data?.data ?? [];
+  const visibleRows = rows;
+  const active = allRows.filter((row) => row.status === "active").length;
+  const suspended = allRows.filter((row) => row.status === "suspended").length;
+  const pending = allRows.filter((row) => row.db_status === "provisioning" || row.db_status === "pending").length;
+  const failed = allRows.filter((row) => row.db_status === "failed").length;
+  const planOptions = [...new Set(allRows.map((row) => row.plan).filter((p): p is string => Boolean(p)))].sort();
 
   const checkHealth = async (id: string) => {
     try {
@@ -144,7 +125,43 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     }
   };
 
+  const toggleSelected = (id: string) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const bulkStatus = useMutation({
+    mutationFn: async (status: "active" | "suspended") => {
+      const results = await Promise.allSettled(
+        selectedIds.map((id) => api.setPlatformOrganizationStatus(id, status)),
+      );
+      const failed = results.filter((r) => r.status === "rejected").length;
+      return { ok: results.length - failed, failed };
+    },
+    onSuccess: (result, status) => {
+      toast.success(
+        `${result.ok} organization(s) ${status === "suspended" ? "suspended" : "activated"}` +
+          (result.failed > 0 ? ` · ${result.failed} failed` : ""),
+      );
+      setSelectedIds([]);
+      refresh();
+    },
+    onError: fail,
+  });
+
   const columns: DataTableColumn<PlatformOrganization>[] = [
+    {
+      id: "select",
+      header: "",
+      cell: (row) =>
+        row.slug === PLATFORM_TENANT_SLUG ? (
+          <span className="text-caption-1-regular text-text-tertiary">—</span>
+        ) : (
+          <Checkbox
+            aria-label={`Select ${row.name}`}
+            isSelected={selectedIds.includes(row.id)}
+            onChange={() => toggleSelected(row.id)}
+          />
+        ),
+    },
     {
       id: "name",
       header: "Organization",
@@ -166,7 +183,9 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
       header: "Database",
       cell: (row) => (
         <div className="flex flex-col">
-          <span className="text-body-2-regular text-text-primary">{row.db_name ?? "not provisioned"}</span>
+          <span className="text-body-2-regular text-text-primary">
+            {row.slug === PLATFORM_TENANT_SLUG ? "Master database" : (row.db_name ?? "not provisioned")}
+          </span>
           {row.last_error && (
             <span className="max-w-64 truncate text-caption-1-regular text-text-error-primary">
               {row.last_error}
@@ -188,17 +207,20 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     {
       id: "server",
       header: "Dedicated server",
-      cell: (row) => (
-        <div className="flex flex-col">
-          <span className="text-body-2-regular text-text-primary">
-            {row.server_host ? `${row.server_host}:${row.server_port}` : "not provisioned"}
-          </span>
-          <span className="text-caption-1-regular text-text-tertiary">
-            {row.server_provider ?? "-"}
-            {row.server_status ? ` · ${row.server_status}` : ""}
-          </span>
-        </div>
-      ),
+      cell: (row) =>
+        row.slug === PLATFORM_TENANT_SLUG ? (
+          <span className="text-body-2-regular text-text-secondary">Control plane (master DB)</span>
+        ) : (
+          <div className="flex flex-col">
+            <span className="text-body-2-regular text-text-primary">
+              {row.server_host ? `${row.server_host}:${row.server_port}` : "not provisioned"}
+            </span>
+            <span className="text-caption-1-regular text-text-tertiary">
+              {row.server_provider ?? "-"}
+              {row.server_status ? ` · ${row.server_status}` : ""}
+            </span>
+          </div>
+        ),
     },
     {
       id: "actions",
@@ -211,10 +233,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
           >
             Open
           </Link>
-          <Button variant="ghost" size="xs" onClick={() => openDetails(row)}>
-            Details
-          </Button>
-          {row.db_status === "failed" || row.db_status === null ? (
+          {row.slug === PLATFORM_TENANT_SLUG ? null : row.db_status === "failed" || row.db_status === null ? (
             <Button
               variant="ghost"
               size="xs"
@@ -225,22 +244,38 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
             </Button>
           ) : (
             <>
-              <Button variant="ghost" size="xs" onClick={() => checkHealth(row.id)}>
+              <Button variant="secondary" size="xs" onClick={() => checkHealth(row.id)}>
                 Health
               </Button>
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="xs"
                 disabled={migrateMutation.isPending}
                 onClick={() => migrateMutation.mutate(row.id)}
               >
                 Migrate
               </Button>
+              {row.db_status === "active" && row.status === "active" ? (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  leadingIcon={RiKey2Line}
+                  disabled={adminMutation.isPending}
+                  onClick={() => {
+                    setAdminOrganization(row);
+                    setAdminEmail("");
+                    setAdminName("");
+                    setAdminPassword("");
+                  }}
+                >
+                  Edit admin
+                </Button>
+              ) : null}
             </>
           )}
           {row.slug !== "platform" && row.slug !== "default" ? (
             <Button
-              variant="ghost"
+              variant={row.status === "active" ? "danger" : "ghost"}
               size="xs"
               disabled={statusMutation.isPending}
               onClick={() =>
@@ -263,7 +298,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
       {showStats && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
-            { label: "Organizations", value: rows.length },
+            { label: "Organizations", value: allRows.length },
             { label: "Active", value: active },
             { label: "Suspended", value: suspended },
             { label: "Provisioning / failed", value: `${pending} / ${failed}` },
@@ -284,6 +319,17 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
         description="Each organization runs on its own PostgreSQL server and database."
         action={
           <div className="flex items-center gap-2">
+            {selectedIds.length > 0 && (
+              <>
+                <span className="text-caption-1-medium text-text-secondary">{selectedIds.length} selected</span>
+                <Button variant="secondary" size="xs" disabled={bulkStatus.isPending} onClick={() => bulkStatus.mutate("suspended")}>
+                  Suspend selected
+                </Button>
+                <Button variant="secondary" size="xs" disabled={bulkStatus.isPending} onClick={() => bulkStatus.mutate("active")}>
+                  Activate selected
+                </Button>
+              </>
+            )}
             <Button
               variant="secondary"
               size="xs"
@@ -308,15 +354,83 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
           <ErrorState message="Platform administration requires the super admin role." />
         ) : (
           <DataTable<PlatformOrganization>
+            flush
             aria-label="Organizations"
             columns={columns}
-            rows={rows}
+            rows={visibleRows}
+            toolbar={
+              <>
+                <Input
+                  label="Search organizations"
+                  value={search}
+                  onChange={(v) => {
+                    setSearch(v);
+                    setPage(1);
+                  }}
+                  placeholder="Name, slug or database…"
+                />
+                <Select
+                  label="Status"
+                  selectedKey={statusFilter || null}
+                  onSelectionChange={(key) => {
+                    setStatusFilter(key ? String(key) : "");
+                    setPage(1);
+                  }}
+                >
+                  <SelectItem id="active">active</SelectItem>
+                  <SelectItem id="suspended">suspended</SelectItem>
+                </Select>
+                <Select
+                  label="Plan"
+                  selectedKey={planFilter || null}
+                  onSelectionChange={(key) => {
+                    setPlanFilter(key ? String(key) : "");
+                    setPage(1);
+                  }}
+                >
+                  {planOptions.map((plan) => (
+                    <SelectItem key={plan} id={plan}>
+                      {plan}
+                    </SelectItem>
+                  ))}
+                </Select>
+                <Select
+                  label="DB status"
+                  selectedKey={dbStatusFilter || null}
+                  onSelectionChange={(key) => {
+                    setDbStatusFilter(key ? String(key) : "");
+                    setPage(1);
+                  }}
+                >
+                  {["active", "provisioning", "failed", "suspended"].map((s) => (
+                    <SelectItem key={s} id={s}>
+                      {s}
+                    </SelectItem>
+                  ))}
+                </Select>
+              </>
+            }
+            footer={
+              <div className="flex items-center justify-between">
+                <span className="text-caption-1-regular text-text-tertiary">
+                  {total} organization(s) · page {page}
+                </span>
+                <span className="flex gap-2">
+                  <Button variant="secondary" size="xs" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                    Previous
+                  </Button>
+                  <Button variant="secondary" size="xs" disabled={page * perPage >= total} onClick={() => setPage((p) => p + 1)}>
+                    Next
+                  </Button>
+                </span>
+              </div>
+            }
             rowId={(row) => row.id}
             empty={
               <EmptyState
                 icon={RiBuilding2Line}
-                title="No organizations yet"
-                body="Create one to provision its database automatically."
+                title="No organizations match"
+                body="Adjust search or filters, or create one to provision its database automatically."
               />
             }
           />
@@ -352,139 +466,55 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
         </ModalBody>
       </Modal>
 
-      <Modal size="lg" isOpen={detailsId !== null} onOpenChange={(open) => !open && setDetailsId(null)}>
+      <Modal
+        size="md"
+        isOpen={adminOrganization !== null}
+        onOpenChange={(open) => !open && setAdminOrganization(null)}
+      >
         <ModalHeader
-          title={`${detailsName} server`}
-          description="Dedicated PostgreSQL server: usage, events and lifecycle."
+          title="Edit administrator"
+          description={
+            adminOrganization
+              ? `Correct the initial administrator account of ${adminOrganization.name} (${adminOrganization.slug}). Leave a field empty to keep its current value.`
+              : ""
+          }
         />
         <ModalBody className="flex flex-col gap-4 py-2">
-          {detailsBusy && <p className="text-body-2-regular text-text-tertiary">Loading server details...</p>}
-          {usage && (
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-              {[
-                ["Provider", String(usage.provider ?? "-")],
-                ["Port", String(usage.port ?? "-")],
-                ["Server status", String(usage.server_status ?? "-")],
-                ["Healthy", usage.healthy === true ? "Yes" : "No"],
-                [
-                  "Database size",
-                  usage.database_size_bytes !== undefined
-                    ? `${Math.round(Number(usage.database_size_bytes) / 1048576)} MB`
-                    : "-",
-                ],
-                [
-                  "Connections",
-                  usage.connections !== undefined
-                    ? `${String(usage.connections)} / ${String(usage.max_connections)}`
-                    : "-",
-                ],
-                ["Schema version", usage.schema_version !== undefined ? String(usage.schema_version) : "-"],
-                ["Database", String(usage.database ?? "-")],
-              ].map(([label, value]) => (
-                <div key={label} className="rounded-lg border border-separator-border p-2">
-                  <p className="text-caption-1-regular text-text-tertiary">{label}</p>
-                  <p className="truncate text-body-2-regular text-text-primary">{value}</p>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div>
-            <p className="mb-1 text-caption-1-regular text-text-tertiary">Infrastructure events</p>
-            {events.length === 0 ? (
-              <p className="text-body-2-regular text-text-tertiary">No events recorded.</p>
-            ) : (
-              <ul className="flex max-h-32 flex-col gap-1 overflow-auto">
-                {events.map((event) => (
-                  <li key={event.id} className="flex justify-between gap-2 text-body-2-regular">
-                    <span className="text-text-primary">{event.event}</span>
-                    <span className="text-text-tertiary">{new Date(event.created_at).toLocaleString()}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <p className="text-caption-1-regular text-text-tertiary">Backups</p>
-              <Button
-                variant="ghost"
-                size="xs"
-                leadingIcon={RiRefreshLine}
-                disabled={backupMutation.isPending || !detailsId}
-                onClick={() => detailsId && backupMutation.mutate(detailsId)}
-              >
-                Backup now
-              </Button>
-            </div>
-            {backups.length === 0 ? (
-              <p className="text-body-2-regular text-text-tertiary">No backups yet.</p>
-            ) : (
-              <ul className="flex max-h-32 flex-col gap-1 overflow-auto">
-                {backups.map((backup) => (
-                  <li key={backup.file} className="flex items-center justify-between gap-2 text-body-2-regular">
-                    <span className="truncate text-text-primary">{backup.file}</span>
-                    <span className="flex items-center gap-2">
-                      <span className="text-caption-1-regular text-text-tertiary">
-                        {Math.round(backup.size / 1024)} KB
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        disabled={restoreMutation.isPending || !detailsId}
-                        onClick={() => {
-                          if (detailsId) setConfirmRestore({ id: detailsId, file: backup.file });
-                        }}
-                      >
-                        Restore
-                      </Button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <Input label="Email" type="email" value={adminEmail} onChange={setAdminEmail} placeholder="Leave empty to keep the current email" />
+          <Input label="Full name" value={adminName} onChange={setAdminName} placeholder="Leave empty to keep the current name" />
+          <Input
+            label="New password"
+            type="password"
+            value={adminPassword}
+            onChange={setAdminPassword}
+            hint="Optional. At least 12 characters; their existing sessions are revoked."
+          />
         </ModalBody>
         <ModalFooter>
           <Button
-            variant="secondary"
+            variant="primary"
             size="small"
-            disabled={decommissionMutation.isPending || !detailsId}
+            disabled={
+              !adminOrganization ||
+              adminMutation.isPending ||
+              (adminPassword.length > 0 && adminPassword.length < 12) ||
+              (!adminEmail.trim() && !adminName.trim() && adminPassword.length === 0)
+            }
             onClick={() => {
-              if (detailsId) setConfirmSuspend({ id: detailsId, purge: false });
+              if (!adminOrganization) return;
+              const vars: { tenant_slug: string; new_email?: string; full_name?: string; new_password?: string } = {
+                tenant_slug: adminOrganization.slug,
+              };
+              if (adminEmail.trim()) vars.new_email = adminEmail.trim();
+              if (adminName.trim()) vars.full_name = adminName.trim();
+              if (adminPassword.length > 0) vars.new_password = adminPassword;
+              adminMutation.mutate(vars);
             }}
           >
-            Suspend server
-          </Button>
-          <Button variant="primary" size="small" onClick={() => setDetailsId(null)}>
-            Close
+            {adminMutation.isPending ? "Saving…" : "Save changes"}
           </Button>
         </ModalFooter>
       </Modal>
-
-      <ConfirmDialog
-        open={confirmRestore !== null}
-        title="Restore backup?"
-        description={`Current data will be replaced by "${confirmRestore?.file ?? ""}".`}
-        confirmLabel="Restore backup"
-        onCancel={() => setConfirmRestore(null)}
-        onConfirm={() => {
-          if (confirmRestore) restoreMutation.mutate({ id: confirmRestore.id, file: confirmRestore.file });
-          setConfirmRestore(null);
-        }}
-      />
-      <ConfirmDialog
-        open={confirmSuspend !== null}
-        title="Suspend this organization's server?"
-        description="Data is kept and can be re-provisioned."
-        confirmLabel="Suspend server"
-        onCancel={() => setConfirmSuspend(null)}
-        onConfirm={() => {
-          if (confirmSuspend) decommissionMutation.mutate({ id: confirmSuspend.id, purge: confirmSuspend.purge });
-          setConfirmSuspend(null);
-        }}
-      />
     </>
   );
 }

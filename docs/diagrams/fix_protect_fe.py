@@ -1,4 +1,4 @@
-﻿import pathlib
+import pathlib
 
 p = pathlib.Path("apps/web/src/modules/platform/components/platform-view.tsx")
 s = p.read_text(encoding="utf-8")

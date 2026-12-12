@@ -49,12 +49,28 @@ export function LoginView({
   const {
     control,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
     setError,
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: { tenant_slug: defaultWorkspace, email: "", password: "", totp_code: "" },
   });
+  const [sso, setSso] = useState<{ enabled: boolean; display_name: string } | null>(null);
+  const workspace = watch("tenant_slug");
+
+  useEffect(() => {
+    api
+      .ssoConfig()
+      .then(({ data }) => setSso(data))
+      .catch(() => setSso(null));
+  }, []);
+
+  const startSso = () => {
+    const base = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080";
+    const params = new URLSearchParams({ tenant_slug: workspace.trim(), return_to: redirectTo });
+    window.location.href = `${base}/api/v1/auth/sso/start?${params.toString()}`;
+  };
 
   const onSubmit = handleSubmit(async (values) => {
     if (mfaRequired && (values.totp_code ?? "").trim().length < 6) {
@@ -197,6 +213,30 @@ export function LoginView({
               {isSubmitting ? "Signing in…" : "Sign in"}
             </Button>
           </form>
+
+          {sso?.enabled && variant === "tenant" && (
+            <div className="mt-6 flex flex-col gap-3">
+              <div className="flex items-center gap-3" aria-hidden>
+                <span className="h-px flex-1 bg-separator-border" />
+                <span className="text-caption-1-regular text-text-tertiary">or</span>
+                <span className="h-px flex-1 bg-separator-border" />
+              </div>
+              <Button
+                variant="secondary"
+                size="medium"
+                className="w-full"
+                disabled={!workspace.trim()}
+                onClick={startSso}
+              >
+                Continue with {sso.display_name}
+              </Button>
+              {!workspace.trim() && (
+                <p className="text-caption-1-regular text-text-tertiary">
+                  Enter your workspace to use single sign-on.
+                </p>
+              )}
+            </div>
+          )}
 
           <p className="mt-6 text-caption-1-regular text-text-tertiary">
             {variant === "platform" ? (

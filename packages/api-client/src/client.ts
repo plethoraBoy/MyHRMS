@@ -210,6 +210,16 @@ export const api = {
       skipRefresh: true,
     }),
 
+  ssoConfig: () =>
+    request<{ data: { enabled: boolean; display_name: string } }>("/api/v1/auth/sso/config"),
+
+  ssoExchange: (code: string) =>
+    request<{ data: LoginResponse }>("/api/v1/auth/sso/exchange", {
+      method: "POST",
+      body: { code },
+      skipAuthHandling: true,
+    }),
+
   me: () => request<{ data: MeProfile }>("/api/v1/auth/me"),
 
   updateMe: (body: { full_name?: string; job_title?: string; language?: string; timezone?: string }) =>
@@ -722,10 +732,84 @@ export const api = {
   createAccessUser: (body: { email: string; full_name: string; password: string; roles: string[] }) =>
     request<{ data: { id: string } }>("/api/v1/auth/access/users", { method: "POST", body }),
 
+  setAccessUserStatus: (id: string, status: string) =>
+    request<void>(`/api/v1/auth/access/users/${id}/status`, { method: "PATCH", body: { status } }),
+
+  revokeAccessUserSessions: (id: string) =>
+    request<void>(`/api/v1/auth/access/users/${id}/sessions`, { method: "DELETE" }),
+
+  platformDashboardStats: () =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/dashboard/stats"),
+
+  platformTenantAdmins: () =>
+    request<{
+      data: {
+        admins: Array<{
+          id: string;
+          tenant_slug: string;
+          tenant_name: string;
+          email: string;
+          full_name: string;
+          status: string;
+          mfa_enabled: boolean;
+          roles: string[];
+        }>;
+        unavailable_tenants: number;
+        tenants_total: number;
+      };
+    }>("/api/v1/platform/tenant-admins"),
+
+  platformUpdateTenantAdmin: (body: {
+    tenant_slug: string;
+    user_id?: string;
+    new_email?: string;
+    full_name?: string;
+    new_password?: string;
+  }) =>
+    request<{ data: { tenant_slug: string; user_id: string; email: string; full_name: string; password_changed: boolean } }>(
+      "/api/v1/platform/tenant-admins/update",
+      { method: "PATCH", body },
+    ),
+
+  platformIncidents: () => request<{ data: Array<Record<string, unknown>> }>("/api/v1/platform/incidents"),
+
+  createPlatformIncident: (body: { title: string; severity?: string; service?: string; detail?: string }) =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/incidents", { method: "POST", body }),
+
+  updatePlatformIncident: (id: string, status: string) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/incidents/${id}`, {
+      method: "PATCH",
+      body: { status },
+    }),
+
+  updatePlatformInvoiceStatus: (id: string, status: string) =>
+    request<{ data: unknown }>(`/api/v1/platform/invoices/${id}`, { method: "PATCH", body: { status } }),
+
+  recordPlatformInvoicePayment: (id: string, body: { amount: string; currency?: string; reference?: string }) =>
+    request<{ data: unknown }>(`/api/v1/platform/invoices/${id}/payments`, { method: "POST", body }),
+
+  studioUpdatePlan: (code: string, body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/billing/plans/${code}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  studioSetTenantFeature: (tenantId: string, featureCode: string, enabled: boolean) =>
+    request<{ data: Record<string, unknown> }>(
+      `/api/v1/platform/studio/tenant-features/${tenantId}/${featureCode}`,
+      { method: "PUT", body: { enabled } },
+    ),
+
+  registerDatabaseServer: (body: { tenant_id: string; host: string; port: number; provider?: string; region?: string }) =>
+    request<{ data: unknown }>("/api/v1/platform/database-servers", { method: "POST", body }),
+
+  setDatabaseServerStatus: (tenantId: string, status: string) =>
+    request<void>(`/api/v1/platform/database-servers/${tenantId}`, { method: "PATCH", body: { status } }),
+
   createAccessRole: (body: { name: string; permissions: string[] }) =>
     request<{ data: { id: string; name: string } }>("/api/v1/auth/access/roles", { method: "POST", body }),
 
-  updateAccessRole: (name: string, body: { permissions: string[] }) =>
+  updateAccessRole: (name: string, body: { permissions: string[]; label?: string }) =>
     request<void>(`/api/v1/auth/access/roles/${encodeURIComponent(name)}`, { method: "PATCH", body }),
 
   deleteAccessRole: (name: string) =>
@@ -790,6 +874,24 @@ export const api = {
     request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/apis/${id}/generate`, {
       method: "POST",
     }),
+  studioUpdateApi: (id: string, body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/apis/${id}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  studioUpdateFeature: (code: string, body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/features/${code}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  studioUpdateService: (identifier: string, body: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/services/${identifier}`, {
+      method: "PATCH",
+      body,
+    }),
+
   studioTestApi: (id: string, body: Record<string, unknown>) =>
     request<{ data: Record<string, unknown> }>(`/api/v1/platform/studio/apis/${id}/test`, {
       method: "POST", body,
@@ -841,7 +943,88 @@ export const api = {
   studioIntegrationDeliveries: (id: string) =>
     request<{ data: Array<Record<string, unknown>> }>(`/api/v1/platform/studio/integrations/${id}/deliveries`),
 
-  platformOrganizations: () => request<{ data: PlatformOrganization[] }>("/api/v1/platform/organizations"),
+  platformOrganizations: (params: {
+    status?: string;
+    plan?: string;
+    db_status?: string;
+    search?: string;
+    page?: number;
+    per_page?: number;
+  } = {}) =>
+    request<{ data: PlatformOrganization[]; meta?: { total: number; page: number; per_page: number } }>(
+      `/api/v1/platform/organizations${query(params)}`,
+    ),
+
+  updatePlatformOrganization: (
+    id: string,
+    body: {
+      name?: string;
+      billing_contact_email?: string;
+      region?: string;
+      timezone?: string;
+      locale?: string;
+      currency?: string;
+    },
+  ) =>
+    request<{ data: PlatformOrganization }>(`/api/v1/platform/organizations/${id}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  verifyPlatformTenantDatabase: (id: string) =>
+    request<{ data: { database: string; status: string; healthy: boolean } }>(
+      `/api/v1/platform/tenants/${id}/verify-database`,
+      { method: "POST" },
+    ),
+
+  platformBackups: () =>
+    request<{
+      data: Array<{
+        file: string;
+        tenant_id: string;
+        tenant_name: string;
+        tenant_slug: string;
+        size: number;
+        created_at: string | null;
+      }>;
+    }>("/api/v1/platform/backups"),
+
+  platformUsage: () =>
+    request<{
+      data: Array<{
+        tenant_slug: string;
+        tenant_name: string;
+        reachable: boolean;
+        database_size_bytes?: number | null;
+        connections?: number | null;
+      }>;
+    }>("/api/v1/platform/usage"),
+
+  platformSecretsStatus: () =>
+    request<{ data: Array<{ name: string; purpose: string; configured: boolean }> }>(
+      "/api/v1/platform/security/secrets-status",
+    ),
+
+  cancelProvisioningJob: (id: string) =>
+    request<void>(`/api/v1/platform/provisioning/jobs/${id}/cancel`, { method: "POST" }),
+
+  createAccessInvite: (body: { email: string; full_name?: string; role?: string }) =>
+    request<{ data: { id: string; email: string; role: string; token: string } }>(
+      "/api/v1/auth/access/invites",
+      { method: "POST", body },
+    ),
+
+  acceptAccessInvite: (body: { token: string; password: string; full_name?: string }) =>
+    request<{ data: { id: string; email: string; role: string } }>("/api/v1/auth/access/invites/accept", {
+      method: "POST",
+      body,
+      skipAuthHandling: true,
+    }),
+
+  studioTenantFeatures: (tenantId: string) =>
+    request<{ data: Array<Record<string, unknown>> }>(
+      `/api/v1/platform/studio/tenant-features/${tenantId}`,
+    ),
 
   platformOrganization: (id: string) =>
     request<{ data: PlatformOrganization }>(`/api/v1/platform/organizations/${id}`),
@@ -852,6 +1035,7 @@ export const api = {
     admin_email: string;
     admin_full_name: string;
     admin_password: string;
+    plan?: string;
   }) =>
     request<{ data: PlatformOrganization }>("/api/v1/platform/organizations", { method: "POST", body }),
 
@@ -918,15 +1102,26 @@ export const api = {
       { method: "POST" },
     ),
 
-  platformProvisioningJobs: () =>
-    request<{ data: ProvisioningJobRow[] }>("/api/v1/platform/provisioning/jobs"),
+  platformProvisioningJobs: (params: { tenant_id?: string; status?: string } = {}) =>
+    request<{ data: ProvisioningJobRow[] }>(`/api/v1/platform/provisioning/jobs${query(params)}`),
 
   platformMigrationRuns: () => request<{ data: MigrationRunRow[] }>("/api/v1/platform/migrations"),
 
   platformDatabaseServers: () =>
     request<{ data: DatabaseServerRow[] }>("/api/v1/platform/database-servers"),
 
-  platformAuditLogs: () => request<{ data: PlatformAuditRow[] }>("/api/v1/platform/audit-logs"),
+  platformAuditLogs: (params: {
+    actor_id?: string;
+    action?: string;
+    target_id?: string;
+    from?: string;
+    to?: string;
+    page?: number;
+    per_page?: number;
+  } = {}) => request<{ data: PlatformAuditRow[] }>(`/api/v1/platform/audit-logs${query(params)}`),
+
+  platformAuditLogsExportUrl: (params: Record<string, string | number | undefined> = {}) =>
+    `/api/v1/platform/audit-logs/export${query(params)}`,
 
   platformServiceHealth: () =>
     request<{ data: ServiceHealthRow[] }>("/api/v1/platform/service-health"),
@@ -956,12 +1151,22 @@ export const api = {
       body: { value },
     }),
 
+  deletePlatformSetting: (key: string) =>
+    request<void>(`/api/v1/platform/settings/${encodeURIComponent(key)}`, { method: "DELETE" }),
+
   platformSubscriptions: () =>
     request<{ data: SubscriptionRow[] }>("/api/v1/platform/subscriptions"),
 
   setPlatformSubscription: (
     id: string,
-    body: { plan: string; status: string; limits?: Record<string, unknown> },
+    body: {
+      plan: string;
+      status: string;
+      limits?: Record<string, unknown>;
+      trial_ends_at?: string;
+      period_ends_at?: string;
+      cancel_at_period_end?: boolean;
+    },
   ) =>
     request<{ data: SubscriptionRow }>(`/api/v1/platform/subscriptions/${id}`, {
       method: "PUT",
