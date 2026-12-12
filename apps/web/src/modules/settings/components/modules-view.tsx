@@ -6,7 +6,7 @@ import { RiApps2Line } from "@remixicon/react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
@@ -155,7 +155,7 @@ export function TenantModulesView() {
         rows={modules}
         rowId={(row) => row.code}
         isLoading={query.isLoading}
-        empty={<EmptyState icon={RiApps2Line} title="No modules" body="The module catalogue is empty for this workspace." />}
+        empty={query.isError ? <ErrorState message={query.error instanceof ApiError ? query.error.message : "Modules could not be loaded."} retry={<Button variant="secondary" size="xs" onClick={() => void query.refetch()}>Retry</Button>} /> : <EmptyState icon={RiApps2Line} title="No modules" body="The module catalogue is empty for this workspace." />}
       />
 
       <DataTable
@@ -164,7 +164,7 @@ export function TenantModulesView() {
         rows={features}
         rowId={(row) => row.code}
         isLoading={query.isLoading}
-        empty={<EmptyState icon={RiApps2Line} title="No features" body="Feature-level entitlements will appear here." />}
+        empty={query.isError ? <ErrorState message="Feature entitlements could not be loaded." retry={<Button variant="secondary" size="xs" onClick={() => void query.refetch()}>Retry</Button>} /> : <EmptyState icon={RiApps2Line} title="No features" body="Feature-level entitlements will appear here." />}
       />
     </div>
   );
