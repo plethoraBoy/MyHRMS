@@ -20,20 +20,29 @@ const EMPTY_FORM = {
 export function CreateOrganizationForm({
   onCreated,
   onCancel,
+  organizationId,
 }: {
   onCreated?: () => void;
   onCancel?: () => void;
+  organizationId?: string;
 }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
 
   const create = useMutation({
-    mutationFn: () => api.createPlatformOrganization(form),
+    mutationFn: () =>
+      organizationId
+        ? api.provisionPlatformOrganization(organizationId, {
+            admin_email: form.admin_email,
+            admin_full_name: form.admin_full_name,
+            admin_password: form.admin_password,
+          })
+        : api.createPlatformOrganization(form),
     onSuccess: () => {
       setForm(EMPTY_FORM);
       setError(null);
-      toast.success("Organization created and database provisioned successfully.");
+      toast.success(organizationId ? "Organization provisioning recovered successfully." : "Organization created and database provisioned successfully.");
       queryClient.invalidateQueries({ queryKey: ["platform"] });
       onCreated?.();
     },
@@ -51,7 +60,7 @@ export function CreateOrganizationForm({
         <p className="text-caption-1-regular text-text-tertiary">Infrastructure configuration</p>
         <dl className="mt-2 flex flex-col gap-1 text-body-2-regular text-text-primary">
           <div className="flex justify-between gap-4">
-            <dt>Provision a new dedicated PostgreSQL server</dt>
+            <dt>{organizationId ? "Retry database and administrator provisioning" : "Provision a new dedicated PostgreSQL server"}</dt>
             <dd className="text-state-success-text">Enabled</dd>
           </div>
           <div className="flex justify-between gap-4">
@@ -64,19 +73,23 @@ export function CreateOrganizationForm({
           </div>
         </dl>
       </div>
-      <Input
-        label="Organization name"
-        value={form.name}
-        onChange={(value) => setForm((state) => ({ ...state, name: value }))}
-        placeholder="Dorcas Technologies"
-      />
-      <Input
-        label="Slug"
-        value={form.slug}
-        onChange={(value) => setForm((state) => ({ ...state, slug: value }))}
-        hint="Lowercase letters, digits and hyphens. Used to derive the database name."
-        placeholder="dorcas"
-      />
+      {!organizationId && (
+        <>
+          <Input
+            label="Organization name"
+            value={form.name}
+            onChange={(value) => setForm((state) => ({ ...state, name: value }))}
+            placeholder="Dorcas Technologies"
+          />
+          <Input
+            label="Slug"
+            value={form.slug}
+            onChange={(value) => setForm((state) => ({ ...state, slug: value }))}
+            hint="Lowercase letters, digits and hyphens. Used to derive the database name."
+            placeholder="dorcas"
+          />
+        </>
+      )}
       <Input
         label="Administrator name"
         value={form.admin_full_name}
@@ -108,14 +121,14 @@ export function CreateOrganizationForm({
           leadingIcon={RiDatabase2Line}
           disabled={
             create.isPending ||
-            !form.name.trim() ||
-            !form.slug.trim() ||
+            (!organizationId && (!form.name.trim() || !form.slug.trim())) ||
+            !form.admin_full_name.trim() ||
             !form.admin_email.trim() ||
             form.admin_password.length < 12
           }
           onClick={() => create.mutate()}
         >
-          {create.isPending ? "Provisioning..." : "Create and provision"}
+          {create.isPending ? "Provisioning..." : organizationId ? "Retry provisioning" : "Create and provision"}
         </Button>
       </div>
     </div>
