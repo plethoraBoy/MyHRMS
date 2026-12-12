@@ -2712,11 +2712,15 @@ async fn decide_module_request(
             "status must be approved or rejected".into(),
         ));
     }
+
+    // Lock the request and apply its entitlement change + decision atomically.
+    // Two platform operators cannot decide the same pending request concurrently.
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row: Option<(Uuid, String, String, String)> = sqlx::query_as(
-        "SELECT tenant_id, module_code, kind, status FROM shared.module_requests WHERE id = $1",
+        "SELECT tenant_id, module_code, kind, status FROM shared.module_requests WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
-    .fetch_optional(&db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?;
     let Some((tenant_id, module_code, kind, current)) = row else {
@@ -2732,7 +2736,7 @@ async fn decide_module_request(
             "SELECT EXISTS (SELECT 1 FROM shared.product_modules WHERE code = $1)",
         )
         .bind(&module_code)
-        .fetch_one(&db)
+        .fetch_one(&mut *tx)
         .await
         .map_err(map_db_error)?;
         if !exists {
@@ -2746,20 +2750,22 @@ async fn decide_module_request(
         )
         .bind(tenant_id)
         .bind(&module_code)
-        .execute(&db)
+        .execute(&mut *tx)
         .await
         .map_err(map_db_error)?;
     }
     sqlx::query(
         "UPDATE shared.module_requests SET status = $2, decided_by_user_id = $3, decided_at = now() \
-         WHERE id = $1",
+         WHERE id = $1 AND status = 'pending'",
     )
     .bind(id)
     .bind(status)
     .bind(user.user_id())
-    .execute(&db)
+    .execute(&mut *tx)
     .await
     .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
