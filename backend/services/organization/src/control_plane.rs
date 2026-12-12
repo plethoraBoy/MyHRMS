@@ -2676,8 +2676,16 @@ async fn list_module_requests(
 ) -> ApiResult<Json<ApiResponse<Vec<Value>>>> {
     crate::api::require_platform(&user, &db).await?;
     let rows: Vec<Value> = sqlx::query_scalar(
-        r#"SELECT r.id, r.tenant_id, t.slug AS tenant_slug, r.module_code, r.kind,
-                  r.message, r.status, r.created_at
+        r#"SELECT jsonb_build_object(
+                  'id', r.id,
+                  'tenant_id', r.tenant_id,
+                  'tenant_slug', t.slug,
+                  'module_code', r.module_code,
+                  'kind', r.kind,
+                  'message', r.message,
+                  'status', r.status,
+                  'created_at', r.created_at
+              )
            FROM shared.module_requests r
            JOIN org.tenants t ON t.id = r.tenant_id
            ORDER BY r.created_at DESC LIMIT 200"#,
