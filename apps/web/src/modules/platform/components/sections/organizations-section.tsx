@@ -28,6 +28,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
   const rows = organizations.data?.data ?? [];
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [retryOrganization, setRetryOrganization] = useState<PlatformOrganization | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [detailsName, setDetailsName] = useState("");
   const [usage, setUsage] = useState<Record<string, unknown> | null>(null);
@@ -77,16 +78,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     onError: fail,
   });
 
-  const provisionMutation = useMutation({
-    mutationFn: (id: string) => api.provisionPlatformOrganization(id),
-    onSuccess: () => {
-      toast.success("Organization provisioned successfully.");
-      refresh();
-    },
-    onError: fail,
-  });
-
-  const migrateMutation = useMutation({
+   const migrateMutation = useMutation({
     mutationFn: (id: string) => api.migratePlatformTenant(id),
     onSuccess: (result) => {
       toast.success(`Schema at version ${result.data.schema_version} applied.`);
@@ -227,8 +219,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
               variant="ghost"
               size="xs"
               leadingIcon={RiRefreshLine}
-              disabled={provisionMutation.isPending}
-              onClick={() => provisionMutation.mutate(row.id)}
+              onClick={() => setRetryOrganization(row)}
             >
               Provision
             </Button>
@@ -339,6 +330,25 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
         />
         <ModalBody className="py-2">
           <CreateOrganizationForm onCreated={() => setCreateOpen(false)} onCancel={() => setCreateOpen(false)} />
+        </ModalBody>
+      </Modal>
+
+      <Modal size="md" isOpen={retryOrganization !== null} onOpenChange={(open) => !open && setRetryOrganization(null)}>
+        <ModalHeader
+          title={`Recover ${retryOrganization?.name ?? "organization"} provisioning`}
+          description="Retry the tenant database setup and ensure its first tenant administrator exists. Existing administrator accounts are preserved."
+        />
+        <ModalBody className="py-2">
+          {retryOrganization && (
+            <CreateOrganizationForm
+              organizationId={retryOrganization.id}
+              onCreated={() => {
+                setRetryOrganization(null);
+                refresh();
+              }}
+              onCancel={() => setRetryOrganization(null)}
+            />
+          )}
         </ModalBody>
       </Modal>
 
