@@ -855,9 +855,13 @@ export const api = {
   }) =>
     request<{ data: PlatformOrganization }>("/api/v1/platform/organizations", { method: "POST", body }),
 
-  provisionPlatformOrganization: (id: string) =>
+  provisionPlatformOrganization: (
+    id: string,
+    admin?: { admin_email: string; admin_full_name: string; admin_password: string },
+  ) =>
     request<{ data: PlatformOrganization }>(`/api/v1/platform/organizations/${id}/provision`, {
       method: "POST",
+      body: admin,
     }),
 
   setPlatformOrganizationStatus: (id: string, status: "active" | "suspended") =>
