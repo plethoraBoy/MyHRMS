@@ -110,7 +110,6 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
     label: "Tenant Management",
     items: [
       { href: "/platform/organizations", label: "All Organizations", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform/organizations/new", label: "Create Organization", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
