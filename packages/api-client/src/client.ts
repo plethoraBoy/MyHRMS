@@ -991,6 +991,24 @@ export const api = {
       body: { enabled },
     }),
 
+  platformModuleRequests: () =>
+    request<{ data: Array<{
+      id: string;
+      tenant_id: string;
+      tenant_slug: string;
+      module_code: string;
+      kind: "enable" | "upgrade";
+      message: string;
+      status: "pending" | "approved" | "rejected";
+      created_at: string;
+    }> }>("/api/v1/platform/studio/module-requests"),
+
+  decidePlatformModuleRequest: (id: string, status: "approved" | "rejected") =>
+    request<{ data: Record<string, unknown> }>("/api/v1/platform/studio/module-requests/" + id, {
+      method: "PATCH",
+      body: { status },
+    }),
+
   platformModuleAssignments: () =>
     request<{ data: TenantModuleAssignmentRow[] }>("/api/v1/platform/module-assignments"),
 
