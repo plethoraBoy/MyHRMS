@@ -71,10 +71,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/auth/access/users/{id}/roles/{role}",
             delete(access::revoke_role),
         )
-        .route(
-            "/api/v1/auth/access/invites",
-            post(access::create_invite),
-        )
+        .route("/api/v1/auth/access/invites", post(access::create_invite))
         .route(
             "/api/v1/auth/access/invites/accept",
             post(access::accept_invite),

@@ -284,15 +284,7 @@ pub(super) async fn create_department_for_company(
     Path(id): Path<Uuid>,
     Json(body): Json<NestedDepartmentRequest>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<Department>>)> {
-    create_department_inner(
-        &user,
-        &db,
-        id,
-        &body.name,
-        &body.code,
-        body.parent_id,
-    )
-    .await
+    create_department_inner(&user, &db, id, &body.name, &body.code, body.parent_id).await
 }
 
 pub(super) async fn create_department(

@@ -211,6 +211,9 @@ pub(super) async fn complete_login(
 
 /// Exchanges a single-use refresh token for a new access + refresh pair.
 /// Reusing an already-rotated token revokes the whole token family.
+/// Refresh-token lookup row; named to keep clippy::type_complexity quiet.
+type RefreshTokenRow = (Uuid, Uuid, bool, Option<Uuid>, DateTime<Utc>);
+
 pub(super) async fn refresh(
     Extension(db): Extension<Db>,
     Extension(jwt): Extension<JwtConfig>,
@@ -227,7 +230,7 @@ pub(super) async fn refresh(
     let hash = refresh_hash(&body.refresh_token);
 
     let mut tx = tenant_db.begin().await.map_err(map_db_error)?;
-    let found: Option<(Uuid, Uuid, bool, Option<Uuid>, DateTime<Utc>)> = sqlx::query_as(
+    let found: Option<RefreshTokenRow> = sqlx::query_as(
         r#"SELECT id, user_id, revoked_at IS NOT NULL, replaced_by, last_used_at
            FROM auth.refresh_tokens
            WHERE token_hash = $1 AND expires_at > now()

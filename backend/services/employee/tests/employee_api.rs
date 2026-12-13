@@ -102,8 +102,6 @@ async fn seed(db: &PgPool) -> Seed {
     .unwrap();
     let mk = |number: &str, user: Option<Uuid>, manager: Option<Uuid>| {
         let db = db.clone();
-        let company = company;
-        let tenant = tenant;
         let number = number.to_string();
         async move {
             sqlx::query_scalar::<_, Uuid>(
@@ -171,12 +169,26 @@ async fn history_employment_documents_and_manager_scope(db: PgPool) {
     let id = s.report_emp;
 
     // Employment read mirrors the employee row.
-    let (status, body) = send(app(), "GET", &format!("/api/v1/employees/{id}/employment"), &hr, None).await;
+    let (status, body) = send(
+        app(),
+        "GET",
+        &format!("/api/v1/employees/{id}/employment"),
+        &hr,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["id"], id.to_string());
 
     // History starts with the seeded create row.
-    let (status, body) = send(app(), "GET", &format!("/api/v1/employees/{id}/history"), &hr, None).await;
+    let (status, body) = send(
+        app(),
+        "GET",
+        &format!("/api/v1/employees/{id}/history"),
+        &hr,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"].as_array().unwrap().len(), 1);
 
@@ -191,7 +203,14 @@ async fn history_employment_documents_and_manager_scope(db: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["designation"], "Senior Engineer");
-    let (status, body) = send(app(), "GET", &format!("/api/v1/employees/{id}/history"), &hr, None).await;
+    let (status, body) = send(
+        app(),
+        "GET",
+        &format!("/api/v1/employees/{id}/history"),
+        &hr,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let types: Vec<String> = body["data"]
         .as_array()
@@ -202,14 +221,26 @@ async fn history_employment_documents_and_manager_scope(db: PgPool) {
     assert!(types.contains(&"update".to_string()), "{types:?}");
 
     // Documents list only rows owned by this employee.
-    let (status, body) = send(app(), "GET", &format!("/api/v1/employees/{id}/documents"), &hr, None).await;
+    let (status, body) = send(
+        app(),
+        "GET",
+        &format!("/api/v1/employees/{id}/documents"),
+        &hr,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let docs = body["data"].as_array().unwrap();
     assert_eq!(docs.len(), 1);
     assert_eq!(docs[0]["name"], "Offer letter");
 
     // Viewer without employee.update cannot PATCH.
-    let viewer = token(Uuid::new_v4(), s.tenant, &["hr_manager"], &["employee.view"]);
+    let viewer = token(
+        Uuid::new_v4(),
+        s.tenant,
+        &["hr_manager"],
+        &["employee.view"],
+    );
     let (status, _) = send(
         app(),
         "PATCH",
@@ -227,12 +258,26 @@ async fn history_employment_documents_and_manager_scope(db: PgPool) {
         &["hr_manager"],
         &["employee.view"],
     );
-    let (status, _) = send(app(), "GET", &format!("/api/v1/employees/{id}/history"), &outsider, None).await;
+    let (status, _) = send(
+        app(),
+        "GET",
+        &format!("/api/v1/employees/{id}/history"),
+        &outsider,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Manager scope: reports and own record readable, strangers forbidden.
     let mgr = token(s.manager_user, s.tenant, &["manager"], &["employee.view"]);
-    let (status, _) = send(app(), "GET", &format!("/api/v1/employees/{id}/history"), &mgr, None).await;
+    let (status, _) = send(
+        app(),
+        "GET",
+        &format!("/api/v1/employees/{id}/history"),
+        &mgr,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let (status, _) = send(
         app(),
@@ -288,7 +333,14 @@ async fn separation_terminates_and_records_history(db: PgPool) {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["status"], "terminated");
 
-    let (status, body) = send(app(), "GET", &format!("/api/v1/employees/{id}/history"), &hr, None).await;
+    let (status, body) = send(
+        app(),
+        "GET",
+        &format!("/api/v1/employees/{id}/history"),
+        &hr,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let rows = body["data"].as_array().unwrap();
     let sep = rows

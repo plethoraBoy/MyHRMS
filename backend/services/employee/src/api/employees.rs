@@ -88,22 +88,23 @@ pub(super) async fn create_employee(
         .send()
         .await
         .map_err(|_| ApiError::Internal)?;
-    if limits_response.status().is_success() {
-        if let Ok(payload) = limits_response.json::<ApiResponse<serde_json::Value>>().await {
-            if let Some(max) = payload.data["limits"]["max_employees"].as_i64() {
-                let current: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM emp.employees WHERE tenant_id = $1 AND status IN ('active', 'probation')",
-                )
-                .bind(user.tenant_id())
-                .fetch_one(&db)
-                .await
-                .map_err(map_db_error)?;
-                if current >= max {
-                    return Err(ApiError::Conflict(
-                        "employee limit reached for this plan; upgrade the subscription to add more".into(),
-                    ));
-                }
-            }
+    if limits_response.status().is_success()
+        && let Ok(payload) = limits_response
+            .json::<ApiResponse<serde_json::Value>>()
+            .await
+        && let Some(max) = payload.data["limits"]["max_employees"].as_i64()
+    {
+        let current: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM emp.employees WHERE tenant_id = $1 AND status IN ('active', 'probation')",
+        )
+        .bind(user.tenant_id())
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if current >= max {
+            return Err(ApiError::Conflict(
+                "employee limit reached for this plan; upgrade the subscription to add more".into(),
+            ));
         }
     }
     if let Some(manager) = body.manager_id {
@@ -500,16 +501,16 @@ pub(super) async fn update_status(
     if !ALLOWED.contains(&body.status.as_str()) {
         return Err(ApiError::Validation("invalid employment status".into()));
     }
-    let after = set_status(
-        &user,
-        &db,
+    let after = set_status(SetStatusParams {
+        user: &user,
+        db: &db,
         id,
-        &body.status,
-        body.reason.as_deref(),
-        "status",
-        "employee.status_changed",
-        None,
-    )
+        status: body.status.as_str(),
+        reason: body.reason.as_deref(),
+        change_type: "status",
+        event_type: "employee.status_changed",
+        effective_from: None,
+    })
     .await?;
     Ok(Json(ApiResponse::new(after)))
 }
@@ -523,30 +524,44 @@ pub(super) async fn separate_employee(
     Json(body): Json<SeparationRequest>,
 ) -> ApiResult<Json<ApiResponse<Employee>>> {
     require(&user, "employee.status.manage")?;
-    let after = set_status(
-        &user,
-        &db,
+    let after = set_status(SetStatusParams {
+        user: &user,
+        db: &db,
         id,
-        "terminated",
-        body.reason.as_deref(),
-        "separation",
-        "employee.separated",
-        body.separation_date,
-    )
+        status: "terminated",
+        reason: body.reason.as_deref(),
+        change_type: "separation",
+        event_type: "employee.separated",
+        effective_from: body.separation_date,
+    })
     .await?;
     Ok(Json(ApiResponse::new(after)))
 }
 
-async fn set_status(
-    user: &AuthUser,
-    db: &Db,
+/// Status-transition parameters, grouped so `set_status` stays under the
+/// argument-count lint without splitting the shared transactional logic.
+struct SetStatusParams<'a> {
+    user: &'a AuthUser,
+    db: &'a Db,
     id: Uuid,
-    status: &str,
-    reason: Option<&str>,
-    change_type: &str,
-    event_type: &str,
+    status: &'a str,
+    reason: Option<&'a str>,
+    change_type: &'a str,
+    event_type: &'a str,
     effective_from: Option<NaiveDate>,
-) -> ApiResult<Employee> {
+}
+
+async fn set_status(params: SetStatusParams<'_>) -> ApiResult<Employee> {
+    let SetStatusParams {
+        user,
+        db,
+        id,
+        status,
+        reason,
+        change_type,
+        event_type,
+        effective_from,
+    } = params;
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let before: Option<Employee> = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,

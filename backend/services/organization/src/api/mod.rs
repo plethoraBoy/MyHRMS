@@ -773,7 +773,7 @@ async fn platform_update_tenant_admin_inner(
     db: Db,
     body: UpdateTenantAdminRequest,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
-    require_platform(&user, &db).await?;
+    require_platform(user, &db).await?;
     let new_email = body
         .new_email
         .as_deref()
@@ -933,15 +933,13 @@ async fn platform_service_health(
     let in_container = std::path::Path::new("/.dockerenv").exists();
     let mut handles = Vec::with_capacity(SERVICES.len());
     for (name, port) in SERVICES {
-        let host = override_host
-            .clone()
-            .unwrap_or_else(|| {
-                if in_container {
-                    name.to_string()
-                } else {
-                    "localhost".to_string()
-                }
-            });
+        let host = override_host.clone().unwrap_or_else(|| {
+            if in_container {
+                name.to_string()
+            } else {
+                "localhost".to_string()
+            }
+        });
         let service = *name;
         let port = *port;
         handles.push(tokio::spawn(async move {

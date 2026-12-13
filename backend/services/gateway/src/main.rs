@@ -35,7 +35,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         routes: Arc::new(vec![
             ("auth", env_or("AUTH_URL", "http://auth:8081")),
             ("sessions", env_or("AUTH_URL", "http://auth:8081")),
-            ("organizations", env_or("ORG_URL", "http://organization:8082")),
+            (
+                "organizations",
+                env_or("ORG_URL", "http://organization:8082"),
+            ),
             (
                 "organization",
                 env_or("ORG_URL", "http://organization:8082"),
@@ -471,7 +474,9 @@ fn merge_specs(specs: Vec<serde_json::Value>, unavailable: &[&str]) -> serde_jso
             .and_then(|v| v.as_object())
         {
             for (name, schema) in s {
-                schemas.entry(name.clone()).or_insert_with(|| schema.clone());
+                schemas
+                    .entry(name.clone())
+                    .or_insert_with(|| schema.clone());
             }
         }
     }
@@ -521,7 +526,10 @@ mod tests {
         let r = routes();
         assert_eq!(
             resolve_route(&r, "/api/v1/employees/abc/history"),
-            Some(("http://emp:8083".into(), "/api/v1/employees/abc/history".into()))
+            Some((
+                "http://emp:8083".into(),
+                "/api/v1/employees/abc/history".into()
+            ))
         );
         assert_eq!(
             resolve_route(&r, "/api/v1/organizations"),
@@ -540,7 +548,10 @@ mod tests {
         let r = routes();
         assert_eq!(
             resolve_route(&r, "/platform/api/v1/tenants"),
-            Some(("http://org:8082".into(), "/api/v1/platform/organizations".into()))
+            Some((
+                "http://org:8082".into(),
+                "/api/v1/platform/organizations".into()
+            ))
         );
         assert_eq!(
             resolve_route(&r, "/platform/api/v1/tenants/abc/provision"),
@@ -591,6 +602,9 @@ mod tests {
         assert!(paths.contains_key("/api/v1/employees"));
         // First schema wins (shared schemas are identical by construction).
         assert_eq!(merged["components"]["schemas"]["Error"]["type"], "object");
-        assert_eq!(merged["x-unavailable-services"], serde_json::json!(["payroll"]));
+        assert_eq!(
+            merged["x-unavailable-services"],
+            serde_json::json!(["payroll"])
+        );
     }
 }

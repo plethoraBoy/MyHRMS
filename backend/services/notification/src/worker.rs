@@ -97,30 +97,39 @@ async fn deliver(
     // Most producers address the employee, not the login: resolve
     // employee_id -> user_id so the generic dispatch arm has a recipient.
     let mut payload = event.payload.clone();
-    let has_recipient = ["recipient_id", "approver_user_id", "requested_by", "assigned_to", "user_id"]
-        .iter()
-        .any(|field| payload.get(*field).and_then(Value::as_str).is_some_and(|v| Uuid::parse_str(v).is_ok()));
-    if !has_recipient {
-        if let Some(employee_id) = payload
+    let has_recipient = [
+        "recipient_id",
+        "approver_user_id",
+        "requested_by",
+        "assigned_to",
+        "user_id",
+    ]
+    .iter()
+    .any(|field| {
+        payload
+            .get(*field)
+            .and_then(Value::as_str)
+            .is_some_and(|v| Uuid::parse_str(v).is_ok())
+    });
+    if !has_recipient
+        && let Some(employee_id) = payload
             .get("employee_id")
             .and_then(Value::as_str)
             .and_then(|v| Uuid::parse_str(v).ok())
-        {
-            if let Ok(user_id) = sqlx::query_scalar::<_, Option<Uuid>>(
-                "SELECT user_id FROM emp.employees WHERE id = $1 AND tenant_id = $2",
-            )
-            .bind(employee_id)
-            .bind(event.tenant_id)
-            .fetch_optional(&mut **tx)
-            .await
-            {
-                if let Some(Some(user_id)) = user_id {
-                    payload["recipient_id"] = serde_json::json!(user_id);
-                }
-            }
-        }
+        && let Ok(Some(Some(user_id))) = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT user_id FROM emp.employees WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(employee_id)
+        .bind(event.tenant_id)
+        .fetch_optional(&mut **tx)
+        .await
+    {
+        payload["recipient_id"] = serde_json::json!(user_id);
     }
-    let event = OutboxRow { payload, ..event.clone() };
+    let event = OutboxRow {
+        payload,
+        ..event.clone()
+    };
     // An event type nobody maps would otherwise be marked delivered with zero
     // notifications written; fail it into dead letters instead.
     if !dispatch::is_known(&event.event_type) {

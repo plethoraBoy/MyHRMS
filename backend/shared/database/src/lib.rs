@@ -876,6 +876,15 @@ pub async fn evaluate_module_entitlement(
     evaluate_module_inner(master, tenant_id, module, 0, &mut visited).await
 }
 
+/// Plan row for a tenant's subscription. Named so clippy::type_complexity does
+/// not flag the four-element tuple in `evaluate_module_inner`.
+type PlanRow = (
+    String,
+    String,
+    Option<chrono::DateTime<chrono::Utc>>,
+    Option<chrono::DateTime<chrono::Utc>>,
+);
+
 fn evaluate_module_inner<'a>(
     master: &'a Db,
     tenant_id: Uuid,
@@ -931,7 +940,7 @@ fn evaluate_module_inner<'a>(
         if let Some(enabled) = assignment {
             return Ok(enabled);
         }
-        let plan_row: Option<(String, String, Option<chrono::DateTime<chrono::Utc>>, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
+        let plan_row: Option<PlanRow> = sqlx::query_as(
             "SELECT plan, status, trial_ends_at, period_ends_at FROM shared.tenant_subscription_plans \
              WHERE tenant_id = $1",
         )

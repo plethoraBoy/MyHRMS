@@ -140,12 +140,13 @@ pub(super) async fn update_platform_organization(
     Json(body): Json<OrganizationUpdateRequest>,
 ) -> ApiResult<Json<ApiResponse<PlatformOrganization>>> {
     require_platform(&user, &db).await?;
-    if let Some(email) = &body.billing_contact_email {
-        if !email.is_empty() && !email.contains('@') {
-            return Err(ApiError::Validation(
-                "billing_contact_email must be a valid email".into(),
-            ));
-        }
+    if let Some(email) = &body.billing_contact_email
+        && !email.is_empty()
+        && !email.contains('@')
+    {
+        return Err(ApiError::Validation(
+            "billing_contact_email must be a valid email".into(),
+        ));
     }
     if let Some(currency) = &body.currency {
         let c = currency.trim().to_uppercase();

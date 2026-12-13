@@ -866,22 +866,22 @@ pub(super) async fn backup_tenant_database(
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(14);
-    if keep > 0 {
-        if let Ok(entries) = tokio::fs::read_dir(backup_dir()).await {
-            let prefix = format!("{db_name}-");
-            let mut files: Vec<std::path::PathBuf> = Vec::new();
-            let mut stream = entries;
-            while let Ok(Some(entry)) = stream.next_entry().await {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if name.starts_with(&prefix) && name.ends_with(".dump") {
-                    files.push(entry.path());
-                }
+    if keep > 0
+        && let Ok(entries) = tokio::fs::read_dir(backup_dir()).await
+    {
+        let prefix = format!("{db_name}-");
+        let mut files: Vec<std::path::PathBuf> = Vec::new();
+        let mut stream = entries;
+        while let Ok(Some(entry)) = stream.next_entry().await {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(&prefix) && name.ends_with(".dump") {
+                files.push(entry.path());
             }
-            files.sort();
-            if files.len() > keep {
-                for old in &files[..files.len() - keep] {
-                    let _ = tokio::fs::remove_file(old).await;
-                }
+        }
+        files.sort();
+        if files.len() > keep {
+            for old in &files[..files.len() - keep] {
+                let _ = tokio::fs::remove_file(old).await;
             }
         }
     }
