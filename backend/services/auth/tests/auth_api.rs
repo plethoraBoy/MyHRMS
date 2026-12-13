@@ -372,7 +372,14 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
     let outsider_tenant = seed_tenant(&db, "globex").await;
     let outsider = seed_user(&db, outsider_tenant, "other@globex.test", &["employee"]).await;
 
-    let admin_token = token_for(tenant, admin, &["tenant_admin"], &["auth.access.manage"]);
+    // A real tenant_admin holds reports.export via its role (see seed), and
+    // grant_permission refuses to hand out a permission the caller lacks.
+    let admin_token = token_for(
+        tenant,
+        admin,
+        &["tenant_admin"],
+        &["auth.access.manage", "reports.export"],
+    );
     let employee_token = token_for(tenant, employee, &["employee"], &["leave.apply"]);
 
     let (status, body) = send_json(
@@ -392,6 +399,17 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
         "/api/v1/auth/access/users",
         Some(&employee_token),
         None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The grant guard: nobody hands out a permission they do not hold.
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/auth/access/users/{employee}/permissions"),
+        Some(&employee_token),
+        Some(serde_json::json!({ "code": "reports.export" })),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -684,7 +702,28 @@ async fn refresh_tokens_rotate_and_reuse_revokes_the_family(db: PgPool) {
             .is_empty()
     );
 
-    // Replaying the consumed token is treated as theft and kills the family.
+    // Replaying the consumed token while its successor is alive is the
+    // benign multi-tab race: 409, and the family is NOT revoked.
+    let (status, _) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/refresh",
+        serde_json::json!({ "refresh_token": original }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // The successor still rotates fine after that benign replay.
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/refresh",
+        serde_json::json!({ "refresh_token": rotated }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let second = body["data"]["refresh_token"].as_str().unwrap().to_string();
+
+    // Now the original's successor is itself consumed (no longer alive), so
+    // replaying the original looks like theft: 401 and the family dies.
     let (status, _) = post_json(
         app(db.clone()),
         "/api/v1/auth/refresh",
@@ -696,13 +735,13 @@ async fn refresh_tokens_rotate_and_reuse_revokes_the_family(db: PgPool) {
     let (status, _) = post_json(
         app(db.clone()),
         "/api/v1/auth/refresh",
-        serde_json::json!({ "refresh_token": rotated }),
+        serde_json::json!({ "refresh_token": second }),
     )
     .await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
-        "rotated token is revoked too"
+        "family revoked after theft replay"
     );
 }
 
