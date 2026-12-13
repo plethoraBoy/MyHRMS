@@ -25,15 +25,15 @@ import { useEmployees, useOnboardingCase, useOnboardingCases, useOnboardingTempl
 import { useAuth } from "@/stores/auth-store";
 
 const CASE_TONE: Record<OnboardingCaseRow["status"], StatusTone> = {
-  pending: "info",
-  in_progress: "warning",
+  pending: "warning",
+  in_progress: "info",
   completed: "success",
   cancelled: "neutral",
 };
 
 const TASK_TONE: Record<OnboardingTaskRow["status"], StatusTone> = {
-  pending: "info",
-  in_progress: "warning",
+  pending: "warning",
+  in_progress: "info",
   done: "success",
   skipped: "neutral",
 };

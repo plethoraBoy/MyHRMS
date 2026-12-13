@@ -290,7 +290,7 @@ export function PlatformAdminView() {
                       </span>
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
-                      <StatusBadge tone={suspended ? "danger" : "success"}>{suspended ? "suspended" : "active"}</StatusBadge>
+                      <StatusBadge tone={suspended ? "warning" : "success"}>{suspended ? "suspended" : "active"}</StatusBadge>
                       {!row.roles.includes("super_admin") && (
                         <Button variant="secondary" size="xs" disabled={grantRole.isPending} onClick={() => grantRole.mutate({ id: row.id, role: "super_admin" })}>
                           Make super admin
@@ -366,7 +366,7 @@ export function PlatformAdminView() {
                     >
                       Edit admin
                     </Button>
-                    <StatusBadge tone={admin.status === "active" ? "success" : "danger"}>{admin.status}</StatusBadge>
+                    <StatusBadge tone={admin.status === "active" ? "success" : "warning"}>{admin.status}</StatusBadge>
                   </span>
                 </li>
               ))}

@@ -25,9 +25,9 @@ import { useAuth } from "@/stores/auth-store";
 const STATUS_TONE: Record<TravelRequestRow["status"], StatusTone> = {
   draft: "neutral",
   submitted: "warning",
-  approved: "success",
+  approved: "info",
   rejected: "danger",
-  completed: "info",
+  completed: "success",
   cancelled: "neutral",
 };
 

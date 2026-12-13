@@ -86,7 +86,17 @@ export function SubscriptionsSection() {
           {rows.map((subscription) => (
             <li key={subscription.tenant_id} className="flex items-center gap-3 px-5 py-2.5">
               <StatusBadge
-                tone={subscription.status === "active" ? "success" : subscription.status === "trial" ? "info" : "warning"}
+                tone={
+                  subscription.status === "active"
+                    ? "success"
+                    : subscription.status === "trial"
+                      ? "info"
+                      : subscription.status === "past_due"
+                        ? "danger"
+                        : subscription.status === "cancelled" || subscription.status === "expired"
+                          ? "neutral"
+                          : "warning"
+                }
               >
                 {subscription.status}
               </StatusBadge>

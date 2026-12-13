@@ -176,7 +176,11 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     {
       id: "status",
       header: "Status",
-      cell: (row) => <StatusBadge tone={row.status === "active" ? "success" : "danger"}>{row.status}</StatusBadge>,
+      cell: (row) => (
+        <StatusBadge tone={row.status === "active" ? "success" : row.status === "suspended" ? "warning" : "neutral"}>
+          {row.status}
+        </StatusBadge>
+      ),
     },
     {
       id: "database",

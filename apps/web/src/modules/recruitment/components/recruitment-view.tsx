@@ -37,13 +37,13 @@ const REQUISITION_TONE: Record<RequisitionRow["status"], StatusTone> = {
   draft: "neutral",
   open: "success",
   on_hold: "warning",
-  closed: "danger",
+  closed: "neutral",
 };
 
 const OFFER_TONE: Record<OfferRow["status"], StatusTone> = {
   draft: "neutral",
   pending_approval: "warning",
-  approved: "info",
+  approved: "success",
   rejected: "danger",
   sent: "info",
   accepted: "success",

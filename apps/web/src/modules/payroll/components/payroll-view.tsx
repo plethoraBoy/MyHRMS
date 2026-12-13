@@ -42,8 +42,8 @@ import { PayrollAnalytics } from "@/modules/analytics/components/payroll-analyti
 
 const RUN_TONE: Record<PayrollRunRow["status"], StatusTone> = {
   draft: "neutral",
-  processed: "info",
-  approved: "warning",
+  processed: "warning",
+  approved: "info",
   finalized: "success",
   reversed: "danger",
 };

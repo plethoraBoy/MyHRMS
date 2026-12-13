@@ -8,9 +8,11 @@ export function text(row: Row, key: string): string {
 }
 
 export function tone(value: string): "success" | "danger" | "warning" | "neutral" {
-  if (["active", "published", "deployed", "true", "yes", "verified"].includes(value)) return "success";
-  if (["failed", "deprecated", "archived", "suspended"].includes(value)) return "danger";
-  if (["draft", "generated", "testing", "development", "pending"].includes(value)) return "warning";
+  if (["active", "published", "deployed", "approved", "true", "yes", "verified"].includes(value)) return "success";
+  // Only real failures are red; suspended is an intentional state (attention).
+  if (["failed", "error"].includes(value)) return "danger";
+  if (["suspended", "pending", "testing", "deprecated", "review"].includes(value)) return "warning";
+  // Drafts, generated scaffolds and archived items are normal resting states.
   return "neutral";
 }
 

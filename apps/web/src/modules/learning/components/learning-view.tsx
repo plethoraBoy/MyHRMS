@@ -45,7 +45,7 @@ const CERT_TONE: Record<LearningCertificationRow["state"], StatusTone> = {
 
 const ENROLLMENT_TONE: Record<LearningEnrollmentRow["status"], StatusTone> = {
   enrolled: "info",
-  attended: "warning",
+  attended: "info",
   completed: "success",
   cancelled: "neutral",
   no_show: "danger",

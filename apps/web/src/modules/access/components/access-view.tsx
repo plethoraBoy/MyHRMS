@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiCloseLine, RiKey2Line, RiShieldUserLine, RiUserAddLine } from "@remixicon/react";
 
+import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -25,32 +26,25 @@ import { useAccessPermissions, useAccessRoles, useAccessUsers } from "@workspace
 import { useAuth } from "@/stores/auth-store";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
-const ROLE_STYLES = [
-  "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30",
-  "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30",
-  "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
-  "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30",
-  "bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:ring-violet-500/30",
-  "bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-500/30",
-  "bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/30",
-  "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-500/30",
-  "bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200 dark:bg-fuchsia-500/10 dark:text-fuchsia-300 dark:ring-fuchsia-500/30",
-  "bg-lime-50 text-lime-700 ring-lime-200 dark:bg-lime-500/10 dark:text-lime-300 dark:ring-lime-500/30",
-];
+/**
+ * Role colour encodes privilege level, not a random palette slot: workspace
+ * administrators are blue, other elevated HR roles purple, everything else
+ * (including custom roles) neutral. Colour therefore means the same thing in
+ * every row and flips correctly in dark mode.
+ */
+const ELEVATED_ROLES = ["hr_manager", "hr_executive", "manager"];
 
-function roleStyle(role: string, allRoles: string[]): string {
-  const idx = allRoles.indexOf(role);
-  if (idx >= 0) return ROLE_STYLES[idx % ROLE_STYLES.length];
-  let hash = 0;
-  for (let i = 0; i < role.length; i++) hash = (hash * 31 + role.charCodeAt(i)) | 0;
-  return ROLE_STYLES[Math.abs(hash) % ROLE_STYLES.length];
-}
-
-function RoleBadge({ role, allRoles }: { role: string; allRoles: string[] }) {
+function RoleBadge({ role }: { role: string }) {
+  const color =
+    role === "super_admin" || role === "tenant_admin"
+      ? "blue"
+      : ELEVATED_ROLES.includes(role)
+        ? "purple"
+        : "neutral";
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-caption-1-medium ring-1 ring-inset ${roleStyle(role, allRoles)}`}>
+    <Chip variant="subtle" color={color}>
       {humanize(role)}
-    </span>
+    </Chip>
   );
 }
 
@@ -168,7 +162,6 @@ export function AccessView() {
   const rows = users.data?.data ?? [];
   const selected = rows.find((user) => user.id === selectedId) ?? null;
   const roleList = roles.data?.data ?? [];
-  const roleNames = roleList.map((r) => r.name);
   const permissionList = permissions.data?.data ?? [];
 
   const rolePermissions = new Set(
@@ -211,7 +204,7 @@ export function AccessView() {
           {row.roles.length === 0 ? (
             <span className="text-text-tertiary">-</span>
           ) : (
-            row.roles.map((role) => <RoleBadge key={role} role={role} allRoles={roleNames} />)
+            row.roles.map((role) => <RoleBadge key={role} role={role} />)
           )}
         </div>
       ),
@@ -250,7 +243,7 @@ export function AccessView() {
       id: "role",
       header: "Role",
       isRowHeader: true,
-      cell: (row) => <RoleBadge role={row.name} allRoles={roleNames} />,
+      cell: (row) => <RoleBadge role={row.name} />,
     },
     {
       id: "count",

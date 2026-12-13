@@ -259,7 +259,7 @@ function ModulesMatrix({ tenantId }: { tenantId: string }) {
     {
       id: "plan",
       header: "In plan",
-      cell: (row) => <StatusBadge tone={row.in_plan ? "info" : "neutral"}>{row.in_plan ? "Included" : "Not included"}</StatusBadge>,
+      cell: (row) => <StatusBadge tone={row.in_plan ? "success" : "neutral"}>{row.in_plan ? "Included" : "Not included"}</StatusBadge>,
     },
     {
       id: "effective",
@@ -693,7 +693,7 @@ function AdministratorsPanel({ tenantId }: { tenantId: string }) {
                   {admin.email} · MFA {admin.mfa_enabled ? "on" : "off"} · {admin.roles.join(", ")}
                 </span>
               </span>
-              <StatusBadge tone={admin.status === "active" ? "success" : "danger"}>{admin.status}</StatusBadge>
+              <StatusBadge tone={admin.status === "active" ? "success" : "warning"}>{admin.status}</StatusBadge>
             </div>
           ))
         )}

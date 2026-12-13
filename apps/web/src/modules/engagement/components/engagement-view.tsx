@@ -159,7 +159,7 @@ export function EngagementView() {
       id: "status",
       header: "Status",
       cell: (row) => (
-        <StatusBadge tone={row.status === "open" ? "success" : row.status === "draft" ? "neutral" : "warning"}>
+        <StatusBadge tone={row.status === "open" ? "success" : "neutral"}>
           {row.status}
         </StatusBadge>
       ),

@@ -7,7 +7,9 @@ import {
   RiCalendarCheckLine,
   RiGroupLine,
   RiInboxLine,
+  RiMoneyRupeeCircleLine,
   RiTeamLine,
+  RiTimeLine,
 } from "@remixicon/react";
 
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
@@ -20,11 +22,14 @@ import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/
 import { formatDateTime } from "@workspace/shared/format";
 import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
 import {
+  useAttendanceSummary,
   useAuditLog,
   useCompanies,
   useDepartments,
   useEmployees,
   useLeaveApplications,
+  useLeaveBalances,
+  usePayslips,
   usePlatformOrganizations,
   usePlatformProvisioningJobs,
 } from "@workspace/api-client/hooks";
@@ -57,6 +62,9 @@ function TenantOverview() {
   const canCreateEmployee = hasPermission(permissions, PERMISSIONS.employeeCreate);
   const canViewLeave = hasPermission(permissions, PERMISSIONS.leaveView);
   const canApplyLeave = hasPermission(permissions, PERMISSIONS.leaveApply);
+  const canViewAttendance = hasPermission(permissions, PERMISSIONS.attendanceView);
+  const canViewPayroll = hasPermission(permissions, PERMISSIONS.payrollView);
+  const canViewPerformance = hasPermission(permissions, PERMISSIONS.performanceView);
   const canViewAudit = hasPermission(permissions, PERMISSIONS.auditView);
 
   const companies = useCompanies();
@@ -64,6 +72,13 @@ function TenantOverview() {
   const employees = useEmployees({ page: 1, per_page: 200 });
   const leave = useLeaveApplications({ page: 1, per_page: 10 });
   const audit = useAuditLog(1, 8, canViewAudit);
+  // Personal dashboard data (self-scoped on the server), fetched only for
+  // users who do not manage others: leave balance, this month's attendance,
+  // and the latest payslip.
+  const personalEnabled = !canViewWorkforce;
+  const leaveBalances = useLeaveBalances({}, personalEnabled && canApplyLeave);
+  const attendanceSummary = useAttendanceSummary({}, personalEnabled && canViewAttendance);
+  const payslips = usePayslips({ page: 1, per_page: 1 }, personalEnabled && canViewPayroll);
 
   const companyList = companies.data?.data ?? [];
   const departmentList = departments.data?.data ?? [];
@@ -78,15 +93,63 @@ function TenantOverview() {
     if (canViewWorkforce) {
       items.push({ icon: RiTeamLine, label: "Workforce", value: String(employeeList.length), delta: "employees", deltaColor: "neutral" });
       items.push({ icon: RiGroupLine, label: "Active employees", value: String(active), delta: `${activePct}%`, deltaColor: "lime" });
-    }
-    if (canViewLeave) {
-      items.push({ icon: RiCalendarCheckLine, label: "Leave requests", value: String(leaveList.length), delta: `${pending} pending`, deltaColor: pending > 0 ? "rose" : "neutral" });
+      if (canViewLeave) {
+        items.push({ icon: RiCalendarCheckLine, label: "Leave requests", value: String(leaveList.length), delta: `${pending} pending`, deltaColor: pending > 0 ? "rose" : "neutral" });
+      }
+    } else {
+      // Personal dashboard: my balance, my attendance, my payslip.
+      if (canApplyLeave) {
+        const balanceDays = (leaveBalances.data?.data ?? []).reduce((sum, b) => sum + (Number.parseFloat(b.balance_days) || 0), 0);
+        items.push({
+          icon: RiCalendarCheckLine,
+          label: "Leave balance",
+          value: leaveBalances.isError ? "—" : String(Math.round(balanceDays * 10) / 10),
+          delta: leaveBalances.isError ? "not linked" : `${pending} pending`,
+          deltaColor: pending > 0 ? "rose" : "neutral",
+        });
+      }
+      if (canViewAttendance) {
+        const totals = attendanceSummary.data?.data?.totals;
+        items.push({
+          icon: RiTimeLine,
+          label: "Present this month",
+          value: String(totals?.present_days ?? 0),
+          delta: `${totals?.absent_days ?? 0} absent`,
+          deltaColor: (totals?.absent_days ?? 0) > 0 ? "rose" : "neutral",
+        });
+      }
+      const latestSlip = payslips.data?.data?.[0];
+      if (canViewPayroll && latestSlip) {
+        const period = new Date(latestSlip.period_year, latestSlip.period_month - 1).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+        items.push({
+          icon: RiMoneyRupeeCircleLine,
+          label: "Latest payslip",
+          value: `${latestSlip.currency} ${latestSlip.net}`,
+          delta: `${period} · net pay`,
+          deltaColor: "lime",
+        });
+      }
     }
     if (canManageOrg) {
       items.push({ icon: RiBuilding2Line, label: "Departments", value: String(departmentList.length), delta: `${companyList.length} companies`, deltaColor: "neutral" });
     }
     return items;
-  }, [employeeList, leaveList, companyList, departmentList, canViewWorkforce, canViewLeave, canManageOrg]);
+  }, [employeeList, leaveList, companyList, departmentList, canViewWorkforce, canViewLeave, canApplyLeave, canViewAttendance, canViewPayroll, canManageOrg, leaveBalances.data, leaveBalances.isError, attendanceSummary.data, payslips.data]);
+
+  const ownEmployee = employeeList.find((e) => e.user_id === user?.userId) ?? null;
+  const ownDepartment = departmentList.find((d) => d.id === ownEmployee?.department_id);
+  const ownCompany = companyList.find((c) => c.id === ownEmployee?.company_id);
+  const profileRows: [string, string][] = [
+    ["Email", user?.email ?? "—"],
+    ["Role", (user?.roles ?? []).join(", ") || "—"],
+    ["Employee no.", ownEmployee?.employee_number ?? "—"],
+    ["Designation", ownEmployee?.designation || "—"],
+    ["Department", ownDepartment?.name ?? "—"],
+    ["Company", ownCompany?.name ?? "—"],
+    ["Employment type", ownEmployee?.employment_type ?? "—"],
+    ["Joined", ownEmployee?.joining_date ?? "—"],
+    ["Status", ownEmployee?.status ?? "—"],
+  ];
 
   return (
     <div className="flex flex-col gap-6">
@@ -110,7 +173,7 @@ function TenantOverview() {
         }
       />
 
-      {stats.length > 0 && (employees.isLoading || leave.isLoading ? (
+      {stats.length > 0 && ((employees.isLoading || leave.isLoading || (!canViewWorkforce && (leaveBalances.isLoading || attendanceSummary.isLoading || payslips.isLoading))) ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
         </div>
@@ -120,7 +183,7 @@ function TenantOverview() {
 
       <WorkforceAnalytics />
 
-      <div className={canManageOrg || audit.data ? "grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]" : "grid grid-cols-1 gap-6"}>
+      <div className={canManageOrg || audit.data || !canViewWorkforce ? "grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]" : "grid grid-cols-1 gap-6"}>
         {canViewLeave && (
           <SectionCard title="Recent leave activity" description="Latest leave requests in your scope." action={<LinkButton href="/leave" variant="ghost" size="small">View all</LinkButton>}>
             {leave.isLoading ? (
@@ -150,8 +213,34 @@ function TenantOverview() {
           </SectionCard>
         )}
 
-        {(canManageOrg || audit.data) && (
+        {(canManageOrg || audit.data || !canViewWorkforce) && (
           <div className="flex flex-col gap-6">
+            {!canViewWorkforce && (
+              <SectionCard title="My profile" description="Your employee record in this workspace.">
+                <div className="flex flex-col">
+                  {!ownEmployee && (
+                    <p className="px-5 pt-4 text-body-2-regular text-text-secondary">
+                      No employee record is linked to your account yet. Ask HR to create it — leave balance, attendance and payslips appear here once linked.
+                    </p>
+                  )}
+                  <ul className="divide-y divide-separator-border">
+                    {profileRows.map(([label, value]) => (
+                      <li key={label} className="flex items-center justify-between gap-3 px-5 py-2.5">
+                        <span className="shrink-0 text-caption-1-medium text-text-tertiary">{label}</span>
+                        <span className="truncate text-body-2-regular text-text-primary">{value}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {(canViewAttendance || canViewPayroll || canViewPerformance) && (
+                    <div className="flex flex-wrap gap-2 border-t border-separator-border px-5 py-3">
+                      {canViewAttendance && <LinkButton href="/attendance" variant="ghost" size="small">My attendance</LinkButton>}
+                      {canViewPayroll && <LinkButton href="/payroll" variant="ghost" size="small">My payslips</LinkButton>}
+                      {canViewPerformance && <LinkButton href="/performance" variant="ghost" size="small">My performance</LinkButton>}
+                    </div>
+                  )}
+                </div>
+              </SectionCard>
+            )}
             {canManageOrg && <OrganizationPanel />}
             {audit.data && (
               <SectionCard title="Recent activity" description="Latest audited actions.">

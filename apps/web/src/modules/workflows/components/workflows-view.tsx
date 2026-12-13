@@ -156,7 +156,7 @@ export function WorkflowsView() {
       header: "Status",
       cell: (row) => (
         <span className="flex items-center gap-1">
-          <StatusBadge tone={row.status === "running" ? "warning" : row.status === "completed" ? "success" : "danger"}>
+          <StatusBadge tone={row.status === "running" ? "info" : row.status === "completed" ? "success" : "neutral"}>
             {row.status}
           </StatusBadge>
           {row.overdue && <StatusBadge tone="danger">SLA overdue</StatusBadge>}

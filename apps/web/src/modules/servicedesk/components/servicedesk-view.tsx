@@ -24,8 +24,8 @@ import { useServiceDeskCategories, useServiceDeskTicket, useServiceDeskTickets }
 import { useAuth } from "@/stores/auth-store";
 
 const STATUS_TONE: Record<ServiceDeskTicketRow["status"], StatusTone> = {
-  open: "info",
-  in_progress: "warning",
+  open: "warning",
+  in_progress: "info",
   resolved: "success",
   closed: "neutral",
   cancelled: "neutral",

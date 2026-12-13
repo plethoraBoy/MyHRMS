@@ -24,6 +24,7 @@ import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
 import { Breadcrumb, BreadcrumbItem } from "@workspace/ui/components/base/breadcrumb/breadcrumb";
 import { Drawer, DrawerBody, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Popover, PopoverTrigger } from "@workspace/ui/components/base/popover/popover";
+import { ScrollFade, useScrollFade } from "@workspace/ui/components/foundations/scroll-fade/scroll-fade";
 import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
 import { Toaster } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
@@ -115,16 +116,26 @@ function NavList({
         aria-label={collapsed ? label : undefined}
         aria-current={active ? "page" : undefined}
         className={cx(
-          "flex items-center gap-3 rounded-xl px-3 py-2 text-body-medium transition-colors outline-none",
+          // BoardUI's own sidebar row: selected is a filled accent pill, not
+          // an outlined one.
+          "group flex items-center gap-2 rounded-2lg p-2 text-body-medium outline-none transition-colors",
           "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-          collapsed && "justify-center px-0",
+          collapsed && "w-9 justify-center",
           active
-            ? "bg-background-secondary-hover text-text-primary"
-            : "text-text-secondary hover:bg-background-secondary-default hover:text-text-primary",
+            ? "bg-linear-to-b from-accent-500 to-accent-600 text-text-white shadow-nav-selected"
+            : "text-text-secondary hover:bg-background-secondary-hover",
         )}
       >
-        <Icon className="size-5 shrink-0" aria-hidden />
-        {!collapsed && label}
+        <Icon
+          className={cx(
+            "size-5 shrink-0 transition-colors",
+            active
+              ? "text-text-white"
+              : "text-foreground-icon-secondary group-hover:text-foreground-icon-primary",
+          )}
+          aria-hidden
+        />
+        {!collapsed && <span className="truncate">{label}</span>}
       </Link>
     );
     if (!collapsed) return link;
@@ -137,29 +148,32 @@ function NavList({
   };
 
   return (
-    <nav aria-label="Main navigation" className="flex flex-col gap-4">
+    <nav aria-label="Main navigation" className="flex flex-col gap-3">
       {sections.map((section, index) => {
         const sectionActive = section.items.some((item) => isActive(item.href));
-        const open = sectionActive || !closedGroups.includes(section.label);
+        // Collapsed mode has no group headers, so every group is listed.
+        const open = collapsed || sectionActive || !closedGroups.includes(section.label);
         return (
-          <div key={section.label} className="flex flex-col gap-1">
+          <div key={section.label} className="flex flex-col gap-0.5">
             {collapsed ? (
-              index > 0 && <div className="mx-3 mb-1 border-t border-separator-border" aria-hidden />
+              index > 0 && <div className="mx-2 my-2 border-t border-separator-border" aria-hidden />
             ) : (
               <button
                 type="button"
                 onClick={() => toggleGroup(section.label)}
                 aria-expanded={open}
-                className="flex items-center justify-between gap-2 rounded-lg px-3 py-1 text-caption-1-semibold text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                className="flex h-8 items-center justify-between gap-2 rounded-md px-2.5 text-caption-1-semibold text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
               >
-                {section.label}
+                <span className="truncate">{section.label}</span>
                 <RiArrowDownSLine
-                  className={cx("size-4 shrink-0 transition-transform", !open && "-rotate-90")}
+                  className={cx("size-3.5 shrink-0 transition-transform duration-150", !open && "-rotate-90")}
                   aria-hidden
                 />
               </button>
             )}
-            {open && section.items.map(renderLink)}
+            {open && (
+              <div className="flex flex-col gap-0.5">{section.items.map(renderLink)}</div>
+            )}
           </div>
         );
       })}
@@ -305,6 +319,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const platformWorkspace = isPlatformWorkspace(user?.tenantSlug);
   const workspace = workspaceName(user?.tenantSlug);
+  const navFade = useScrollFade();
   const preview = useTenantPreview();
   const previewActive =
     Boolean(preview.grantId && preview.expiresAt) && new Date(preview.expiresAt ?? 0).getTime() > Date.now();
@@ -323,9 +338,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const quickItems = quickHrefs
     .map((href) => allItems.find((item) => item.href === href))
     .filter((item): item is NavItem => item !== undefined);
-  const currentIsQuick = quickItems.some(({ href }) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href),
-  );
+  // Longest matching quick href wins, mirroring the sidebar's active rule.
+  let quickActiveIndex = -1;
+  let quickActiveLength = -1;
+  quickItems.forEach(({ href }, index) => {
+    const matches = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+    if (matches && href.length > quickActiveLength) {
+      quickActiveIndex = index;
+      quickActiveLength = href.length;
+    }
+  });
+  const mobileItemCount = quickItems.length;
+  // -1 hides the sliding pill on pages that live behind the Menu button.
+  const mobileActiveIndex = quickActiveIndex;
 
   useEffect(() => {
     const stored = localStorage.getItem("dorcos-sidebar");
@@ -362,11 +387,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           collapsed ? "w-20" : "w-64",
         )}
       >
-        <div className={cx("flex items-center gap-2 px-2 py-2", collapsed ? "justify-center px-0" : "justify-end")}>
+        <div
+          className={cx(
+            "flex items-center gap-3 pb-4",
+            collapsed ? "flex-col" : "justify-between px-1",
+          )}
+        >
+          <div className={cx("flex min-w-0 items-center gap-3", collapsed && "justify-center")}>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-950 text-body-medium text-text-white">
+              {workspace.charAt(0)}
+            </span>
+            {!collapsed && (
+              <div className="min-w-0">
+                <p className="truncate text-title-3-semibold text-text-primary">{workspace}</p>
+                <p className="truncate text-caption-1-regular text-text-tertiary">
+                  {platformWorkspace ? "Workforce platform" : "HR workspace"}
+                </p>
+              </div>
+            )}
+          </div>
           <TooltipTrigger>
             <Button
               variant="secondary"
-              size="small"
+              size="xs"
               iconOnly
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
@@ -376,24 +419,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </TooltipTrigger>
         </div>
 
-        <div className={cx("flex items-center gap-3 px-2 pb-3", collapsed && "justify-center px-0")}>
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-950 text-body-medium text-text-white">
-            {workspace.charAt(0)}
-          </span>
-          {!collapsed && (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-title-3-semibold text-text-primary">{workspace}</p>
-              <p className="truncate text-caption-1-regular text-text-tertiary">
-                {platformWorkspace ? "Workforce platform" : "HR workspace"}
-              </p>
-            </div>
-          )}
-        </div>
-
         <TenantPreviewSwitcher collapsed={collapsed} />
 
-        <div className="mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2">
-          <NavList pathname={pathname} sections={sections} collapsed={collapsed} />
+        <div className="relative mt-2 min-h-0 flex-1">
+          <div
+            onScroll={navFade.onScroll}
+            className="h-full overflow-y-auto overflow-x-hidden overscroll-contain pb-2"
+          >
+            <NavList pathname={pathname} sections={sections} collapsed={collapsed} />
+          </div>
+          <ScrollFade progress={navFade.progress} surfaceClassName="from-background-primary-default" />
         </div>
       </aside>
 
@@ -475,27 +510,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         aria-label="Mobile navigation"
         className="fixed inset-x-0 bottom-0 z-20 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden"
       >
-        <div className="mx-auto flex w-full max-w-md items-stretch gap-0.5 rounded-2xl border border-border-button-default bg-background-primary-default/85 p-1.5 shadow-lg backdrop-blur-xl">
-          {quickItems.map(({ href, label, icon: Icon }) => {
-            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                aria-current={active ? "page" : undefined}
+        <div className="mx-auto flex w-full max-w-md items-center gap-2">
+          {mobileItemCount > 0 && (
+            <div className="relative flex flex-1 items-stretch rounded-full bg-accent-950 p-1 shadow-lg">
+              {/* One sliding pill: transform only, on the compositor. Equal
+                  min-w-0 flex items make the index arithmetic exact. */}
+              <span
+                aria-hidden
                 className={cx(
-                  "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-caption-2-medium outline-none transition-colors duration-150",
-                  "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-                  active
-                    ? "bg-button-primary text-text-white shadow-xs"
-                    : "text-text-tertiary hover:bg-background-secondary-default hover:text-text-secondary",
+                  "absolute inset-y-1 start-1 rounded-full bg-text-white shadow-sm transition-transform duration-200 will-change-transform motion-reduce:transition-none",
+                  mobileActiveIndex < 0 && "opacity-0",
                 )}
-              >
-                <Icon className="size-5 shrink-0" aria-hidden />
-                <span className="w-full truncate text-center">{label}</span>
-              </Link>
-            );
-          })}
+                style={{
+                  width: `calc((100% - 0.5rem) / ${mobileItemCount})`,
+                  transform: `translateX(${Math.max(mobileActiveIndex, 0) * 100}%)`,
+                  transitionTimingFunction: "cubic-bezier(0.77, 0, 0.175, 1)",
+                }}
+              />
+              {quickItems.map(({ href, label, icon: Icon }, index) => {
+                const active = index === quickActiveIndex;
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    aria-label={label}
+                    aria-current={active ? "page" : undefined}
+                    className={cx(
+                      // Fixed height for both states: the bar never jumps when
+                      // the label appears inside the active pill.
+                      "relative z-10 flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-caption-2-medium outline-none",
+                      "transition-[color,scale] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-colors",
+                      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                      active ? "text-accent-950" : "text-text-white/65",
+                    )}
+                  >
+                    <Icon className="size-5 shrink-0" aria-hidden />
+                    {active && <span className="w-full truncate text-center">{label}</span>}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
@@ -503,15 +558,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
             className={cx(
-              "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-caption-2-medium outline-none transition-colors duration-150",
+              "flex size-12 shrink-0 items-center justify-center rounded-full outline-none",
+              "bg-button-primary text-text-white shadow-lg transition-[scale,opacity] duration-150 ease-out active:scale-95 motion-reduce:transition-none",
               "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-              currentIsQuick
-                ? "text-text-tertiary hover:bg-background-secondary-default hover:text-text-secondary"
-                : "bg-button-primary text-text-white shadow-xs",
+              mobileItemCount === 0 && "ms-auto",
             )}
           >
-            <RiMenuLine className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate text-center">Menu</span>
+            <RiMenuLine className="size-5" aria-hidden />
           </button>
         </div>
       </nav>

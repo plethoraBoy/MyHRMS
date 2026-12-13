@@ -48,10 +48,11 @@ export function useLeaveApplications(params: { status?: string; page?: number; p
   });
 }
 
-export function useLeaveBalances(params: { year?: number; employee_id?: string } = {}) {
+export function useLeaveBalances(params: { year?: number; employee_id?: string } = {}, enabled = true) {
   return useQuery({
     queryKey: ["leave-balances", params],
     queryFn: () => api.leaveBalances(params),
+    enabled,
   });
 }
 
@@ -93,10 +94,11 @@ export function useAttendanceToday() {
   return useQuery({ queryKey: ["attendance", "today"], queryFn: () => api.attendanceToday() });
 }
 
-export function useAttendanceSummary(params: { month?: string; employee_id?: string } = {}) {
+export function useAttendanceSummary(params: { month?: string; employee_id?: string } = {}, enabled = true) {
   return useQuery({
     queryKey: ["attendance", "summary", params],
     queryFn: () => api.attendanceSummary(params),
+    enabled,
   });
 }
 
@@ -131,10 +133,11 @@ export function usePayrollSalaries(enabled = true) {
   });
 }
 
-export function usePayslips(params: { employee_id?: string; page?: number; per_page?: number } = {}) {
+export function usePayslips(params: { employee_id?: string; page?: number; per_page?: number } = {}, enabled = true) {
   return useQuery({
     queryKey: ["payroll", "payslips", params],
     queryFn: () => api.payslips(params),
+    enabled,
   });
 }
 

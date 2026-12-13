@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import QRCode from "react-qr-code";
 import { RiLockPasswordLine, RiPaletteLine, RiShieldCheckLine, RiUser3Line } from "@remixicon/react";
 
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
@@ -355,16 +356,16 @@ function SecurityPanel() {
           <>
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="rounded-2xl border border-separator-border p-4">
-                <p className="text-body-2-semibold text-text-primary">1. Add to your authenticator</p>
-                <p className="mt-1 text-caption-1-regular text-text-tertiary">
-                  Enter this secret manually (spaces don&apos;t matter):
+                <p className="text-body-2-semibold text-text-primary">1. Scan with your authenticator</p>
+                <div className="mt-3 flex justify-center rounded-xl bg-background-primary-default p-3">
+                  <QRCode value={enrollment.otpauth_url} size={148} aria-label="Authenticator setup QR code" />
+                </div>
+                <p className="mt-3 text-caption-1-regular text-text-tertiary">
+                  Can&apos;t scan? Enter this secret manually (spaces don&apos;t matter):
                 </p>
                 <code className="mt-2 block break-all rounded-lg bg-background-secondary-default px-3 py-2 font-mono text-body-2-medium text-text-primary">
                   {enrollment.secret}
                 </code>
-                <p className="mt-2 break-all text-caption-1-regular text-text-tertiary">
-                  {enrollment.otpauth_url}
-                </p>
               </div>
               <div className="rounded-2xl border border-separator-border p-4">
                 <p className="text-body-2-semibold text-text-primary">2. Save your recovery codes</p>

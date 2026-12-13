@@ -106,7 +106,19 @@ export function InvoicesSection() {
         <ul className="divide-y divide-separator-border">
           {rows.map((invoice) => (
             <li key={invoice.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
-              <StatusBadge tone={invoice.status === "paid" ? "success" : invoice.status === "failed" ? "danger" : "warning"}>
+              <StatusBadge
+                tone={
+                  invoice.status === "paid"
+                    ? "success"
+                    : invoice.status === "failed" || invoice.status === "overdue"
+                      ? "danger"
+                      : invoice.status === "issued"
+                        ? "info"
+                        : invoice.status === "void" || invoice.status === "draft"
+                          ? "neutral"
+                          : "warning"
+                }
+              >
                 {invoice.status}
               </StatusBadge>
               <div className="min-w-0 flex-1">

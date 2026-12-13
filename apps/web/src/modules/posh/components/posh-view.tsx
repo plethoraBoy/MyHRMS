@@ -20,8 +20,8 @@ import { api, ApiError } from "@workspace/api-client/client";
 import { useEmployees, usePoshCases } from "@workspace/api-client/hooks";
 
 const STATUS_TONE: Record<PoshCaseRow["status"], StatusTone> = {
-  received: "danger",
-  inquiry: "warning",
+  received: "warning",
+  inquiry: "info",
   committee_review: "info",
   resolved: "success",
   closed: "neutral",

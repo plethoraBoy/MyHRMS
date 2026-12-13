@@ -37,11 +37,11 @@ const CYCLE_TONE: Record<PerformanceCycleRow["status"], StatusTone> = {
   active: "info",
   review: "warning",
   calibration: "warning",
-  closed: "success",
+  closed: "neutral",
 };
 
 const REVIEW_TONE: Record<ReviewRow["status"], StatusTone> = {
-  pending: "neutral",
+  pending: "warning",
   self_submitted: "info",
   completed: "success",
 };

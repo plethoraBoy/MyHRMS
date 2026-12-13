@@ -15,18 +15,25 @@ import {
   RiFlightTakeoffLine,
   RiHeartPulseLine,
   RiKey2Line,
-  RiRefreshLine,
   RiMoneyDollarCircleLine,
   RiMoneyRupeeCircleLine,
   RiPaletteLine,
   RiQuestionAnswerLine,
   RiSettings3Line,
   RiShieldKeyholeLine,
+  RiShieldUserLine,
   RiTeamLine,
   RiTimeLine,
   RiUserAddLine,
   RiUserStarLine,
   RiUserHeartLine,
+  RiOrganizationChart,
+  RiSave3Line,
+  RiPriceTag3Line,
+  RiBillLine,
+  RiHistoryLine,
+  RiGitBranchLine,
+  RiExchangeLine,
 } from "@remixicon/react";
 
 import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
@@ -37,13 +44,17 @@ export interface NavItem {
   icon: typeof RiDashboardLine;
   /** Omitted = every signed-in user. Server enforces the same code on the API. */
   permission?: string;
-  /** Omitted = every role. Used for platform-only pages the API also guards. */
+  /** Omitted = every role. Used for platform-only and HR-management pages
+   * (plain employees hold the view permission but must not see them). */
   roles?: string[];
   /** Only the SaaS operator's workspace (tenant slug "platform"). */
   platformOnly?: boolean;
   /** Customer HR functionality; the platform operator manages tenants, not HR records. */
   tenantOnly?: boolean;
 }
+
+/** Roles that manage people/workforce data; plain employees never see HR pages. */
+const HR_MANAGER_ROLES = ["super_admin", "tenant_admin", "hr_manager", "hr_executive", "manager"];
 
 // Hick's Law / Miller's Law: navigable in chunks of <=4, most-used first
 // (Serial Position Effect puts Overview first and system settings last).
@@ -52,10 +63,10 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     label: "People",
     items: [
       { href: "/", label: "Overview", icon: RiDashboardLine },
-      { href: "/employees", label: "Employees", icon: RiTeamLine, permission: PERMISSIONS.employeeView, tenantOnly: true },
-      { href: "/onboarding", label: "Onboarding", icon: RiUserAddLine, permission: PERMISSIONS.onboardingView, tenantOnly: true },
+      { href: "/employees", label: "Employees", icon: RiTeamLine, permission: PERMISSIONS.employeeView, roles: HR_MANAGER_ROLES, tenantOnly: true },
+      { href: "/onboarding", label: "Onboarding", icon: RiUserAddLine, permission: PERMISSIONS.onboardingView, roles: HR_MANAGER_ROLES, tenantOnly: true },
       { href: "/recruitment", label: "Recruitment", icon: RiBriefcaseLine, permission: PERMISSIONS.recruitmentView, tenantOnly: true },
-      { href: "/workforce", label: "Workforce Planning", icon: RiTeamLine, permission: PERMISSIONS.workforceView, tenantOnly: true },
+      { href: "/workforce", label: "Workforce Planning", icon: RiOrganizationChart, permission: PERMISSIONS.workforceView, tenantOnly: true },
     ],
   },
   {
@@ -86,7 +97,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
       { href: "/documents", label: "Documents", icon: RiFileTextLine, permission: PERMISSIONS.documentsView, tenantOnly: true },
       { href: "/forms", label: "Forms", icon: RiInputField, permission: PERMISSIONS.documentsView, tenantOnly: true },
       { href: "/reports", label: "Reports", icon: RiBarChartLine, permission: PERMISSIONS.reportsExport, tenantOnly: true },
-      { href: "/workflows", label: "Workflows", icon: RiFlowChart, permission: PERMISSIONS.documentsView, tenantOnly: true },
+      { href: "/workflows", label: "Workflows", icon: RiFlowChart, permission: PERMISSIONS.documentsView, roles: HR_MANAGER_ROLES, tenantOnly: true },
       { href: "/posh", label: "POSH Cases", icon: RiShieldKeyholeLine, permission: PERMISSIONS.poshView, tenantOnly: true },
       { href: "/theme", label: "Theme", icon: RiPaletteLine, platformOnly: true },
       { href: "/settings", label: "Settings", icon: RiSettings3Line },
@@ -109,7 +120,7 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
     label: "Tenant Management",
     items: [
       { href: "/platform/organizations", label: "All Organizations", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform/admin", label: "Tenant Administrators", icon: RiShieldKeyholeLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/admin", label: "Tenant Administrators", icon: RiShieldUserLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/organizations?db_status=provisioning", label: "Tenant Onboarding", icon: RiUserAddLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
@@ -117,24 +128,24 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
     label: "Infrastructure",
     items: [
       { href: "/platform/infrastructure", label: "Database Servers", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform/infrastructure/jobs", label: "Provisioning Jobs", icon: RiRefreshLine, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform/infrastructure/migrations", label: "Database Migrations", icon: RiRefreshLine, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform/infrastructure/backups", label: "Backup & Recovery", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/infrastructure/jobs", label: "Provisioning Jobs", icon: RiExchangeLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/infrastructure/migrations", label: "Database Migrations", icon: RiGitBranchLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/infrastructure/backups", label: "Backup & Recovery", icon: RiSave3Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Billing & Subscriptions",
     items: [
-      { href: "/platform/billing", label: "Subscriptions & Plans", icon: RiMoneyDollarCircleLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/billing", label: "Subscriptions & Plans", icon: RiBillLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/billing/invoices", label: "Invoices & Payments", icon: RiFileTextLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/billing/usage", label: "Usage & Consumption", icon: RiBarChartLine, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform/billing/plans", label: "Pricing & Add-ons", icon: RiMoneyRupeeCircleLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/billing/plans", label: "Pricing & Add-ons", icon: RiPriceTag3Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Product & Modules",
     items: [
-      { href: "/platform/modules", label: "Modules & Studio", icon: RiMoneyRupeeCircleLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/modules", label: "Modules & Studio", icon: RiApps2Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
@@ -160,7 +171,7 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/platform/support", label: "Support Tickets", icon: RiQuestionAnswerLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/support/access-grants", label: "Access Grants", icon: RiKey2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform/support/activity", label: "Support Activity", icon: RiTimeLine, roles: ["super_admin"], platformOnly: true },
+      { href: "/platform/support/activity", label: "Support Activity", icon: RiHistoryLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
