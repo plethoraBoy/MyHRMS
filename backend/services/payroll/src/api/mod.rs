@@ -55,6 +55,15 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(runs::finalize_run),
         )
         .route("/api/v1/payroll/runs/{id}/reverse", post(runs::reverse_run))
+        .route(
+            "/api/v1/payroll/cycles",
+            get(runs::list_runs).post(runs::create_run),
+        )
+        .route("/api/v1/payroll/cycles/{id}", get(runs::get_run))
+        .route("/api/v1/payroll/cycles/{id}/process", post(runs::process_run))
+        .route("/api/v1/payroll/cycles/{id}/approve", post(runs::approve_run))
+        .route("/api/v1/payroll/cycles/{id}/finalize", post(runs::finalize_run))
+        .route("/api/v1/payroll/cycles/{id}/reverse", post(runs::reverse_run))
         .route("/api/v1/payroll/payslips", get(payslips::list_payslips))
         .route("/api/v1/payroll/payslips/{id}", get(payslips::get_payslip))
         .route(

@@ -209,8 +209,24 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(create_company).get(list_companies),
         )
         .route(
+            "/api/v1/organizations",
+            post(create_company).get(list_companies),
+        )
+        .route(
+            "/api/v1/organizations/{id}",
+            get(get_company).patch(update_company),
+        )
+        .route(
+            "/api/v1/organizations/{id}/departments",
+            get(list_departments_for_company).post(create_department_for_company),
+        )
+        .route(
             "/api/v1/organization/departments",
             post(create_department).get(list_departments),
+        )
+        .route(
+            "/api/v1/organization/openapi.json",
+            get(organization_openapi),
         )
         .route(
             "/api/v1/organization/settings",
@@ -596,57 +612,11 @@ const SERVICES: &[(&str, u16)] = &[
 ];
 
 async fn platform_openapi() -> Json<serde_json::Value> {
-    crate::openapi::handle(crate::openapi::spec(
-        "platform",
-        env!("CARGO_PKG_VERSION"),
-        &[
-            "/api/v1/platform/organizations",
-            "/api/v1/platform/organizations/{id}",
-            "/api/v1/platform/organizations/{id}/provision",
-            "/api/v1/platform/organizations/{id}/status",
-            "/api/v1/platform/organizations/{id}/database-health",
-            "/api/v1/platform/provisioning/jobs",
-            "/api/v1/platform/provisioning/jobs/{id}",
-            "/api/v1/platform/provisioning/jobs/{id}/retry",
-            "/api/v1/platform/tenants/{id}/database",
-            "/api/v1/platform/tenants/{id}/verify-database",
-            "/api/v1/platform/migrations",
-            "/api/v1/platform/migrations/tenants/{id}",
-            "/api/v1/platform/migrations/all",
-            "/api/v1/platform/database-servers",
-            "/api/v1/platform/audit-logs",
-            "/api/v1/platform/service-health",
-            "/api/v1/platform/settings",
-            "/api/v1/platform/settings/{key}",
-            "/api/v1/platform/subscriptions",
-            "/api/v1/platform/subscriptions/{id}",
-            "/api/v1/platform/invoices",
-            "/api/v1/platform/modules",
-            "/api/v1/platform/modules/{code}",
-            "/api/v1/platform/module-assignments",
-            "/api/v1/platform/module-assignments/{tenant_id}/{code}",
-            "/api/v1/platform/support/tickets",
-            "/api/v1/platform/support/tickets/{id}",
-            "/api/v1/platform/support/tickets/{id}/comments",
-            "/api/v1/platform/support/access-grants",
-            "/api/v1/platform/support/access-grants/{id}",
-            "/api/v1/platform/announcements",
-            "/api/v1/organization/companies",
-            "/api/v1/organization/departments",
-        ],
-    ))
-    .await
+    crate::openapi::serve_platform().await
 }
 
-#[derive(Serialize)]
-struct TenantAdminRow {
-    tenant_slug: String,
-    tenant_name: String,
-    email: String,
-    full_name: String,
-    status: String,
-    mfa_enabled: bool,
-    roles: Vec<String>,
+async fn organization_openapi() -> Json<serde_json::Value> {
+    crate::openapi::serve().await
 }
 
 /// Tenant administrators live in each tenant's own database (created at
@@ -954,38 +924,61 @@ async fn platform_service_health(
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<Vec<ServiceHealthRow>>>> {
     require_platform(&user, &db).await?;
-    // Services publish on the host; inside a container localhost is this
-    // process, so probes must leave via the host gateway (same rule as
-    // tenant provisioning). SERVICE_PROBE_HOST overrides for other topologies.
-    let probe_host = std::env::var("SERVICE_PROBE_HOST").unwrap_or_else(|_| {
-        if std::path::Path::new("/.dockerenv").exists() {
-            "host.docker.internal".into()
-        } else {
-            "localhost".into()
-        }
-    });
-    let mut rows = Vec::with_capacity(SERVICES.len());
+    // Probe topology: SERVICE_PROBE_HOST wins; inside a container the compose
+    // DNS names (service keys) resolve directly on the service network —
+    // routing via host.docker.internal + published ports made healthy
+    // services report unreachable on engines without host-gateway routing.
+    // On a bare host (cargo run) the services listen on localhost.
+    let override_host = std::env::var("SERVICE_PROBE_HOST").ok();
+    let in_container = std::path::Path::new("/.dockerenv").exists();
+    let mut handles = Vec::with_capacity(SERVICES.len());
     for (name, port) in SERVICES {
-        let url = format!("http://{probe_host}:{port}/health/live");
-        let probe =
-            tokio::time::timeout(std::time::Duration::from_millis(800), reqwest::get(&url)).await;
-        let status = match probe {
-            Ok(Ok(response)) => {
-                if response.status().is_success() {
-                    "healthy".to_string()
+        let host = override_host
+            .clone()
+            .unwrap_or_else(|| {
+                if in_container {
+                    name.to_string()
                 } else {
-                    format!("unhealthy ({})", response.status())
+                    "localhost".to_string()
                 }
+            });
+        let service = *name;
+        let port = *port;
+        handles.push(tokio::spawn(async move {
+            let url = format!("http://{host}:{port}/health/live");
+            let probe =
+                tokio::time::timeout(std::time::Duration::from_millis(800), reqwest::get(&url))
+                    .await;
+            let status = match probe {
+                Ok(Ok(response)) => {
+                    if response.status().is_success() {
+                        "healthy".to_string()
+                    } else {
+                        format!("unhealthy ({})", response.status())
+                    }
+                }
+                Ok(Err(_)) => "unreachable".to_string(),
+                Err(_) => "timeout".to_string(),
+            };
+            ServiceHealthRow {
+                service,
+                port,
+                url: format!("http://{host}:{port}"),
+                status,
             }
-            Ok(Err(_)) => "unreachable".to_string(),
-            Err(_) => "timeout".to_string(),
-        };
-        rows.push(ServiceHealthRow {
-            service: name,
-            port: *port,
-            url: format!("http://{probe_host}:{port}"),
-            status,
-        });
+        }));
+    }
+    let mut rows = Vec::with_capacity(handles.len());
+    for handle in handles {
+        match handle.await {
+            Ok(row) => rows.push(row),
+            Err(_) => rows.push(ServiceHealthRow {
+                service: "unknown",
+                port: 0,
+                url: String::new(),
+                status: "unreachable".to_string(),
+            }),
+        }
     }
     Ok(Json(ApiResponse::new(rows)))
 }

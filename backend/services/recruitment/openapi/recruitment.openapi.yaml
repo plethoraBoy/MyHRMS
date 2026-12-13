@@ -1,0 +1,767 @@
+"openapi": "3.0.3"
+"info":
+  "title": "MyHRMS Recruitment API"
+  "version": "1.0.0"
+  "description": "Generated from the service's axum router by scripts/api_inventory.py; do not edit by hand. Authentication: Authorization: Bearer <JWT> on every operation not marked security: []. Tenant context comes from the signed tenant id claim in the token, never from request input. x-required-permissions lists the backend permission codes enforced by the handler (empty when the handler only needs an authenticated user). List endpoints accept ?page=&per_page= where the handler paginates. Internal (/internal/*) service-to-service routes are intentionally excluded."
+"servers":
+  - "url": "/"
+"security":
+  - "bearerAuth": []
+"components":
+  "securitySchemes":
+    "bearerAuth":
+      "type": "http"
+      "scheme": "bearer"
+      "bearerFormat": "JWT"
+  "schemas":
+    "ApiResponse":
+      "type": "object"
+      "required":
+        - "data"
+      "properties":
+        "data": {}
+        "meta":
+          "type": "object"
+          "additionalProperties": true
+    "Error":
+      "type": "object"
+      "required":
+        - "error"
+      "properties":
+        "error":
+          "type": "object"
+          "required":
+            - "code"
+            - "message"
+          "properties":
+            "code":
+              "type": "string"
+              "enum":
+                - "AUTH_REQUIRED"
+                - "MFA_REQUIRED"
+                - "FORBIDDEN"
+                - "NOT_FOUND"
+                - "CONFLICT"
+                - "VALIDATION_ERROR"
+                - "ACCOUNT_LOCKED"
+                - "INTERNAL_ERROR"
+            "message":
+              "type": "string"
+"paths":
+  "/api/v1/recruitment/applications":
+    "get":
+      "summary": "List applications"
+      "operationId": "list_applications_get_api_v1_recruitment_applications"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "recruitment.view"
+    "post":
+      "summary": "Create application"
+      "operationId": "create_application_post_api_v1_recruitment_applications"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "recruitment.manage"
+  "/api/v1/recruitment/applications/{id}/interviews":
+    "get":
+      "summary": "List interviews"
+      "operationId": "list_interviews_get_api_v1_recruitment_applications_id_interviews"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "recruitment.view"
+    "post":
+      "summary": "Schedule interview"
+      "operationId": "schedule_interview_post_api_v1_recruitment_applications_id_interviews"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "recruitment.manage"
+  "/api/v1/recruitment/applications/{id}/offers":
+    "get":
+      "summary": "List offers"
+      "operationId": "list_offers_get_api_v1_recruitment_applications_id_offers"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "recruitment.view"
+    "post":
+      "summary": "Create offer"
+      "operationId": "create_offer_post_api_v1_recruitment_applications_id_offers"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "recruitment.manage"
+  "/api/v1/recruitment/applications/{id}/stage":
+    "post":
+      "summary": "Move stage"
+      "operationId": "move_stage_post_api_v1_recruitment_applications_id_stage"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "recruitment.manage"
+  "/api/v1/recruitment/candidates":
+    "get":
+      "summary": "List candidates"
+      "operationId": "list_candidates_get_api_v1_recruitment_candidates"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "recruitment.view"
+    "post":
+      "summary": "Create candidate"
+      "operationId": "create_candidate_post_api_v1_recruitment_candidates"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "recruitment.manage"
+  "/api/v1/recruitment/interviews/{id}/feedback":
+    "post":
+      "summary": "Record feedback"
+      "operationId": "record_feedback_post_api_v1_recruitment_interviews_id_feedback"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "recruitment.manage"
+  "/api/v1/recruitment/offers/{id}/status":
+    "post":
+      "summary": "Set offer status"
+      "operationId": "set_offer_status_post_api_v1_recruitment_offers_id_status"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "recruitment.approve"
+        - "recruitment.manage"
+  "/api/v1/recruitment/requisitions":
+    "get":
+      "summary": "List requisitions"
+      "operationId": "list_requisitions_get_api_v1_recruitment_requisitions"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "recruitment.view"
+    "post":
+      "summary": "Create requisition"
+      "operationId": "create_requisition_post_api_v1_recruitment_requisitions"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "recruitment.manage"
+  "/api/v1/recruitment/requisitions/{id}":
+    "get":
+      "summary": "Get requisition"
+      "operationId": "get_requisition_get_api_v1_recruitment_requisitions_id"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "recruitment.view"
+  "/api/v1/recruitment/requisitions/{id}/status":
+    "post":
+      "summary": "Set requisition status"
+      "operationId": "set_requisition_status_post_api_v1_recruitment_requisitions_id_status"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "recruitment.manage"
+  "/api/v1/recruitment/stages":
+    "get":
+      "summary": "List stages"
+      "operationId": "list_stages_get_api_v1_recruitment_stages"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "recruitment.view"

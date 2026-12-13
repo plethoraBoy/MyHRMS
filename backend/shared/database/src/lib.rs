@@ -724,6 +724,7 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
 /// stay reachable regardless of tenant module entitlements.
 fn entitlement_checkable(path: &str) -> bool {
     !path.starts_with("/api/v1/auth")
+        && !path.starts_with("/api/v1/sessions")
         && !path.starts_with("/api/v1/platform")
         && !path.starts_with("/internal/")
         && !path.starts_with("/healthz")
@@ -744,7 +745,7 @@ fn required_scope(path: &str) -> &'static str {
         "expenses" => "expense.view",
         "servicedesk" => "servicedesk.view",
         "onboarding" => "onboarding.view",
-        "organization" => "organization.manage",
+        "organization" | "organizations" => "organization.manage",
         "notifications" => "notification.view",
         "assets" => "asset.view",
         "workforce" => "workforce.view",
@@ -771,7 +772,7 @@ fn required_write_scope(path: &str) -> &'static str {
         "expenses" => "expense.approve",
         "servicedesk" => "servicedesk.manage",
         "onboarding" => "onboarding.manage",
-        "organization" => "organization.manage",
+        "organization" | "organizations" => "organization.manage",
         "notifications" => "notification.view",
         "assets" => "asset.manage",
         "workforce" => "workforce.manage",
@@ -797,7 +798,7 @@ pub fn module_for_path(path: &str) -> Option<&'static str> {
     let sub = segments.next().unwrap_or("");
     Some(match seg {
         "employees" => "employees",
-        "organization" => "organization",
+        "organization" | "organizations" => "organization",
         "leave" => "leave",
         "attendance" => "attendance",
         "payroll" => {
@@ -1005,7 +1006,7 @@ pub async fn evaluate_feature_entitlement(
 
 #[cfg(test)]
 mod entitlement_tests {
-    use super::{feature_for_path, module_for_path};
+    use super::{entitlement_checkable, feature_for_path, module_for_path};
 
     #[test]
     fn segment_mapping_is_exact_not_prefix_based() {
@@ -1050,5 +1051,14 @@ mod entitlement_tests {
             Some("reports.custom")
         );
         assert_eq!(feature_for_path("/api/v1/employees"), None);
+        // Canonical plural spelling shares the organization module.
+        assert_eq!(
+            module_for_path("/api/v1/organizations/123/departments"),
+            Some("organization")
+        );
+        // Identity routes stay reachable regardless of entitlements.
+        assert!(!entitlement_checkable("/api/v1/sessions"));
+        assert!(!entitlement_checkable("/api/v1/sessions/abc"));
+        assert!(entitlement_checkable("/api/v1/organizations"));
     }
 }

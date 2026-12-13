@@ -13,24 +13,7 @@ pub(super) async fn metrics(Extension(db): Extension<Db>) -> String {
 }
 
 pub(super) async fn openapi_docs() -> Json<serde_json::Value> {
-    crate::openapi::handle(crate::openapi::spec(
-        "payroll",
-        env!("CARGO_PKG_VERSION"),
-        &[
-            "/api/v1/payroll/components",
-            "/api/v1/payroll/salaries",
-            "/api/v1/payroll/runs",
-            "/api/v1/payroll/runs/{id}",
-            "/api/v1/payroll/runs/{id}/process",
-            "/api/v1/payroll/runs/{id}/approve",
-            "/api/v1/payroll/runs/{id}/finalize",
-            "/api/v1/payroll/runs/{id}/reverse",
-            "/api/v1/payroll/payslips",
-            "/api/v1/payroll/payslips/{id}",
-            "/api/v1/payroll/statutory-settings",
-        ],
-    ))
-    .await
+    crate::openapi::serve().await
 }
 
 /// Liveness: the process is up. Dependencies are checked by readyz instead,

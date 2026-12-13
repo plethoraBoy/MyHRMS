@@ -34,6 +34,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?,
         routes: Arc::new(vec![
             ("auth", env_or("AUTH_URL", "http://auth:8081")),
+            ("sessions", env_or("AUTH_URL", "http://auth:8081")),
+            ("organizations", env_or("ORG_URL", "http://organization:8082")),
             (
                 "organization",
                 env_or("ORG_URL", "http://organization:8082"),
@@ -110,6 +112,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/readyz", any(readyz))
         .route("/health/ready", any(readyz))
         .route("/metrics", any(|| async { "hrms_gateway_up 1\n" }))
+        .route("/openapi.json", axum::routing::get(openapi_aggregate))
+        .route("/api/openapi.json", axum::routing::get(openapi_aggregate))
         .route("/", any(proxy))
         .route("/{*path}", any(proxy))
         .with_state(state)
@@ -172,17 +176,9 @@ async fn proxy(
     }
 
     let (parts, body) = request.into_parts();
-    let segments: Vec<&str> = parts.uri.path().trim_matches('/').split('/').collect();
-    let base = if segments.len() >= 3 && segments[0] == "api" && segments[1] == "v1" {
-        state
-            .routes
-            .iter()
-            .find(|(prefix, _)| *prefix == segments[2])
-            .map(|(_, url)| url.clone())
-    } else {
-        None
-    };
-    let Some(base) = base else {
+    let path = parts.uri.path();
+    let resolved = resolve_route(&state.routes, path);
+    let Some((base, forwarded_path)) = resolved else {
         return with_request_id(
             (StatusCode::NOT_FOUND, Body::from("unknown API route")).into_response(),
             &request_id,
@@ -199,20 +195,13 @@ async fn proxy(
         }
     };
 
+    let forwarded = match parts.uri.query() {
+        Some(query) => format!("{forwarded_path}?{query}"),
+        None => forwarded_path,
+    };
     let mut outgoing = state
         .http
-        .request(
-            parts.method.clone(),
-            format!(
-                "{}{}",
-                base,
-                parts
-                    .uri
-                    .path_and_query()
-                    .map(|p| p.as_str())
-                    .unwrap_or("/")
-            ),
-        )
+        .request(parts.method.clone(), format!("{base}{forwarded}"))
         .header("x-request-id", &request_id);
 
     for (name, value) in parts.headers.iter() {
@@ -369,9 +358,239 @@ fn is_valid_traceparent(value: &str) -> bool {
         && parts[2].chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// Map a public path to (upstream base, forwarded path).
+/// - `/api/v1/<domain>/...` routes by the domain prefix, unchanged.
+/// - `/platform/api/v1/...` is the platform-admin spelling of the same
+///   contract the web console uses (`/api/v1/platform/...`): the prefix is
+///   swapped and the segment spellings that differ between the two
+///   conventions are translated (`tenants` -> `organizations`,
+///   `billing/invoices` -> `invoices`, `monitoring/services` ->
+///   `service-health`). Anything else forwards unchanged after the swap and
+///   the upstream 404s if it does not exist.
+fn resolve_route(routes: &[(&'static str, String)], path: &str) -> Option<(String, String)> {
+    if let Some(rest) = path.strip_prefix("/platform/api/v1/") {
+        let mapped = rest
+            .strip_prefix("billing/invoices")
+            .map(|tail| format!("invoices{tail}"))
+            .or_else(|| {
+                rest.strip_prefix("monitoring/services")
+                    .map(|tail| format!("service-health{tail}"))
+            })
+            .or_else(|| {
+                rest.strip_prefix("tenants")
+                    .filter(|tail| tail.is_empty() || tail.starts_with('/'))
+                    .map(|tail| format!("organizations{tail}"))
+            })
+            .unwrap_or_else(|| rest.to_string());
+        let base = routes
+            .iter()
+            .find(|(prefix, _)| *prefix == "platform")?
+            .1
+            .clone();
+        return Some((base, format!("/api/v1/platform/{mapped}")));
+    }
+    let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
+    if segments.len() >= 3 && segments[0] == "api" && segments[1] == "v1" {
+        let base = routes
+            .iter()
+            .find(|(prefix, _)| *prefix == segments[2])?
+            .1
+            .clone();
+        return Some((base, path.to_string()));
+    }
+    None
+}
+
+/// Service documentation endpoints merged by `/openapi.json`.
+const DOC_SOURCES: &[(&str, &str)] = &[
+    ("auth", "/api/v1/auth/openapi.json"),
+    ("organization", "/api/v1/organization/openapi.json"),
+    ("employees", "/api/v1/employees/openapi.json"),
+    ("leave", "/api/v1/leave/openapi.json"),
+    ("notifications", "/api/v1/notifications/openapi.json"),
+    ("attendance", "/api/v1/attendance/openapi.json"),
+    ("payroll", "/api/v1/payroll/openapi.json"),
+    ("recruitment", "/api/v1/recruitment/openapi.json"),
+    ("performance", "/api/v1/performance/openapi.json"),
+    ("learning", "/api/v1/learning/openapi.json"),
+    ("expenses", "/api/v1/expenses/openapi.json"),
+    ("servicedesk", "/api/v1/servicedesk/openapi.json"),
+    ("onboarding", "/api/v1/onboarding/openapi.json"),
+];
+
+async fn openapi_aggregate(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+) -> Response {
+    if let Err(response) = rate_limit(&state, peer.ip().to_string()).await {
+        return response;
+    }
+    let mut specs = Vec::new();
+    let mut unavailable = Vec::new();
+    for (key, doc_path) in DOC_SOURCES {
+        let Some(base) = state
+            .routes
+            .iter()
+            .find(|(prefix, _)| prefix == key)
+            .map(|(_, url)| url.clone())
+        else {
+            unavailable.push(*key);
+            continue;
+        };
+        let fetched = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            state.http.get(format!("{base}{doc_path}")).send(),
+        )
+        .await;
+        match fetched {
+            Ok(Ok(resp)) if resp.status().is_success() => match resp.json().await {
+                Ok(value) => specs.push(value),
+                Err(_) => unavailable.push(key),
+            },
+            _ => unavailable.push(key),
+        }
+    }
+    axum::Json(merge_specs(specs, &unavailable)).into_response()
+}
+
+/// Merge per-service OpenAPI documents: paths are disjoint (each path starts
+/// with its domain prefix), shared component schemas are identical by
+/// construction and the first one wins.
+fn merge_specs(specs: Vec<serde_json::Value>, unavailable: &[&str]) -> serde_json::Value {
+    let mut paths = serde_json::Map::new();
+    let mut schemas = serde_json::Map::new();
+    for spec in &specs {
+        if let Some(p) = spec.get("paths").and_then(|v| v.as_object()) {
+            for (path, ops) in p {
+                paths.entry(path.clone()).or_insert_with(|| ops.clone());
+            }
+        }
+        if let Some(s) = spec
+            .get("components")
+            .and_then(|c| c.get("schemas"))
+            .and_then(|v| v.as_object())
+        {
+            for (name, schema) in s {
+                schemas.entry(name.clone()).or_insert_with(|| schema.clone());
+            }
+        }
+    }
+    serde_json::json!({
+        "openapi": "3.0.3",
+        "info": {
+            "title": "MyHRMS API",
+            "version": "1.0.0",
+            "description": "Aggregated from each domain service's own OpenAPI document by the gateway. Unavailable services are listed in x-unavailable-services."
+        },
+        "servers": [{ "url": "/" }],
+        "components": {
+            "securitySchemes": {
+                "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+            },
+            "schemas": schemas,
+        },
+        "security": [{ "bearerAuth": [] }],
+        "paths": paths,
+        "x-unavailable-services": unavailable,
+    })
+}
+
 fn with_request_id(mut response: Response, request_id: &str) -> Response {
     response
         .headers_mut()
         .insert("x-request-id", header(request_id));
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn routes() -> Vec<(&'static str, String)> {
+        vec![
+            ("auth", "http://auth:8081".into()),
+            ("sessions", "http://auth:8081".into()),
+            ("organizations", "http://org:8082".into()),
+            ("platform", "http://org:8082".into()),
+            ("employees", "http://emp:8083".into()),
+        ]
+    }
+
+    #[test]
+    fn api_v1_routes_by_domain_prefix_unchanged() {
+        let r = routes();
+        assert_eq!(
+            resolve_route(&r, "/api/v1/employees/abc/history"),
+            Some(("http://emp:8083".into(), "/api/v1/employees/abc/history".into()))
+        );
+        assert_eq!(
+            resolve_route(&r, "/api/v1/organizations"),
+            Some(("http://org:8082".into(), "/api/v1/organizations".into()))
+        );
+        assert_eq!(
+            resolve_route(&r, "/api/v1/sessions/xyz"),
+            Some(("http://auth:8081".into(), "/api/v1/sessions/xyz".into()))
+        );
+        assert_eq!(resolve_route(&r, "/api/v1/unknown/x"), None);
+        assert_eq!(resolve_route(&r, "/health/live"), None);
+    }
+
+    #[test]
+    fn platform_spelling_rewrites_to_existing_contract() {
+        let r = routes();
+        assert_eq!(
+            resolve_route(&r, "/platform/api/v1/tenants"),
+            Some(("http://org:8082".into(), "/api/v1/platform/organizations".into()))
+        );
+        assert_eq!(
+            resolve_route(&r, "/platform/api/v1/tenants/abc/provision"),
+            Some((
+                "http://org:8082".into(),
+                "/api/v1/platform/organizations/abc/provision".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/platform/api/v1/billing/invoices"),
+            Some(("http://org:8082".into(), "/api/v1/platform/invoices".into()))
+        );
+        assert_eq!(
+            resolve_route(&r, "/platform/api/v1/monitoring/services"),
+            Some((
+                "http://org:8082".into(),
+                "/api/v1/platform/service-health".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/platform/api/v1/subscriptions"),
+            Some((
+                "http://org:8082".into(),
+                "/api/v1/platform/subscriptions".into()
+            ))
+        );
+        // "tenants2" is not the tenants segment and must not be mangled
+        // beyond the prefix swap.
+        assert_eq!(
+            resolve_route(&r, "/platform/api/v1/tenants2"),
+            Some(("http://org:8082".into(), "/api/v1/platform/tenants2".into()))
+        );
+    }
+
+    #[test]
+    fn merge_specs_combines_disjoint_paths_and_reports_unavailable() {
+        let a = serde_json::json!({
+            "paths": { "/api/v1/auth/login": {"post": {}} },
+            "components": {"schemas": {"Error": {"type": "object"}}}
+        });
+        let b = serde_json::json!({
+            "paths": { "/api/v1/employees": {"get": {}} },
+            "components": {"schemas": {"Error": {"type": "string"}}}
+        });
+        let merged = merge_specs(vec![a, b], &["payroll"]);
+        let paths = merged["paths"].as_object().unwrap();
+        assert_eq!(paths.len(), 2);
+        assert!(paths.contains_key("/api/v1/employees"));
+        // First schema wins (shared schemas are identical by construction).
+        assert_eq!(merged["components"]["schemas"]["Error"]["type"], "object");
+        assert_eq!(merged["x-unavailable-services"], serde_json::json!(["payroll"]));
+    }
 }

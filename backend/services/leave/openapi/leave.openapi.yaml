@@ -1,0 +1,699 @@
+"openapi": "3.0.3"
+"info":
+  "title": "MyHRMS Leave API"
+  "version": "1.0.0"
+  "description": "Generated from the service's axum router by scripts/api_inventory.py; do not edit by hand. Authentication: Authorization: Bearer <JWT> on every operation not marked security: []. Tenant context comes from the signed tenant id claim in the token, never from request input. x-required-permissions lists the backend permission codes enforced by the handler (empty when the handler only needs an authenticated user). List endpoints accept ?page=&per_page= where the handler paginates. Internal (/internal/*) service-to-service routes are intentionally excluded."
+"servers":
+  - "url": "/"
+"security":
+  - "bearerAuth": []
+"components":
+  "securitySchemes":
+    "bearerAuth":
+      "type": "http"
+      "scheme": "bearer"
+      "bearerFormat": "JWT"
+  "schemas":
+    "ApiResponse":
+      "type": "object"
+      "required":
+        - "data"
+      "properties":
+        "data": {}
+        "meta":
+          "type": "object"
+          "additionalProperties": true
+    "Error":
+      "type": "object"
+      "required":
+        - "error"
+      "properties":
+        "error":
+          "type": "object"
+          "required":
+            - "code"
+            - "message"
+          "properties":
+            "code":
+              "type": "string"
+              "enum":
+                - "AUTH_REQUIRED"
+                - "MFA_REQUIRED"
+                - "FORBIDDEN"
+                - "NOT_FOUND"
+                - "CONFLICT"
+                - "VALIDATION_ERROR"
+                - "ACCOUNT_LOCKED"
+                - "INTERNAL_ERROR"
+            "message":
+              "type": "string"
+"paths":
+  "/api/v1/leave/applications":
+    "get":
+      "summary": "List applications"
+      "operationId": "list_applications_get_api_v1_leave_applications"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "leave.view"
+    "post":
+      "summary": "Apply"
+      "operationId": "apply_post_api_v1_leave_applications"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "leave.apply"
+  "/api/v1/leave/applications/{id}":
+    "get":
+      "summary": "Get application"
+      "operationId": "get_application_get_api_v1_leave_applications_id"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "leave.view"
+  "/api/v1/leave/applications/{id}/cancel":
+    "post":
+      "summary": "Cancel"
+      "operationId": "cancel_post_api_v1_leave_applications_id_cancel"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "leave.view"
+  "/api/v1/leave/applications/{id}/decision":
+    "post":
+      "summary": "Decide"
+      "operationId": "decide_post_api_v1_leave_applications_id_decision"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "leave.approve"
+  "/api/v1/leave/balances":
+    "get":
+      "summary": "List balances"
+      "operationId": "list_balances_get_api_v1_leave_balances"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "leave.apply"
+  "/api/v1/leave/delegations":
+    "get":
+      "summary": "List my delegations"
+      "operationId": "list_my_delegations_get_api_v1_leave_delegations"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "leave.approve"
+    "post":
+      "summary": "Create delegation"
+      "operationId": "create_delegation_post_api_v1_leave_delegations"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "leave.approve"
+  "/api/v1/leave/delegations/{id}":
+    "delete":
+      "summary": "Delete delegation"
+      "operationId": "delete_delegation_delete_api_v1_leave_delegations_id"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "leave.approve"
+  "/api/v1/leave/requests":
+    "get":
+      "summary": "List applications"
+      "operationId": "list_applications_get_api_v1_leave_requests"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "leave.view"
+    "post":
+      "summary": "Apply"
+      "operationId": "apply_post_api_v1_leave_requests"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "leave.apply"
+  "/api/v1/leave/requests/{id}":
+    "get":
+      "summary": "Get application"
+      "operationId": "get_application_get_api_v1_leave_requests_id"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "leave.view"
+  "/api/v1/leave/requests/{id}/cancel":
+    "post":
+      "summary": "Cancel"
+      "operationId": "cancel_post_api_v1_leave_requests_id_cancel"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "leave.view"
+  "/api/v1/leave/requests/{id}/decision":
+    "post":
+      "summary": "Decide"
+      "operationId": "decide_post_api_v1_leave_requests_id_decision"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "leave.approve"
+  "/api/v1/leave/types":
+    "get":
+      "summary": "List types"
+      "operationId": "list_types_get_api_v1_leave_types"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "employee.view"

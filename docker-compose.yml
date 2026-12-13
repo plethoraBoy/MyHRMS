@@ -85,6 +85,10 @@ services:
     env_file: .env
     environment:
       BIND_ADDR: ${GATEWAY_ADDR:-0.0.0.0:8080}
+      # .env points REDIS_URL at localhost (host-side dev); in this network
+      # the limiter must reach the redis service or /readyz stays 503 and
+      # rate limiting silently degrades to the per-instance fallback.
+      REDIS_URL: redis://redis:6379
       AUTH_URL: http://auth:8081
       ORG_URL: http://organization:8082
       EMPLOYEE_URL: http://employee:8083
@@ -99,19 +103,20 @@ services:
       SERVICEDESK_URL: http://servicedesk:8092
       ONBOARDING_URL: http://onboarding:8093
     depends_on:
-      - auth
-      - organization
-      - employee
-      - leave
-      - notification
-      - attendance
-      - payroll
-      - recruitment
-      - performance
-      - learning
-      - expense
-      - servicedesk
-      - onboarding
+      redis: { condition: service_healthy }
+      auth: { condition: service_started }
+      organization: { condition: service_started }
+      employee: { condition: service_started }
+      leave: { condition: service_started }
+      notification: { condition: service_started }
+      attendance: { condition: service_started }
+      payroll: { condition: service_started }
+      recruitment: { condition: service_started }
+      performance: { condition: service_started }
+      learning: { condition: service_started }
+      expense: { condition: service_started }
+      servicedesk: { condition: service_started }
+      onboarding: { condition: service_started }
     ports: ["8080:8080"]
 
   notification:

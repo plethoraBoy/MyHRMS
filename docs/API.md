@@ -3,6 +3,27 @@
 All routes are served through the gateway at `http://localhost:8080`. Authenticated
 routes require `Authorization: Bearer <jwt>`.
 
+> **Authoritative contract:** [API_INVENTORY.md](API_INVENTORY.md) and the per-service
+> OpenAPI documents in `backend/services/<service>/openapi/<service>.openapi.yaml`
+> are generated from the axum routers by `python scripts/api_inventory.py` and checked
+> against them in CI-style runs (`--write` regenerates; default mode fails on drift).
+> The gateway serves an aggregate at `/openapi.json`. Each service also serves its own
+> document at `/api/v1/<domain>/openapi.json`. This catalogue is a human summary; where
+> they disagree, the generated inventory wins.
+
+Canonical alias spellings (same handlers, no duplicated logic; tenant-module
+entitlements map them to the same module):
+
+| Alias | Canonical handler behind it |
+|---|---|
+| `GET/POST /api/v1/organizations`, `GET/PATCH /api/v1/organizations/{id}`, `GET/POST /api/v1/organizations/{id}/departments` | organization companies/departments |
+| `GET /api/v1/sessions`, `DELETE /api/v1/sessions/{id}` | auth sessions |
+| `GET/POST /api/v1/leave/requests`, `GET /api/v1/leave/requests/{id}`, `POST .../decision`, `POST .../cancel` | leave applications |
+| `GET/POST /api/v1/payroll/cycles`, `GET /api/v1/payroll/cycles/{id}`, `POST .../process|approve|finalize|reverse` | payroll runs |
+| `GET /platform/api/v1/...` | rewritten by the gateway to `/api/v1/platform/...` (`tenants`→`organizations`, `billing/invoices`→`invoices`, `monitoring/services`→`service-health`) |
+| `GET /api/v1/employees/{id}/employment`, `GET .../history`, `GET .../documents`, `PATCH /api/v1/employees/{id}`, `POST .../transfers`, `POST .../separations` | employee service (history is effective-dated `emp.employment_history`; documents are the read-only `org.documents` projection for that employee) |
+| `GET /api/v1/attendance/{id}` | one scoped attendance record |
+
 ## Envelopes
 
 Success: `{ "data": …, "meta": { … }? }`

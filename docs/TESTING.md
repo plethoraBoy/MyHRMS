@@ -28,6 +28,7 @@ cargo test --workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets   # must be warning-free
 cargo check --workspace
+python scripts/api_inventory.py          # OpenAPI contracts match the routers (no drift)
 ```
 
 ## Frontend (`apps/web`)

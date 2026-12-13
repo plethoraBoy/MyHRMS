@@ -35,6 +35,8 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/auth/sessions/{id}",
             delete(session::revoke_session),
         )
+        .route("/api/v1/sessions", get(session::list_sessions))
+        .route("/api/v1/sessions/{id}", delete(session::revoke_session))
         .route(
             "/api/v1/auth/me",
             get(session::me).patch(session::update_me),

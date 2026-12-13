@@ -64,6 +64,22 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 
 ## Known gaps (honest list)
 
+- API-first pass (2026-12-13): per-service OpenAPI contracts are now generated from
+  the axum routers by `scripts/api_inventory.py` (verified against the routers;
+  gateway aggregates them at `/openapi.json`), canonical alias routes added
+  (`/organizations`, `/sessions`, `/leave/requests`, `/payroll/cycles`, employee
+  history/employment/documents/separations, `/platform/api/v1/*` gateway rewrite),
+  Dockerfiles carry real `HEALTHCHECK`s, compose sets the gateway's `REDIS_URL`
+  (its `/readyz` was permanently 503 in Docker), and platform service-health probes
+  use compose DNS names concurrently instead of `host.docker.internal` from inside
+  the organization container. Service internals keep the existing `api/` + policy/
+  domain layout rather than a forced folder-per-layer rename. Still missing as
+  separate contract areas: standalone Location/Designation entities (designation is
+  an employee field, positions live in workforce), password-reset email flow (no
+  mail channel exists; authenticated change-password and invites are the recovery
+  paths), and split-out Tenant/Workflow/Audit deployables (platform tenant APIs live
+  in the organization service, workflow builder instances in organization, audit
+  query in auth — all documented in the generated inventory).
 - Standalone Tenant, Approval Workflow and Audit services are not split out yet.
 - No email/SMS delivery channel (in-app only); no WebSocket/SSE push yet.
 - Onboarding/offboarding is implemented; documents, reporting/analytics and integration

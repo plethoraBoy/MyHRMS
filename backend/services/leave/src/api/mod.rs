@@ -51,6 +51,26 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(applications::cancel),
         )
         .route(
+            "/api/v1/leave/applications/{id}",
+            get(applications::get_application),
+        )
+        .route(
+            "/api/v1/leave/requests",
+            post(applications::apply).get(applications::list_applications),
+        )
+        .route(
+            "/api/v1/leave/requests/{id}",
+            get(applications::get_application),
+        )
+        .route(
+            "/api/v1/leave/requests/{id}/decision",
+            post(applications::decide),
+        )
+        .route(
+            "/api/v1/leave/requests/{id}/cancel",
+            post(applications::cancel),
+        )
+        .route(
             "/api/v1/leave/delegations",
             get(delegations::list_my_delegations).post(delegations::create_delegation),
         )

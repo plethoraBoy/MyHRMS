@@ -428,3 +428,41 @@ pub(super) async fn list_applications(
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(rows)))
 }
+
+/// Single application under the same scope as the list: elevated roles see
+/// any tenant row, others only their own and their direct reports. Out of
+/// scope is indistinguishable from missing (404).
+pub(super) async fn get_application(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<LeaveApplication>>> {
+    require(&user, "leave.view")?;
+    let tenant = user.tenant_id();
+    let elevated = is_elevated(&user.0.roles);
+    let mut scope_ids: Vec<Uuid> = Vec::new();
+    if !elevated {
+        let mine = resolve_employee_id(&clients, tenant, user.user_id())
+            .await
+            .ok_or(ApiError::Forbidden)?;
+        scope_ids = resolve_reports(&clients, tenant, mine).await;
+        scope_ids.push(mine);
+    }
+    let row = sqlx::query_as::<_, LeaveApplication>(
+        r#"SELECT id, tenant_id, employee_id, leave_type_id, start_date, end_date, days,
+                  reason, status, requested_by, decided_by, decided_at, created_at
+           FROM leave.leave_requests
+           WHERE tenant_id = $1 AND id = $2
+             AND ($3::boolean = false OR employee_id = ANY($4))"#,
+    )
+    .bind(tenant)
+    .bind(id)
+    .bind(!elevated)
+    .bind(&scope_ids)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}

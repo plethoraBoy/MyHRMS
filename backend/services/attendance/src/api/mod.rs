@@ -67,6 +67,7 @@ pub fn router_with_employee_url(
             post(corrections::create_correction_for),
         )
         .route("/api/v1/attendance", get(records::list_records))
+        .route("/api/v1/attendance/{id}", get(records::get_record))
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
         ))

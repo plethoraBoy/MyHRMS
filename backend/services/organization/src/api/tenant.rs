@@ -139,33 +139,208 @@ pub(super) async fn list_companies(
     Ok(Json(ApiResponse::new(rows)))
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct UpdateCompanyRequest {
+    name: Option<String>,
+    country_code: Option<String>,
+    timezone: Option<String>,
+    locale: Option<String>,
+    currency: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct NestedDepartmentRequest {
+    name: String,
+    code: String,
+    parent_id: Option<Uuid>,
+}
+
+pub(super) async fn get_company(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Company>>> {
+    require(&user, "employee.view")?;
+    let row = sqlx::query_as::<_, Company>(
+        r#"SELECT id, name, country_code, timezone, locale, currency, created_at FROM org.companies
+           WHERE id = $1 AND tenant_id = $2"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+pub(super) async fn update_company(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<UpdateCompanyRequest>,
+) -> ApiResult<Json<ApiResponse<Company>>> {
+    require(&user, "organization.manage")?;
+    let name = match &body.name {
+        Some(v) => Some(non_empty(v, "name")?),
+        None => None,
+    };
+    let country = match &body.country_code {
+        Some(v) => {
+            let c = v.trim().to_uppercase();
+            if c.len() != 2 || !c.bytes().all(|b| b.is_ascii_alphabetic()) {
+                return Err(ApiError::Validation(
+                    "country_code must be two letters".into(),
+                ));
+            }
+            Some(c)
+        }
+        None => None,
+    };
+    if let Some(tz) = &body.timezone
+        && (tz.is_empty()
+            || tz.len() > 64
+            || !tz
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '/' | '+' | '-')))
+    {
+        return Err(ApiError::Validation(
+            "timezone must be an IANA name like Asia/Kolkata".into(),
+        ));
+    }
+    if let Some(locale) = &body.locale
+        && (locale.is_empty() || locale.len() > 16)
+    {
+        return Err(ApiError::Validation("locale is invalid".into()));
+    }
+    let currency = match &body.currency {
+        Some(v) => {
+            let c = v.to_uppercase();
+            if c.len() != 3 || !c.bytes().all(|b| b.is_ascii_alphabetic()) {
+                return Err(ApiError::Validation(
+                    "currency must be a 3-letter code".into(),
+                ));
+            }
+            Some(c)
+        }
+        None => None,
+    };
+    if name.is_none()
+        && country.is_none()
+        && body.timezone.is_none()
+        && body.locale.is_none()
+        && currency.is_none()
+    {
+        return Err(ApiError::Validation("nothing to update".into()));
+    }
+    let row = sqlx::query_as::<_, Company>(
+        r#"UPDATE org.companies
+           SET name = COALESCE($3, name),
+               country_code = COALESCE($4, country_code),
+               timezone = COALESCE($5, timezone),
+               locale = COALESCE($6, locale),
+               currency = COALESCE($7, currency)
+           WHERE id = $1 AND tenant_id = $2
+           RETURNING id, name, country_code, timezone, locale, currency, created_at"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .bind(name)
+    .bind(country)
+    .bind(body.timezone.clone())
+    .bind(body.locale.clone())
+    .bind(currency)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
+}
+
+pub(super) async fn list_departments_for_company(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<Department>>>> {
+    require(&user, "employee.view")?;
+    let _ = get_company(user.clone(), Extension(db.clone()), Path(id)).await?;
+    let rows = sqlx::query_as::<_, Department>(
+        r#"SELECT id, company_id, parent_id, name, code, effective_from, created_at
+           FROM org.departments
+           WHERE tenant_id = $1 AND company_id = $2
+           ORDER BY name"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+pub(super) async fn create_department_for_company(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NestedDepartmentRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<Department>>)> {
+    create_department_inner(
+        &user,
+        &db,
+        id,
+        &body.name,
+        &body.code,
+        body.parent_id,
+    )
+    .await
+}
+
 pub(super) async fn create_department(
     user: AuthUser,
     Extension(db): Extension<Db>,
     Json(body): Json<DepartmentRequest>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<Department>>)> {
-    require(&user, "organization.manage")?;
-    let name = non_empty(&body.name, "name")?;
-    let code = non_empty(&body.code, "code")?.to_uppercase();
+    create_department_inner(
+        &user,
+        &db,
+        body.company_id,
+        &body.name,
+        &body.code,
+        body.parent_id,
+    )
+    .await
+}
+
+async fn create_department_inner(
+    user: &AuthUser,
+    db: &Db,
+    company_id: Uuid,
+    raw_name: &str,
+    raw_code: &str,
+    parent_id: Option<Uuid>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<Department>>)> {
+    require(user, "organization.manage")?;
+    let name = non_empty(raw_name, "name")?;
+    let code = non_empty(raw_code, "code")?.to_uppercase();
     let tenant = user.tenant_id();
     let company_exists: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM org.companies WHERE id = $1 AND tenant_id = $2")
-            .bind(body.company_id)
+            .bind(company_id)
             .bind(tenant)
-            .fetch_optional(&db)
+            .fetch_optional(db)
             .await
             .map_err(map_db_error)?;
     if company_exists.is_none() {
         return Err(ApiError::NotFound);
     }
-    if let Some(parent) = body.parent_id {
+    if let Some(parent) = parent_id {
         let valid: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM org.departments WHERE id = $1 AND tenant_id = $2 AND company_id = $3",
         )
         .bind(parent)
         .bind(tenant)
-        .bind(body.company_id)
-        .fetch_optional(&db)
+        .bind(company_id)
+        .fetch_optional(db)
         .await
         .map_err(map_db_error)?;
         if valid.is_none() {
@@ -179,11 +354,11 @@ pub(super) async fn create_department(
            RETURNING id, company_id, parent_id, name, code, effective_from, created_at"#,
     )
     .bind(tenant)
-    .bind(body.company_id)
-    .bind(body.parent_id)
+    .bind(company_id)
+    .bind(parent_id)
     .bind(name)
     .bind(code)
-    .fetch_one(&db)
+    .fetch_one(db)
     .await
     .map_err(map_db_error)?;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))

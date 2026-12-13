@@ -51,14 +51,37 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         )
         .route("/api/v1/employees/export.csv", get(bulk::export_employees))
         .route("/api/v1/employees/import", post(bulk::import_employees))
-        .route("/api/v1/employees/{id}", get(employees::get_employee))
+        .route(
+            "/api/v1/employees/{id}",
+            get(employees::get_employee).patch(employees::update_employee),
+        )
+        .route(
+            "/api/v1/employees/{id}/employment",
+            get(employees::get_employment),
+        )
+        .route(
+            "/api/v1/employees/{id}/history",
+            get(employees::list_history),
+        )
+        .route(
+            "/api/v1/employees/{id}/documents",
+            get(employees::list_employee_documents),
+        )
         .route(
             "/api/v1/employees/{id}/status",
             patch(employees::update_status),
         )
         .route(
+            "/api/v1/employees/{id}/separations",
+            post(employees::separate_employee),
+        )
+        .route(
             "/api/v1/employees/{id}/transfer",
             patch(employees::transfer),
+        )
+        .route(
+            "/api/v1/employees/{id}/transfers",
+            post(employees::transfer),
         )
         .route("/internal/employees/{id}", get(internal::internal_employee))
         .route("/internal/employees", get(internal::internal_list))

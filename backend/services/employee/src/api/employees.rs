@@ -8,7 +8,10 @@ use hrms_security::{AuthUser, require};
 use uuid::Uuid;
 
 use super::Clients;
-use super::dto::{CreateEmployeeRequest, Employee, EmployeeQuery, StatusRequest, TransferRequest};
+use super::dto::{
+    CreateEmployeeRequest, Employee, EmployeeDocumentRow, EmployeeQuery, HistoryRow,
+    SeparationRequest, StatusRequest, TransferRequest, UpdateEmployeeRequest,
+};
 use crate::policy::is_manager_only;
 
 /// Best-effort compensation: remove a login account provisioned for an
@@ -291,12 +294,11 @@ pub(super) async fn list_employees(
     Ok(Json(ApiResponse::new(rows)))
 }
 
-pub(super) async fn get_employee(
-    user: AuthUser,
-    Extension(db): Extension<Db>,
-    Path(id): Path<Uuid>,
-) -> ApiResult<Json<ApiResponse<Employee>>> {
-    require(&user, "employee.view")?;
+/// Tenant-scoped employee load shared by the detail, employment, history and
+/// documents reads. Manager-only callers see their own record and their
+/// direct reports; everyone else with employee.view sees the tenant record.
+async fn fetch_scoped(db: &Db, user: &AuthUser, id: Uuid) -> ApiResult<Employee> {
+    require(user, "employee.view")?;
     let row = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
                   last_name, date_of_birth, joining_date, employment_type, status,
@@ -305,7 +307,7 @@ pub(super) async fn get_employee(
     )
     .bind(id)
     .bind(user.tenant_id())
-    .fetch_optional(&db)
+    .fetch_optional(db)
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
@@ -315,14 +317,176 @@ pub(super) async fn get_employee(
         )
         .bind(user.user_id())
         .bind(user.tenant_id())
-        .fetch_optional(&db)
+        .fetch_optional(db)
         .await
         .map_err(map_db_error)?;
-        if row.manager_id != mine {
+        if row.manager_id != mine && row.id != mine.unwrap_or(Uuid::nil()) {
             return Err(ApiError::Forbidden);
         }
     }
-    Ok(Json(ApiResponse::new(row)))
+    Ok(row)
+}
+
+pub(super) async fn get_employee(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Employee>>> {
+    Ok(Json(ApiResponse::new(fetch_scoped(&db, &user, id).await?)))
+}
+
+/// Employment record: the employee row carries the current employment terms
+/// (joining date, type, designation, company/department/manager, status) in
+/// this schema; effective-dated changes live in employment_history.
+pub(super) async fn get_employment(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Employee>>> {
+    get_employee(user, Extension(db), Path(id)).await
+}
+
+pub(super) async fn list_history(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<HistoryRow>>>> {
+    fetch_scoped(&db, &user, id).await?;
+    let rows = sqlx::query_as::<_, HistoryRow>(
+        r#"SELECT id, change_type, snapshot, effective_from, created_at
+           FROM emp.employment_history
+           WHERE tenant_id = $1 AND employee_id = $2
+           ORDER BY effective_from DESC, created_at DESC"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Documents owned by this employee (org.documents, read-only projection;
+/// the document service owns writes).
+pub(super) async fn list_employee_documents(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<Vec<EmployeeDocumentRow>>>> {
+    fetch_scoped(&db, &user, id).await?;
+    let rows = sqlx::query_as::<_, EmployeeDocumentRow>(
+        r#"SELECT id, name, category, mime_type, size_bytes, current_version,
+                  owner_employee_id, created_at, updated_at
+           FROM org.documents
+           WHERE tenant_id = $1 AND owner_employee_id = $2
+           ORDER BY updated_at DESC"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+pub(super) async fn update_employee(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<UpdateEmployeeRequest>,
+) -> ApiResult<Json<ApiResponse<Employee>>> {
+    require(&user, "employee.update")?;
+    let first = match &body.first_name {
+        Some(v) => Some(non_empty(v, "first_name")?),
+        None => None,
+    };
+    let last = match &body.last_name {
+        Some(v) => Some(non_empty(v, "last_name")?),
+        None => None,
+    };
+    let designation = match &body.designation {
+        Some(v) => Some(non_empty(v, "designation")?),
+        None => None,
+    };
+    if first.is_none()
+        && body.middle_name.is_none()
+        && last.is_none()
+        && body.date_of_birth.is_none()
+        && body.employment_type.is_none()
+        && designation.is_none()
+    {
+        return Err(ApiError::Validation("nothing to update".into()));
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let before: Option<Employee> = sqlx::query_as::<_, Employee>(
+        r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
+                  last_name, date_of_birth, joining_date, employment_type, status,
+                  designation, company_id, department_id, manager_id, created_at
+           FROM emp.employees WHERE id = $1 AND tenant_id = $2 FOR UPDATE"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let before = before.ok_or(ApiError::NotFound)?;
+    if let Some(dob) = body.date_of_birth
+        && dob >= before.joining_date
+    {
+        return Err(ApiError::Validation(
+            "date_of_birth must precede joining_date".into(),
+        ));
+    }
+    let after = sqlx::query_as::<_, Employee>(
+        r#"UPDATE emp.employees
+           SET first_name = COALESCE($3, first_name),
+               middle_name = COALESCE($4, middle_name),
+               last_name = COALESCE($5, last_name),
+               date_of_birth = COALESCE($6, date_of_birth),
+               employment_type = COALESCE($7, employment_type),
+               designation = COALESCE($8, designation)
+           WHERE id = $1 AND tenant_id = $2
+           RETURNING id, tenant_id, user_id, employee_number, first_name, middle_name,
+                     last_name, date_of_birth, joining_date, employment_type, status,
+                     designation, company_id, department_id, manager_id, created_at"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .bind(first)
+    .bind(body.middle_name.clone())
+    .bind(last)
+    .bind(body.date_of_birth)
+    .bind(body.employment_type.clone())
+    .bind(designation)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    sqlx::query(
+        r#"INSERT INTO emp.employment_history (tenant_id, employee_id, change_type, snapshot)
+           VALUES ($1, $2, 'update', $3)"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(serde_json::json!({
+        "before": serde_json::to_value(&before).map_err(|_| ApiError::Internal)?,
+        "after": serde_json::to_value(&after).map_err(|_| ApiError::Internal)?,
+        "actor_id": user.user_id(),
+    }))
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    enqueue_event(
+        &mut *tx,
+        user.tenant_id(),
+        "employee",
+        id,
+        "employee.updated",
+        serde_json::json!({ "employee_id": id }),
+    )
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(after)))
 }
 
 pub(super) async fn update_status(
@@ -336,6 +500,53 @@ pub(super) async fn update_status(
     if !ALLOWED.contains(&body.status.as_str()) {
         return Err(ApiError::Validation("invalid employment status".into()));
     }
+    let after = set_status(
+        &user,
+        &db,
+        id,
+        &body.status,
+        body.reason.as_deref(),
+        "status",
+        "employee.status_changed",
+        None,
+    )
+    .await?;
+    Ok(Json(ApiResponse::new(after)))
+}
+
+/// Separation: terminate the employment with an optional reason and effective
+/// separation date, recorded in history (change_type='separation').
+pub(super) async fn separate_employee(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SeparationRequest>,
+) -> ApiResult<Json<ApiResponse<Employee>>> {
+    require(&user, "employee.status.manage")?;
+    let after = set_status(
+        &user,
+        &db,
+        id,
+        "terminated",
+        body.reason.as_deref(),
+        "separation",
+        "employee.separated",
+        body.separation_date,
+    )
+    .await?;
+    Ok(Json(ApiResponse::new(after)))
+}
+
+async fn set_status(
+    user: &AuthUser,
+    db: &Db,
+    id: Uuid,
+    status: &str,
+    reason: Option<&str>,
+    change_type: &str,
+    event_type: &str,
+    effective_from: Option<NaiveDate>,
+) -> ApiResult<Employee> {
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let before: Option<Employee> = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
@@ -357,23 +568,25 @@ pub(super) async fn update_status(
     )
     .bind(id)
     .bind(user.tenant_id())
-    .bind(&body.status)
+    .bind(status)
     .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
     let snapshot = serde_json::json!({
         "before_status": before.status,
         "after_status": after.status,
-        "reason": body.reason,
+        "reason": reason,
         "actor_id": user.user_id(),
     });
     sqlx::query(
-        r#"INSERT INTO emp.employment_history (tenant_id, employee_id, change_type, snapshot)
-           VALUES ($1, $2, 'status', $3)"#,
+        r#"INSERT INTO emp.employment_history (tenant_id, employee_id, change_type, snapshot, effective_from)
+           VALUES ($1, $2, $3, $4, COALESCE($5, current_date))"#,
     )
     .bind(user.tenant_id())
     .bind(id)
+    .bind(change_type)
     .bind(snapshot)
+    .bind(effective_from)
     .execute(&mut *tx)
     .await
     .map_err(map_db_error)?;
@@ -382,13 +595,13 @@ pub(super) async fn update_status(
         user.tenant_id(),
         "employee",
         id,
-        "employee.status_changed",
-        serde_json::json!({ "status": after.status }),
+        event_type,
+        serde_json::json!({ "status": after.status, "reason": reason }),
     )
     .await
     .map_err(map_db_error)?;
     tx.commit().await.map_err(map_db_error)?;
-    Ok(Json(ApiResponse::new(after)))
+    Ok(after)
 }
 
 /// Effective-dated change: the old employment record is preserved as history,

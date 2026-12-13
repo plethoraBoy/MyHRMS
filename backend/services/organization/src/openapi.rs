@@ -1,48 +1,28 @@
-//! Minimal OpenAPI 3.0 specification describing the real routes this service
-//! exposes. Kept hand-written and small so it cannot drift silently.
+//! OpenAPI documents for this service, generated from the axum routers by
+//! `scripts/api_inventory.py` and embedded at compile time. The organization
+//! document covers every route; the platform document covers the
+//! `/api/v1/platform/*` subset served to the control plane.
 
-pub fn spec(service: &str, version: &str, paths: &[&str]) -> serde_json::Value {
-    let mut path_map = serde_json::Map::new();
-    for path in paths {
-        path_map.insert(
-            path.to_string(),
-            serde_json::json!({
-                "get": { "summary": "operation", "responses": { "200": { "description": "ok" } } },
-                "post": { "summary": "operation", "responses": { "200": { "description": "ok" } } },
-                "patch": { "summary": "operation", "responses": { "200": { "description": "ok" } } },
-                "put": { "summary": "operation", "responses": { "200": { "description": "ok" } } },
-                "delete": { "summary": "operation", "responses": { "200": { "description": "ok" } } }
-            }),
-        );
-    }
-    serde_json::json!({
-        "openapi": "3.0.3",
-        "info": { "title": format!("MyHRMSAdmin {service}"), "version": version },
-        "servers": [{ "url": "/" }],
-        "components": {
-            "securitySchemes": {
-                "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
-            },
-            "schemas": {
-                "Error": {
-                    "type": "object",
-                    "properties": {
-                        "error": {
-                            "type": "object",
-                            "properties": {
-                                "code": { "type": "string" },
-                                "message": { "type": "string" }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "security": [{ "bearerAuth": [] }],
-        "paths": path_map,
-    })
+static SPEC: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+static PLATFORM_SPEC: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+
+pub async fn serve() -> axum::Json<serde_json::Value> {
+    axum::Json(
+        SPEC.get_or_init(|| {
+            serde_json::from_str(include_str!("../openapi/organization.openapi.json"))
+                .expect("embedded OpenAPI document must be valid JSON")
+        })
+        .clone(),
+    )
 }
 
-pub async fn handle(spec: serde_json::Value) -> axum::Json<serde_json::Value> {
-    axum::Json(spec)
+pub async fn serve_platform() -> axum::Json<serde_json::Value> {
+    axum::Json(
+        PLATFORM_SPEC
+            .get_or_init(|| {
+                serde_json::from_str(include_str!("../openapi/platform.openapi.json"))
+                    .expect("embedded OpenAPI document must be valid JSON")
+            })
+            .clone(),
+    )
 }

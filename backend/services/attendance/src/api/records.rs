@@ -1,5 +1,5 @@
 use axum::Json;
-use axum::extract::{Extension, Query};
+use axum::extract::{Extension, Path, Query};
 use axum::http::StatusCode;
 use chrono::{Datelike, NaiveDate, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult};
@@ -163,6 +163,32 @@ pub(super) async fn list_records(
     .await
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(rows)))
+}
+
+pub(super) async fn get_record(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
+    Path(id): Path<uuid::Uuid>,
+) -> ApiResult<Json<ApiResponse<AttendanceRecord>>> {
+    require(&user, "attendance.view")?;
+    let (all, ids) = scope(&clients, &user).await?;
+    let row = sqlx::query_as::<_, AttendanceRecord>(
+        r#"SELECT id, employee_id, work_date, check_in_at, check_out_at, status, source,
+                  worked_minutes, notes, created_at, updated_at
+           FROM att.attendance_records
+           WHERE tenant_id = $1 AND id = $2
+             AND ($3::boolean = true OR employee_id = ANY($4))"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(all)
+    .bind(&ids)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(row)))
 }
 
 pub(super) async fn summary(

@@ -77,5 +77,14 @@ id. There is no span collector yet.
 
 ## OpenAPI
 
-Every service exposes its spec through `openapi.rs`; the platform console links
-them from the API Studio. When a route changes, update the spec in the same change.
+Every service owns a generated contract in `backend/services/<service>/openapi/`
+(`<service>.openapi.yaml` + `.json`; organization also ships `platform.openapi.*`).
+`scripts/api_inventory.py` derives paths, methods and handler permissions from the
+axum route registrations — never hand-edit the artefacts; run `--write` after any
+route change. Default (check) mode fails on drift. At runtime each service embeds
+its JSON twin (`include_str!`) and serves it at `/api/v1/<domain>/openapi.json`;
+the gateway aggregates all of them at `/openapi.json` and lists unreachable
+services under `x-unavailable-services`. Request/response bodies are described by
+the shared `ApiResponse` / `Error` envelope schemas; per-operation
+`x-required-permissions` carries the backend permission codes the handler enforces.
+Internal (`/internal/*`) routes are deliberately excluded from the public contracts.

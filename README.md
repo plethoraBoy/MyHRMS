@@ -72,8 +72,13 @@ yarn workspace web build
 ```
 
 Integration tests use `#[sqlx::test]`, which creates throwaway databases from
-`DATABASE_URL`; the database-backed suites skip only when no server is configured.
-See `docs/TESTING.md`.
+`DATABASE_URL` (required — without it the suites panic rather than skip), so the
+database user needs `CREATEDB`. Point it at the local compose Postgres, e.g.
+`postgres://hrms:<password>@localhost:5433/<db>`. See `docs/TESTING.md`.
+
+API contracts are generated from the routers: `python scripts/api_inventory.py`
+checks drift, `--write` regenerates `backend/services/*/openapi/` and
+`docs/API_INVENTORY.md`. The gateway serves an aggregate at `/openapi.json`.
 
 ## Repository layout
 

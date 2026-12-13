@@ -1256,3 +1256,109 @@ async fn document_templates_generate_versioned_documents(db: PgPool) {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(list["data"].as_array().unwrap().len(), 1);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn canonical_organizations_routes(db: PgPool) {
+    let tenant_a = seed_tenant(&db, "orgcanon-a").await;
+    let tenant_b = seed_tenant(&db, "orgcanon-b").await;
+    let admin = |tenant: Uuid| {
+        token(
+            tenant,
+            &["tenant_admin"],
+            &["organization.manage", "employee.view"],
+        )
+    };
+
+    let (status, created) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/organizations",
+        &admin(tenant_a),
+        Some(serde_json::json!({ "name": "Canon Corp", "country_code": "IN" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let org_id = created["data"]["id"].as_str().unwrap().to_string();
+
+    let (status, fetched) = send(
+        app(db.clone()),
+        "GET",
+        &format!("/api/v1/organizations/{org_id}"),
+        &admin(tenant_a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{fetched}");
+    assert_eq!(fetched["data"]["name"], "Canon Corp");
+
+    // Other tenant cannot see it.
+    let (status, _) = send(
+        app(db.clone()),
+        "GET",
+        &format!("/api/v1/organizations/{org_id}"),
+        &admin(tenant_b),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // PATCH updates only the supplied fields and needs organization.manage.
+    let viewer = token(tenant_a, &["employee"], &["employee.view"]);
+    let (status, _) = send(
+        app(db.clone()),
+        "PATCH",
+        &format!("/api/v1/organizations/{org_id}"),
+        &viewer,
+        Some(serde_json::json!({ "name": "Renamed" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, patched) = send(
+        app(db.clone()),
+        "PATCH",
+        &format!("/api/v1/organizations/{org_id}"),
+        &admin(tenant_a),
+        Some(serde_json::json!({ "name": "Renamed Corp", "currency": "EUR" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{patched}");
+    assert_eq!(patched["data"]["name"], "Renamed Corp");
+    assert_eq!(patched["data"]["currency"], "EUR");
+    assert_eq!(patched["data"]["country_code"], "IN");
+
+    // Nested departments: create under the organization, list them back.
+    let (status, dept) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/organizations/{org_id}/departments"),
+        &admin(tenant_a),
+        Some(serde_json::json!({ "name": "Engineering", "code": "eng" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dept}");
+    assert_eq!(dept["data"]["company_id"], org_id);
+
+    let (status, list) = send(
+        app(db.clone()),
+        "GET",
+        &format!("/api/v1/organizations/{org_id}/departments"),
+        &viewer,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["data"].as_array().unwrap().len(), 1);
+
+    // Unknown organization id is 404 for the nested list too.
+    let missing = Uuid::new_v4();
+    let (status, _) = send(
+        app(db),
+        "GET",
+        &format!("/api/v1/organizations/{missing}/departments"),
+        &admin(tenant_a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

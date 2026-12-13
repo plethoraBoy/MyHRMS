@@ -29,6 +29,44 @@ pub(super) struct StatusRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub(super) struct UpdateEmployeeRequest {
+    pub first_name: Option<String>,
+    pub middle_name: Option<String>,
+    pub last_name: Option<String>,
+    pub date_of_birth: Option<NaiveDate>,
+    pub employment_type: Option<String>,
+    pub designation: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct SeparationRequest {
+    pub reason: Option<String>,
+    pub separation_date: Option<NaiveDate>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct HistoryRow {
+    pub id: Uuid,
+    pub change_type: String,
+    pub snapshot: serde_json::Value,
+    pub effective_from: NaiveDate,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct EmployeeDocumentRow {
+    pub id: Uuid,
+    pub name: String,
+    pub category: String,
+    pub mime_type: String,
+    pub size_bytes: i64,
+    pub current_version: i32,
+    pub owner_employee_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
 pub(super) struct TransferRequest {
     pub department_id: Option<Uuid>,
     pub company_id: Option<Uuid>,

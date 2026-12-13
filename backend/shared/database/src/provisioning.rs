@@ -626,6 +626,6 @@ mod tests {
 
     #[test]
     fn identifiers_are_sanitized() {
-        assert_eq!(sanitize_identifier("ABC-HR 1"), "ABC_hr_1");
+        assert_eq!(sanitize_identifier("ABC-HR 1"), "abc_hr_1");
     }
 }

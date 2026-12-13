@@ -27,32 +27,5 @@ pub(super) async fn metrics(Extension(db): Extension<Db>) -> String {
 }
 
 pub(super) async fn openapi_docs() -> Json<serde_json::Value> {
-    crate::openapi::handle(crate::openapi::spec(
-        "auth",
-        env!("CARGO_PKG_VERSION"),
-        &[
-            "/api/v1/auth/login",
-            "/api/v1/auth/refresh",
-            "/api/v1/auth/logout",
-            "/api/v1/auth/me",
-            "/api/v1/auth/change-password",
-            "/api/v1/auth/sessions",
-            "/api/v1/auth/sessions/{id}",
-            "/api/v1/auth/audit",
-            "/api/v1/auth/access/users",
-            "/api/v1/auth/access/roles",
-            "/api/v1/auth/access/permissions",
-            "/api/v1/auth/access/users/{id}/roles",
-            "/api/v1/auth/access/users/{id}/roles/{role}",
-            "/api/v1/auth/access/users/{id}/permissions",
-            "/api/v1/auth/access/users/{id}/permissions/{code}",
-            "/api/v1/auth/access/users/{id}/grant-all-permissions",
-            "/api/v1/auth/access/roles/{name}",
-            "/api/v1/auth/mfa/status",
-            "/api/v1/auth/mfa/enroll",
-            "/api/v1/auth/mfa/activate",
-            "/api/v1/auth/mfa/disable",
-        ],
-    ))
-    .await
+    crate::openapi::serve().await
 }
