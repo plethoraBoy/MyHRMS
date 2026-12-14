@@ -157,8 +157,17 @@ fn excerpt(text: &str, terms: &[String]) -> Option<String> {
         }
     }
     let (pos, _) = best?;
-    let start = pos.saturating_sub(160);
-    let end = (pos + 320).min(text.len());
+    // Byte offsets come from the lowercased copy, whose lengths can differ
+    // from the original on multibyte text; snap both ends to char
+    // boundaries of `text` so the slice can never panic.
+    let mut end = (pos + 320).min(text.len());
+    while end < text.len() && !text.is_char_boundary(end) {
+        end += 1;
+    }
+    let mut start = pos.saturating_sub(160).min(end);
+    while start > 0 && !text.is_char_boundary(start) {
+        start -= 1;
+    }
     Some(text[start..end].trim().to_string())
 }
 

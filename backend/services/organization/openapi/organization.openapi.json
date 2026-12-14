@@ -3212,6 +3212,57 @@
         ]
       }
     },
+    "/api/v1/organization/announcements": {
+      "get": {
+        "summary": "List tenant announcements",
+        "operationId": "list_tenant_announcements_get_api_v1_organization_announcements",
+        "responses": {
+          "200": {
+            "description": "Success envelope: { data, meta? }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "employee.view"
+        ]
+      }
+    },
     "/api/v1/organization/companies": {
       "get": {
         "summary": "List companies",

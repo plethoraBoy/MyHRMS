@@ -19,8 +19,19 @@ pub use provisioning::{
 };
 
 pub fn database_url() -> String {
-    std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://hrms:change-me-in-local-dev@localhost:5432/hrms".to_owned())
+    let configured = std::env::var("DATABASE_URL").ok();
+    if std::env::var("APP_ENV").ok().as_deref() == Some("production") {
+        // Fail closed rather than silently targeting a placeholder local DB
+        // with a publicly known password (mirrors the JWT_SECRET guard).
+        return match &configured {
+            Some(url) if !url.contains("change-me") => url.clone(),
+            _ => panic!(
+                "DATABASE_URL must be set to a non-placeholder value when APP_ENV=production"
+            ),
+        };
+    }
+    configured
+        .unwrap_or_else(|| "postgres://hrms:change-me-in-local-dev@localhost:5432/hrms".to_owned())
 }
 
 pub fn bind_addr(default: &str) -> String {

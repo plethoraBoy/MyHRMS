@@ -12,7 +12,6 @@ pub(super) struct UserRow {
     pub full_name: String,
     pub password_hash: String,
     pub status: String,
-    pub failed_attempts: i32,
     pub locked_until: Option<DateTime<Utc>>,
     pub mfa_enabled: bool,
     pub mfa_secret: Option<String>,

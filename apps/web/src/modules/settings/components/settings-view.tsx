@@ -24,6 +24,7 @@ import { useMfaStatus, useSessions, useTenantSettings } from "@workspace/api-cli
 
 import { useAuth } from "@/stores/auth-store";
 import { LinkButton } from "@/components/link-button";
+import { isPlatformWorkspace } from "@/lib/navigation/items";
 import { NotificationsPanel } from "./notifications-panel";
 
 function useMeProfile() {
@@ -486,12 +487,16 @@ function SessionsPanel() {
 }
 
 function AppearancePanel() {
+  const user = useAuth((state) => state.user);
+  // The theme designer is a platform-workspace tool (route-guarded in the
+  // layout); tenant users would just bounce home, so don't offer it to them.
+  if (!isPlatformWorkspace(user?.tenantSlug)) return null;
   return (
     <SectionCard title="Appearance" description="Theme tokens, typography and component previews.">
       <div className="flex flex-col gap-4 p-5">
         <p className="max-w-xl text-body-2-regular text-text-secondary">
           The theme designer edits the workspace colour tokens, typography and component gallery.
-          Changes apply to this workspace.
+          Changes preview in this browser only and do not alter tenant workspaces.
         </p>
         <LinkButton href="/theme" variant="secondary" size="small" leadingIcon={RiPaletteLine}>
           Open theme designer
@@ -571,20 +576,36 @@ function BrandingPanel() {
   const settings = useTenantSettings();
   const values = settings.data?.data ?? {};
 
-  const [primaryColor, setPrimaryColor] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [logoUrl, setLogoUrl] = useState("");
+  // Drafts start null and fall back to the saved values, so opening the
+  // panel never presents blanks that a stray Save would persist over real
+  // branding (same pattern as IpAllowlistPanel above).
+  const [primaryColor, setPrimaryColor] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState<string | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const colorDraft = primaryColor ?? values["brand.primary_color"] ?? "";
+  const nameDraft = displayName ?? values["brand.display_name"] ?? "";
+  const logoDraft = logoUrl ?? values["brand.logo_url"] ?? "";
+  const colorValid =
+    colorDraft.trim() === "" || /^#[0-9a-fA-F]{6}$/.test(colorDraft.trim());
+  const unchanged =
+    colorDraft.trim() === (values["brand.primary_color"] ?? "") &&
+    nameDraft.trim() === (values["brand.display_name"] ?? "") &&
+    logoDraft.trim() === (values["brand.logo_url"] ?? "");
 
   const save = useMutation({
     mutationFn: () =>
       api.putTenantSettings({
-        "brand.primary_color": primaryColor,
-        "brand.display_name": displayName,
-        "brand.logo_url": logoUrl,
+        "brand.primary_color": colorDraft.trim(),
+        "brand.display_name": nameDraft.trim(),
+        "brand.logo_url": logoDraft.trim(),
       }),
     onSuccess: () => {
       setError(null);
+      setPrimaryColor(null);
+      setDisplayName(null);
+      setLogoUrl(null);
       toast.success("Branding saved. Reload to see the accent colour applied.");
       void queryClient.invalidateQueries({ queryKey: ["tenant", "settings"] });
     },
@@ -609,14 +630,34 @@ function BrandingPanel() {
           Current: colour {values["brand.primary_color"] || "platform default"}
           {values["brand.display_name"] ? ` · ${values["brand.display_name"]}` : ""}
         </p>
+        {settings.isError && (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-body-2-medium text-text-error-primary">
+              Unable to load current branding.
+            </p>
+            <Button variant="secondary" size="small" onClick={() => void settings.refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
         <div className="grid gap-3 md:grid-cols-3">
-          <Input label="Primary colour (hex)" value={primaryColor} onChange={setPrimaryColor} placeholder="#2563eb" />
-          <Input label="Display name" value={displayName} onChange={setDisplayName} placeholder="ABC Company" />
-          <Input label="Logo URL" value={logoUrl} onChange={setLogoUrl} placeholder="https://…/logo.svg" />
+          <Input label="Primary colour (hex)" value={colorDraft} onChange={setPrimaryColor} placeholder="#2563eb" />
+          <Input label="Display name" value={nameDraft} onChange={setDisplayName} placeholder="ABC Company" />
+          <Input label="Logo URL" value={logoDraft} onChange={setLogoUrl} placeholder="https://…/logo.svg" />
         </div>
+        {!colorValid && (
+          <p role="alert" className="text-body-2-medium text-text-error-primary">
+            Enter a 6-digit hex colour such as #2563eb, or leave empty for the platform default.
+          </p>
+        )}
         {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
         <div>
-          <Button variant="primary" size="small" disabled={save.isPending} onClick={() => save.mutate()}>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={save.isPending || unchanged || !colorValid || settings.isError}
+            onClick={() => save.mutate()}
+          >
             {save.isPending ? "Saving…" : "Save branding"}
           </Button>
         </div>

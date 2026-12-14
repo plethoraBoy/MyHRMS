@@ -136,7 +136,9 @@ pub(super) async fn get_values(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<Vec<CustomValueRow>>>> {
     require(&user, "employee.view")?;
-    employee_in_tenant(&db, user.tenant_id(), id).await?;
+    // Same row scope as the employee detail reads: plain employees only
+    // their own custom values, managers their reports', elevated the tenant.
+    super::employees::fetch_scoped(&db, &user, id).await?;
     let rows = sqlx::query_as::<_, CustomValueRow>(
         r#"SELECT d.field_key, d.label, d.field_type, COALESCE(v.value_text, '') AS value
            FROM emp.custom_field_definitions d

@@ -462,6 +462,14 @@ export function usePlatformAnnouncements(enabled = true) {
   });
 }
 
+export function useTenantAnnouncements(enabled = true) {
+  return useQuery({
+    queryKey: ["tenant", "announcements"],
+    queryFn: () => api.tenantAnnouncements(),
+    enabled,
+  });
+}
+
 export function useSessions(enabled = true) {
   return useQuery({ queryKey: ["auth", "sessions"], queryFn: () => api.sessions(), enabled });
 }

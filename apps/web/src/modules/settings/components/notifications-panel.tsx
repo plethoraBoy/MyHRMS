@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -115,6 +116,23 @@ export function NotificationsPanel() {
     save.mutate(next);
   };
 
+  if (query.isError && !prefs) {
+    return (
+      <SectionCard title="Channels" description="Choose where each kind of update reaches you.">
+        <div className="flex flex-col gap-3 p-5">
+          <p role="alert" className="text-body-2-medium text-text-error-primary">
+            Unable to load your notification preferences.
+          </p>
+          <div>
+            <Button variant="secondary" size="small" onClick={() => void query.refetch()}>
+              Retry
+            </Button>
+          </div>
+        </div>
+      </SectionCard>
+    );
+  }
+
   if (!prefs) {
     return (
       <SectionCard title="Channels" description="Choose where each kind of update reaches you.">
@@ -142,7 +160,7 @@ export function NotificationsPanel() {
     <div className="flex flex-col gap-4">
       <SectionCard
         title="Channels"
-        description="Choose where each kind of update reaches you."
+        description="Choose where each kind of update reaches you. Email, push and Slack delivery are not connected yet — these choices are saved for when a provider is connected; in-app notifications are always delivered."
         action={
           <Chip variant="subtle" color="lime">
             Turned on {on} of {total} notifications
@@ -215,9 +233,13 @@ export function NotificationsPanel() {
           <li className="flex flex-wrap items-baseline justify-between gap-2 py-3">
             <div>
               <p className="text-body-2-medium text-text-primary">Push</p>
-              <p className="text-caption-1-regular text-text-tertiary">This browser.</p>
+              <p className="text-caption-1-regular text-text-tertiary">
+                Not connected. Push delivery is not set up on this workspace.
+              </p>
             </div>
-            <p className="text-body-2-regular text-text-secondary">1 device</p>
+            <Chip variant="subtle" color="neutral">
+              Not connected
+            </Chip>
           </li>
         </ul>
       </SectionCard>

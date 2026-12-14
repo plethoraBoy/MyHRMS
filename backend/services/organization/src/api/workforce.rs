@@ -125,6 +125,22 @@ pub(super) async fn create_position(
             "company not found in your tenant".into(),
         ));
     }
+    if let Some(department_id) = body.department_id {
+        let dept_ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM org.departments WHERE id = $1 AND tenant_id = $2 AND company_id = $3)",
+        )
+        .bind(department_id)
+        .bind(user.tenant_id())
+        .bind(body.company_id)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if !dept_ok {
+            return Err(ApiError::Validation(
+                "department not found in this company".into(),
+            ));
+        }
+    }
     let inserted: (Uuid,) = sqlx::query_as(
         r#"INSERT INTO org.positions
            (tenant_id, company_id, department_id, title, level, headcount_planned, annual_budget, currency)
@@ -252,6 +268,21 @@ pub(super) async fn create_contractor(
         return Err(ApiError::Validation(
             "company not found in your tenant".into(),
         ));
+    }
+    if let Some(manager_id) = body.manager_employee_id {
+        let manager_ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM emp.employees WHERE id = $1 AND tenant_id = $2)",
+        )
+        .bind(manager_id)
+        .bind(user.tenant_id())
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if !manager_ok {
+            return Err(ApiError::Validation(
+                "manager not found in your tenant".into(),
+            ));
+        }
     }
     let row = sqlx::query_as::<_, ContractorRow>(
         r#"INSERT INTO org.contractor_engagements

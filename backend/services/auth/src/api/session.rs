@@ -53,7 +53,7 @@ pub(super) async fn login(
 
     let row = sqlx::query_as::<_, UserRow>(
         r#"SELECT u.id, u.tenant_id, u.email, u.full_name, u.password_hash,
-                  u.status, u.failed_attempts, u.locked_until,
+                  u.status, u.locked_until,
                   u.mfa_enabled, u.mfa_secret, u.mfa_recovery_codes
            FROM auth.users u
            JOIN org.tenants t ON t.id = u.tenant_id
@@ -294,7 +294,7 @@ pub(super) async fn refresh(
     }
     let row = sqlx::query_as::<_, UserRow>(
         r#"SELECT id, tenant_id, email, full_name, password_hash, status,
-                  failed_attempts, locked_until, mfa_enabled, mfa_secret, mfa_recovery_codes
+                  locked_until, mfa_enabled, mfa_secret, mfa_recovery_codes
            FROM auth.users WHERE id = $1"#,
     )
     .bind(user_id)

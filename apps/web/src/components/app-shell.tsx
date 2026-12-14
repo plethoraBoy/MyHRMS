@@ -37,6 +37,7 @@ import { useAuth } from "@/stores/auth-store";
 import { PREVIEW_ROLES, previewRolePermissions, useTenantPreview } from "@/stores/preview-store";
 import { type NavItem, isPlatformWorkspace, titleFor, visibleSectionsForWorkspace, workspaceName } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
+import { AnnouncementBanner } from "@/components/announcement-banner";
 
 function ThemeToggle() {
   const [dark, setDark] = useState(false);
@@ -502,7 +503,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main className={cx("flex-1 p-4 sm:p-6 lg:p-8", "pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8")}>
-          <div className="mx-auto w-full max-w-7xl">{children}</div>
+          <div className="mx-auto w-full max-w-7xl">
+            <AnnouncementBanner />
+            {children}
+          </div>
         </main>
       </div>
 

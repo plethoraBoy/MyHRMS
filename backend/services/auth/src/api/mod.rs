@@ -196,12 +196,17 @@ async fn issue_refresh(db: &Db, tenant_id: Uuid, user_id: Uuid) -> ApiResult<Str
 }
 
 async fn register_failure(db: &Db, row: &UserRow, now: DateTime<Utc>) -> ApiResult<()> {
-    let (attempts, locked_until) = crate::policy::after_failure(row.failed_attempts, now);
+    // Atomic increment: parallel failed attempts must each advance the
+    // counter (writing snapshot+1 would let concurrent attempts converge
+    // on one value and never reach the lockout threshold).
     sqlx::query(
-        "UPDATE auth.users SET failed_attempts = $1, locked_until = $2 WHERE id = $3 AND tenant_id = $4",
+        r#"UPDATE auth.users
+           SET failed_attempts = failed_attempts + 1,
+               locked_until = CASE WHEN failed_attempts + 1 >= $1 THEN $2 ELSE locked_until END
+           WHERE id = $3 AND tenant_id = $4"#,
     )
-    .bind(attempts)
-    .bind(locked_until)
+    .bind(crate::policy::MAX_ATTEMPTS)
+    .bind(now + chrono::Duration::minutes(crate::policy::LOCK_MINUTES))
     .bind(row.id)
     .bind(row.tenant_id)
     .execute(db)

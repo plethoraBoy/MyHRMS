@@ -45,10 +45,7 @@ pub fn routes() -> Router {
             "/tenant-features/{tenant_id}/{feature_code}",
             put(set_tenant_feature),
         )
-        .route(
-            "/tenant-features/{tenant_id}",
-            get(list_tenant_features),
-        )
+        .route("/tenant-features/{tenant_id}", get(list_tenant_features))
         .route("/releases", get(list_releases))
         .route(
             "/entitlements/{tenant_id}/{module_code}",
@@ -310,12 +307,14 @@ async fn create_plan(
         _ => {
             return Err(ApiError::Validation(
                 "price_cents must be a non-negative integer".into(),
-            ))
+            ));
         }
     };
     let interval = str_or(&body, "interval", "month");
     if !matches!(interval.as_str(), "month" | "year" | "week" | "day") {
-        return Err(ApiError::Validation("interval must be month, year, week or day".into()));
+        return Err(ApiError::Validation(
+            "interval must be month, year, week or day".into(),
+        ));
     }
     let row = sqlx::query_scalar(
         r#"INSERT INTO shared.subscription_plans (code, name, description, price_cents, currency, interval)
@@ -353,7 +352,9 @@ async fn update_plan(
         .await
         .map_err(map_db_error)?;
         if in_use {
-            return Err(ApiError::Conflict("plan is assigned to tenants; edit it instead of archiving".into()));
+            return Err(ApiError::Conflict(
+                "plan is assigned to tenants; edit it instead of archiving".into(),
+            ));
         }
     }
     let price_cents: Option<i64> = match body.get("price_cents") {
@@ -364,7 +365,7 @@ async fn update_plan(
         _ => {
             return Err(ApiError::Validation(
                 "price_cents must be a non-negative integer".into(),
-            ))
+            ));
         }
     };
     let row: Option<Value> = sqlx::query_scalar(
@@ -383,7 +384,11 @@ async fn update_plan(
     .bind(price_cents.map(|v| v as i32))
     .bind(str_field(&body, "currency"))
     .bind(str_field(&body, "interval"))
-    .bind(if status.is_empty() { None } else { Some(status.as_str()) })
+    .bind(if status.is_empty() {
+        None
+    } else {
+        Some(status.as_str())
+    })
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
@@ -504,6 +509,22 @@ fn safe_identifier(value: &str) -> bool {
         && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// Allowlisted column DEFAULT literals for generated DDL. Anything else
+/// (expressions, string literals, comments) is rejected at design time
+/// instead of being interpolated into migration SQL.
+fn safe_default_value(default: &str) -> bool {
+    let trimmed = default.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "true" | "false" | "current_timestamp" | "current_date" | "now()" | "gen_random_uuid()"
+    ) || (!trimmed.is_empty()
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'))
+        && trimmed.parse::<f64>().is_ok())
+}
+
 fn safe_type(value: &str) -> bool {
     [
         "uuid",
@@ -550,10 +571,14 @@ fn compile_entity_sql(entity: &Value, columns: &[Value]) -> Result<String, ApiEr
             line.push_str(" NOT NULL");
         }
         if let Some(default) = column.get("default_value").and_then(Value::as_str)
-            && !default.is_empty()
-            && !default.contains([';', '\'', '"'])
+            && !default.trim().is_empty()
         {
-            line.push_str(&format!(" DEFAULT {default}"));
+            if !safe_default_value(default) {
+                return Err(ApiError::Validation(
+                    "column default_value is not an allowed literal (number, boolean, CURRENT_TIMESTAMP, CURRENT_DATE, now() or gen_random_uuid())".into(),
+                ));
+            }
+            line.push_str(&format!(" DEFAULT {}", default.trim()));
         }
         if let (Some(table), Some(target)) = (
             column.get("references_table").and_then(Value::as_str),
@@ -982,8 +1007,16 @@ async fn create_module(
     // JSON columns: bind the client's value as-is (arrays/objects), not a
     // stringified field — a string here silently stored "" and the
     // entitlement evaluator skipped the module's dependencies forever.
-    .bind(body.get("dependencies").cloned().unwrap_or_else(|| json!([])))
-    .bind(body.get("permissions").cloned().unwrap_or_else(|| json!([])))
+    .bind(
+        body.get("dependencies")
+            .cloned()
+            .unwrap_or_else(|| json!([])),
+    )
+    .bind(
+        body.get("permissions")
+            .cloned()
+            .unwrap_or_else(|| json!([])),
+    )
     .bind(str_or(&body, "version", "0.1.0"))
     .bind("draft")
     .bind(false)
@@ -2300,6 +2333,18 @@ async fn generate_api(
             "generation requires an authenticated API; public APIs are hand-written in the owning service".into(),
         ));
     }
+    // Generated handlers must always carry a permission check: a blank or
+    // malformed permission code would otherwise emit an authenticated-only
+    // (or injectable) handler.
+    if permission.trim().is_empty()
+        || !permission.chars().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-' | '*')
+        })
+    {
+        return Err(ApiError::Validation(
+            "a valid permission code is required to generate a handler".into(),
+        ));
+    }
     let table = api_table_for_path(&path)
         .ok_or_else(|| ApiError::Validation("cannot derive a table name from the path".into()))?;
     let has_id = path.contains("{id}");
@@ -2643,7 +2688,13 @@ async fn set_tenant_feature(
     .fetch_one(&db)
     .await
     .map_err(map_db_error)?;
-    audit(&db, user.user_id(), "platform.feature.tenant_set", &tenant_id.to_string()).await;
+    audit(
+        &db,
+        user.user_id(),
+        "platform.feature.tenant_set",
+        &tenant_id.to_string(),
+    )
+    .await;
     Ok(Json(ApiResponse::new(row)))
 }
 

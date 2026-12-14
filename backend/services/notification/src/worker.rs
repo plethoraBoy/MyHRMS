@@ -69,14 +69,15 @@ async fn process_one(db: &Db, id: Uuid) -> Result<usize, sqlx::Error> {
             tracing::error!(event_id = %event.id, %error, "notification delivery failed");
             let mut dead = db.begin().await?;
             sqlx::query(
-                r#"INSERT INTO notify.dead_letters (event_id, event_type, error, payload)
-                   VALUES ($1, $2, $3, $4)
-                   ON CONFLICT (event_id) DO UPDATE SET error = EXCLUDED.error, created_at = now()"#,
+                r#"INSERT INTO notify.dead_letters (event_id, event_type, error, payload, tenant_id)
+                   VALUES ($1, $2, $3, $4, $5)
+                   ON CONFLICT (event_id) DO UPDATE SET error = EXCLUDED.error, created_at = now(), tenant_id = EXCLUDED.tenant_id"#,
             )
             .bind(event.id)
             .bind(&event.event_type)
             .bind(error.to_string())
             .bind(&event.payload)
+            .bind(event.tenant_id)
             .execute(&mut *dead)
             .await?;
             // Park the event so a poison message cannot block the queue.

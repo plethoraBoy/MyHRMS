@@ -21,7 +21,6 @@ import {
   RiQuestionAnswerLine,
   RiSettings3Line,
   RiShieldKeyholeLine,
-  RiShieldUserLine,
   RiTeamLine,
   RiTimeLine,
   RiUserAddLine,
@@ -103,7 +102,6 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
       { href: "/settings", label: "Settings", icon: RiSettings3Line },
       { href: "/settings/modules", label: "Modules & Add-ons", icon: RiApps2Line, permission: PERMISSIONS.organizationManage, tenantOnly: true },
       { href: "/access", label: "Users", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
-      { href: "/platform", label: "Platform", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
 ];
@@ -120,7 +118,6 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
     label: "Tenant Management",
     items: [
       { href: "/platform/organizations", label: "All Organizations", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
-      { href: "/platform/admin", label: "Tenant Administrators", icon: RiShieldUserLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/organizations?db_status=provisioning", label: "Tenant Onboarding", icon: RiUserAddLine, roles: ["super_admin"], platformOnly: true },
     ],
   },

@@ -81,4 +81,4 @@ export function StudioTable({
   );
 }
 
-export type StudioMutate = (action: () => Promise<unknown>, message: string) => Promise<void>;
+export type StudioMutate = (action: () => Promise<unknown>, message: string) => Promise<boolean>;

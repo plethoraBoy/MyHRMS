@@ -10,6 +10,9 @@ pub fn is_locked(locked_until: Option<DateTime<Utc>>, now: DateTime<Utc>) -> boo
 }
 
 /// Returns the new attempt counter and lock deadline after a failed password check.
+/// Kept as the tested specification of the policy; the live path applies the
+/// same rule atomically in SQL (see `register_failure`).
+#[allow(dead_code)]
 pub fn after_failure(attempts: i32, now: DateTime<Utc>) -> (i32, Option<DateTime<Utc>>) {
     let attempts = attempts + 1;
     if attempts >= MAX_ATTEMPTS {

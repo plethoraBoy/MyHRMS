@@ -131,6 +131,16 @@ pub(super) async fn adjust_balance(
     if body.delta_days.is_zero() {
         return Err(ApiError::Validation("delta_days must not be zero".into()));
     }
+    if !(2000..=2100).contains(&body.year) {
+        return Err(ApiError::Validation(
+            "year must be between 2000 and 2100".into(),
+        ));
+    }
+    if body.delta_days.abs() > Decimal::from(366) {
+        return Err(ApiError::Validation(
+            "delta_days magnitude must not exceed 366".into(),
+        ));
+    }
     let tenant = user.tenant_id();
     // Resolve the employee (and joining date for a possible opening row)
     // before opening the transaction: never hold locks across HTTP calls.

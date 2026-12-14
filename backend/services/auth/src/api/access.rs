@@ -69,14 +69,13 @@ pub(super) async fn access_roles(
     // nor assignable inside a customer tenant (tenant_admin is that org's
     // highest role). The platform tenant itself still sees it.
     let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
-    let is_platform_tenant: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM org.tenants WHERE id = $1 AND slug = $2)",
-    )
-    .bind(user.tenant_id())
-    .bind(&platform_slug)
-    .fetch_one(&db)
-    .await
-    .unwrap_or(false);
+    let is_platform_tenant: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org.tenants WHERE id = $1 AND slug = $2)")
+            .bind(user.tenant_id())
+            .bind(&platform_slug)
+            .fetch_one(&db)
+            .await
+            .unwrap_or(false);
     let rows = sqlx::query_as::<_, RoleRow>(
         r#"SELECT name, permissions, is_custom, label FROM (
              SELECT DISTINCT ON (r.name) r.name,
@@ -97,6 +96,29 @@ pub(super) async fn access_roles(
     .await
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(rows)))
+}
+
+/// A caller may confer only roles whose permissions are a subset of their
+/// own (super_admin exempt), mirroring the direct-permission rule in
+/// `grant_permission`. Without it, a delegate holding only
+/// `auth.access.manage` could mint a tenant_admin account.
+async fn ensure_role_subset<'e, E>(executor: E, user: &AuthUser, role_id: Uuid) -> ApiResult<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    if user.has_role("super_admin") {
+        return Ok(());
+    }
+    let codes: Vec<String> =
+        sqlx::query_scalar("SELECT permission_code FROM auth.role_permissions WHERE role_id = $1")
+            .bind(role_id)
+            .fetch_all(executor)
+            .await
+            .map_err(map_db_error)?;
+    if codes.iter().any(|code| !user.has(code)) {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(())
 }
 
 pub(super) async fn grant_role(
@@ -122,6 +144,7 @@ pub(super) async fn grant_role(
     if role == "super_admin" && !user.has_role("super_admin") {
         return Err(ApiError::Forbidden);
     }
+    ensure_role_subset(&db, &user, role_id).await?;
     sqlx::query(
         "INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
     )
@@ -227,7 +250,9 @@ pub(super) async fn set_user_status(
     ensure_tenant_user(&db, user.tenant_id(), id).await?;
     let status = body.status.to_lowercase();
     if status != "active" && status != "suspended" {
-        return Err(ApiError::Validation("status must be active or suspended".into()));
+        return Err(ApiError::Validation(
+            "status must be active or suspended".into(),
+        ));
     }
     if status == "suspended" {
         if id == user.user_id() {
@@ -254,7 +279,9 @@ pub(super) async fn set_user_status(
             .await
             .map_err(map_db_error)?;
             if others == 0 {
-                return Err(ApiError::Conflict("cannot disable the last active super_admin".into()));
+                return Err(ApiError::Conflict(
+                    "cannot disable the last active super_admin".into(),
+                ));
             }
         }
     }
@@ -330,9 +357,23 @@ pub(super) async fn create_invite(
     if role == "super_admin" && !user.has_role("super_admin") {
         return Err(ApiError::Forbidden);
     }
-    if !matches!(role.as_str(), "tenant_admin" | "super_admin" | "hr_manager" | "manager" | "employee") {
+    if !matches!(
+        role.as_str(),
+        "tenant_admin" | "super_admin" | "hr_manager" | "manager" | "employee"
+    ) {
         return Err(ApiError::Validation("unknown invite role".into()));
     }
+    let invite_role_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM auth.roles WHERE name = $1 AND (tenant_id IS NULL OR tenant_id = $2) \
+         ORDER BY (tenant_id IS NOT NULL) DESC LIMIT 1",
+    )
+    .bind(&role)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or_else(|| ApiError::Validation("unknown invite role".into()))?;
+    ensure_role_subset(&db, &user, invite_role_id).await?;
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO auth.platform_admin_invites (tenant_id, email, full_name, role, token_hash, expires_at, created_by)
@@ -359,7 +400,9 @@ pub(super) async fn create_invite(
     .await;
     Ok((
         StatusCode::CREATED,
-        Json(ApiResponse::new(serde_json::json!({ "id": id, "email": email, "role": role, "token": token }))),
+        Json(ApiResponse::new(
+            serde_json::json!({ "id": id, "email": email, "role": role, "token": token }),
+        )),
     ))
 }
 
@@ -370,7 +413,9 @@ pub(super) async fn accept_invite(
     Json(body): Json<InviteAccept>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
     if body.password.len() < 12 {
-        return Err(ApiError::Validation("password must be at least 12 characters".into()));
+        return Err(ApiError::Validation(
+            "password must be at least 12 characters".into(),
+        ));
     }
     let invite: Option<(Uuid, Uuid, String, Option<String>, String)> = sqlx::query_as(
         r#"SELECT id, tenant_id, email, full_name, role
@@ -381,8 +426,8 @@ pub(super) async fn accept_invite(
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    let (invite_id, tenant_id, email, invite_name, role) =
-        invite.ok_or_else(|| ApiError::Validation("invite is invalid, expired or already used".into()))?;
+    let (invite_id, tenant_id, email, invite_name, role) = invite
+        .ok_or_else(|| ApiError::Validation("invite is invalid, expired or already used".into()))?;
     let tenant_db = hrms_database::pool_for_tenant(&db, tenant_id, 5).await?;
     let name = body
         .full_name
@@ -428,17 +473,21 @@ pub(super) async fn accept_invite(
     .await
     .map_err(map_db_error)?;
     if let Some(role_id) = role_id {
-        sqlx::query("INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-            .bind(user_id)
-            .bind(role_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_db_error)?;
+        sqlx::query(
+            "INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
     }
     tx.commit().await.map_err(map_db_error)?;
     Ok((
         StatusCode::CREATED,
-        Json(ApiResponse::new(serde_json::json!({ "id": user_id, "email": email, "role": role }))),
+        Json(ApiResponse::new(
+            serde_json::json!({ "id": user_id, "email": email, "role": role }),
+        )),
     ))
 }
 
@@ -605,6 +654,7 @@ pub(super) async fn create_access_user(
         .map_err(map_db_error)?;
         let role_id =
             role_id.ok_or_else(|| ApiError::Validation(format!("unknown role: {role}")))?;
+        ensure_role_subset(&mut *tx, &user, role_id).await?;
         sqlx::query(
             "INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         )
@@ -776,12 +826,14 @@ pub(super) async fn update_role(
         .map_err(map_db_error)?;
         role_id = match cloned {
             Some(id) => id,
-            None => sqlx::query_scalar("SELECT id FROM auth.roles WHERE tenant_id = $1 AND name = $2")
-                .bind(user.tenant_id())
-                .bind(&name)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(map_db_error)?,
+            None => {
+                sqlx::query_scalar("SELECT id FROM auth.roles WHERE tenant_id = $1 AND name = $2")
+                    .bind(user.tenant_id())
+                    .bind(&name)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(map_db_error)?
+            }
         };
         // Move this tenant's users from the global built-in to the clone.
         sqlx::query(

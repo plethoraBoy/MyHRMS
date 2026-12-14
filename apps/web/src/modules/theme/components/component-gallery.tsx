@@ -64,6 +64,7 @@ import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 /** Selection, numeric, progress, button and content components in one place. */
 export function ComponentGallery() {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [galleryPage, setGalleryPage] = useState(1);
   return (
     <>
       <SectionCard title="Form controls" description="Inputs, selects and pickers.">
@@ -252,7 +253,7 @@ export function ComponentGallery() {
               </Drawer>
             </DrawerTrigger>
 
-            <Button variant="secondary" onClick={() => toast.success("Theme applied successfully.")}>
+            <Button variant="secondary" onClick={() => toast.success("Specimen toast — no theme was changed.")}>
               Show toast
             </Button>
             <Toaster />
@@ -314,7 +315,7 @@ export function ComponentGallery() {
             </TableBody>
           </Table>
 
-          <Pagination page={1} totalPages={5} onChange={() => {}} />
+          <Pagination page={galleryPage} totalPages={5} onChange={setGalleryPage} />
 
           <div className="flex flex-col gap-2 border-t border-separator-border pt-4">
             <p className="text-caption-1-semibold text-text-tertiary">Loading states</p>

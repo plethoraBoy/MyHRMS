@@ -163,6 +163,19 @@ pub struct InternalToken(pub String);
 /// inherit user permissions — the caller must still pass explicit scope.
 pub struct InternalAuth;
 
+/// Constant-time equality for the shared internal token, so response timing
+/// does not leak how many leading bytes matched. Length differences are
+/// folded into the accumulator and the loop always runs to the longer input.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff: u8 = if a.len() == b.len() { 0 } else { 1 };
+    for i in 0..a.len().max(b.len()) {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 impl<S> FromRequestParts<S> for InternalAuth
 where
     S: Send + Sync,
@@ -178,7 +191,7 @@ where
             .get("x-internal-token")
             .and_then(|v| v.to_str().ok())
             .ok_or(ApiError::Unauthorized)?;
-        if provided != expected.0 {
+        if !constant_time_eq(provided.as_bytes(), expected.0.as_bytes()) {
             return Err(ApiError::Unauthorized);
         }
         Ok(Self)
@@ -267,5 +280,15 @@ mod tests {
         assert!(is_elevated(&hr));
         assert!(!is_elevated(&manager));
         assert!(!is_elevated(&employee));
+    }
+
+    #[test]
+    fn constant_time_eq_matches_only_identical_bytes() {
+        assert!(constant_time_eq(b"s3cret-token", b"s3cret-token"));
+        assert!(!constant_time_eq(b"s3cret-token", b"s3cret-tokem"));
+        assert!(!constant_time_eq(b"s3cret-token", b"s3cret"));
+        assert!(!constant_time_eq(b"s3cret", b"s3cret-token"));
+        assert!(!constant_time_eq(b"", b"x"));
+        assert!(constant_time_eq(b"", b""));
     }
 }

@@ -379,6 +379,15 @@ async fn resolve_user(
         };
     }
 
+    // Email-based linking (and auto-provisioning below) requires a
+    // provider-verified email address; an absent/unverified claim must not
+    // be able to claim an existing account that shares the address.
+    // Subject-linked accounts above are unaffected: the subject is the
+    // stable IdP identity and was linked under the same rule.
+    if claims.email_verified != Some(true) {
+        return Err(ApiError::Forbidden);
+    }
+
     let by_email: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT id, status FROM auth.users WHERE tenant_id = $1 AND lower(email) = lower($2)",
     )

@@ -92,6 +92,19 @@ pub(super) async fn create_salary(
             "currency must be a 3-letter code".into(),
         ));
     }
+    let employee_ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM emp.employees WHERE id = $1 AND tenant_id = $2)",
+    )
+    .bind(body.employee_id)
+    .bind(user.tenant_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    if !employee_ok {
+        return Err(ApiError::Validation(
+            "employee not found in your tenant".into(),
+        ));
+    }
     let row = sqlx::query_as::<_, SalaryRow>(
         r#"INSERT INTO payroll.employee_salaries
            (tenant_id, employee_id, basic_amount, currency, effective_from, created_by)

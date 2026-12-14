@@ -422,8 +422,9 @@ function ApplicationActions({
           <ModalHeader title="Interviews" description="Schedule and record feedback." />
           <ModalBody className="flex flex-col gap-4 py-2">
             <div className="flex flex-col gap-1">
-              <span className="text-body-2-medium text-text-secondary">Scheduled at</span>
+              <label htmlFor="interview-scheduled-at" className="text-body-2-medium text-text-secondary">Scheduled at</label>
               <input
+                id="interview-scheduled-at"
                 type="datetime-local"
                 className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                 value={interviewAt}

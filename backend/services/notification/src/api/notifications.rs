@@ -58,17 +58,23 @@ pub(super) async fn replay_dead_letter(
         return Err(ApiError::Forbidden);
     }
     let mut tx = db.begin().await.map_err(map_db_error)?;
-    let event_id: Option<Uuid> =
-        sqlx::query_scalar("DELETE FROM notify.dead_letters WHERE id = $1 RETURNING event_id")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(map_db_error)?;
+    // Tenant-scoped on both statements: a replay must never reach another
+    // tenant's events (dead letters written before the tenant column
+    // existed carry NULL and are not replayable here).
+    let event_id: Option<Uuid> = sqlx::query_scalar(
+        "DELETE FROM notify.dead_letters WHERE id = $1 AND tenant_id = $2 RETURNING event_id",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
     let event_id = event_id.ok_or(ApiError::NotFound)?;
     sqlx::query(
-        "UPDATE shared.outbox_events SET status = 'pending', published_at = NULL WHERE id = $1",
+        "UPDATE shared.outbox_events SET status = 'pending', published_at = NULL WHERE id = $1 AND tenant_id = $2",
     )
     .bind(event_id)
+    .bind(user.tenant_id())
     .execute(&mut *tx)
     .await
     .map_err(map_db_error)?;

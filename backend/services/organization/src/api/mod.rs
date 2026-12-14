@@ -233,6 +233,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             get(tenant_settings::list_settings).put(tenant_settings::put_settings),
         )
         .route(
+            "/api/v1/organization/announcements",
+            get(list_tenant_announcements),
+        )
+        .route(
             "/api/v1/organization/modules",
             get(modules::list_tenant_modules),
         )

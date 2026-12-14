@@ -3,8 +3,8 @@ use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
-use hrms_database::{Db, map_db_error};
-use hrms_security::AuthUser;
+use hrms_database::{Db, TenantPools, map_db_error};
+use hrms_security::{AuthUser, require};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -399,6 +399,28 @@ pub(super) async fn list_announcements(
            FROM shared.platform_announcements ORDER BY created_at DESC LIMIT 200"#,
     )
     .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Tenant-facing announcements: currently active platform notices, read from
+/// the master database (announcements live there, not in tenant databases).
+/// Any authenticated tenant user may read them; the platform console uses
+/// the platform-gated endpoints above to manage them.
+pub(super) async fn list_tenant_announcements(
+    user: AuthUser,
+    Extension(pools): Extension<TenantPools>,
+) -> ApiResult<Json<ApiResponse<Vec<AnnouncementRow>>>> {
+    require(&user, "employee.view")?;
+    let rows = sqlx::query_as::<_, AnnouncementRow>(
+        r#"SELECT id, kind, title, body, starts_at, ends_at, created_at
+           FROM shared.platform_announcements
+           WHERE (starts_at IS NULL OR starts_at <= now())
+             AND (ends_at IS NULL OR ends_at >= now())
+           ORDER BY created_at DESC LIMIT 20"#,
+    )
+    .fetch_all(pools.master())
     .await
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(rows)))

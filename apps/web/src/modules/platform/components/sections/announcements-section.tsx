@@ -41,6 +41,17 @@ export function AnnouncementsSection() {
         <div className="p-5">
           <Skeleton shape="text" className="h-10 w-full" />
         </div>
+      ) : announcements.isError ? (
+        <div className="flex flex-col gap-3 p-5">
+          <p role="alert" className="text-body-2-medium text-text-error-primary">
+            Unable to load announcements.
+          </p>
+          <div>
+            <Button variant="secondary" size="small" onClick={() => void announcements.refetch()}>
+              Retry
+            </Button>
+          </div>
+        </div>
       ) : rows.length === 0 ? (
         <EmptyState icon={RiInboxLine} title="No announcements yet" />
       ) : (

@@ -25,7 +25,7 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   return (
-    <Modal isOpen={open} role="alertdialog" onOpenChange={(next) => (next ? onCancel() : undefined)}>
+    <Modal isOpen={open} role="alertdialog" onOpenChange={(next) => (!next ? onCancel() : undefined)}>
       <ModalHeader title={title} description={description} />
       <ModalBody>
         {description ? <p className="text-body-2-regular text-text-secondary">{description}</p> : null}

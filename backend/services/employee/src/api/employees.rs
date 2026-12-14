@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::NaiveDate;
 use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
 use hrms_database::{Db, enqueue_event, map_db_error};
-use hrms_security::{AuthUser, require};
+use hrms_security::{AuthUser, is_elevated, require};
 use uuid::Uuid;
 
 use super::Clients;
@@ -263,17 +263,21 @@ pub(super) async fn list_employees(
 ) -> ApiResult<Json<ApiResponse<Vec<Employee>>>> {
     require(&user, "employee.view")?;
     let (_, per_page) = query.page.validated()?;
-    let scoped = is_manager_only(&user.0.roles);
-    let my_id: Uuid = if scoped {
-        sqlx::query_scalar("SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2")
-            .bind(user.user_id())
-            .bind(user.tenant_id())
-            .fetch_optional(&db)
-            .await
-            .map_err(map_db_error)?
-            .unwrap_or(Uuid::nil())
+    // Scope mode: 0 = tenant-wide (elevated), 1 = own record + direct
+    // reports (manager-only), 2 = own record only (plain employee).
+    let (mode, my_id): (i32, Uuid) = if is_elevated(&user.0.roles) {
+        (0, Uuid::nil())
     } else {
-        Uuid::nil()
+        let mine = sqlx::query_scalar(
+            "SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2",
+        )
+        .bind(user.user_id())
+        .bind(user.tenant_id())
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?
+        .unwrap_or(Uuid::nil());
+        (if is_manager_only(&user.0.roles) { 1 } else { 2 }, mine)
     };
     let rows = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
@@ -285,14 +289,16 @@ pub(super) async fn list_employees(
              AND ($3::uuid IS NULL OR department_id = $3)
              AND ($4::text IS NULL OR first_name || ' ' || last_name ILIKE '%' || $4 || '%'
                   OR employee_number ILIKE '%' || $4 || '%')
-             AND ($5::boolean = false OR manager_id = $6)
+             AND ($5::integer = 0
+                  OR ($5 = 1 AND (manager_id = $6 OR id = $6))
+                  OR ($5 = 2 AND id = $6))
            ORDER BY employee_number LIMIT $7 OFFSET $8"#,
     )
     .bind(user.tenant_id())
     .bind(query.status)
     .bind(query.department_id)
     .bind(query.search)
-    .bind(scoped)
+    .bind(mode)
     .bind(my_id)
     .bind(per_page)
     .bind(query.page.offset())
@@ -305,7 +311,7 @@ pub(super) async fn list_employees(
 /// Tenant-scoped employee load shared by the detail, employment, history and
 /// documents reads. Manager-only callers see their own record and their
 /// direct reports; everyone else with employee.view sees the tenant record.
-async fn fetch_scoped(db: &Db, user: &AuthUser, id: Uuid) -> ApiResult<Employee> {
+pub(super) async fn fetch_scoped(db: &Db, user: &AuthUser, id: Uuid) -> ApiResult<Employee> {
     require(user, "employee.view")?;
     let row = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
@@ -319,7 +325,12 @@ async fn fetch_scoped(db: &Db, user: &AuthUser, id: Uuid) -> ApiResult<Employee>
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
-    if is_manager_only(&user.0.roles) {
+    // Row scope mirrors workforce_analytics: elevated HR/admin roles see the
+    // whole tenant, manager-only callers their own record plus direct
+    // reports, and plain employees only their own record. (employee.view is
+    // seeded for the employee role, so without the last branch any employee
+    // could read every colleague's detail, history and documents.)
+    if !is_elevated(&user.0.roles) {
         let mine: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2",
         )
@@ -328,7 +339,11 @@ async fn fetch_scoped(db: &Db, user: &AuthUser, id: Uuid) -> ApiResult<Employee>
         .fetch_optional(db)
         .await
         .map_err(map_db_error)?;
-        if row.manager_id != mine && row.id != mine.unwrap_or(Uuid::nil()) {
+        let allowed = match mine {
+            Some(m) => row.id == m || (is_manager_only(&user.0.roles) && row.manager_id == Some(m)),
+            None => false,
+        };
+        if !allowed {
             return Err(ApiError::Forbidden);
         }
     }
@@ -648,6 +663,61 @@ pub(super) async fn transfer(
     .await
     .map_err(map_db_error)?;
     let before = before.ok_or(ApiError::NotFound)?;
+    // Validate every referenced record against this tenant (and the
+    // effective company for departments), mirroring create_employee:
+    // binds alone would happily link another tenant's rows in shared-DB mode.
+    let effective_company = body.company_id.unwrap_or(before.company_id);
+    if body.company_id.is_some() {
+        let company_ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM org.companies WHERE id = $1 AND tenant_id = $2)",
+        )
+        .bind(effective_company)
+        .bind(user.tenant_id())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        if !company_ok {
+            return Err(ApiError::Validation(
+                "company not found in your tenant".into(),
+            ));
+        }
+    }
+    if let Some(department_id) = body.department_id {
+        let dept_ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM org.departments WHERE id = $1 AND tenant_id = $2 AND company_id = $3)",
+        )
+        .bind(department_id)
+        .bind(user.tenant_id())
+        .bind(effective_company)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        if !dept_ok {
+            return Err(ApiError::Validation(
+                "department not found in this company".into(),
+            ));
+        }
+    }
+    if let Some(manager_id) = body.manager_id {
+        if manager_id == id {
+            return Err(ApiError::Validation(
+                "employee cannot be their own manager".into(),
+            ));
+        }
+        let manager_ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM emp.employees WHERE id = $1 AND tenant_id = $2)",
+        )
+        .bind(manager_id)
+        .bind(user.tenant_id())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        if !manager_ok {
+            return Err(ApiError::Validation(
+                "manager not found in your tenant".into(),
+            ));
+        }
+    }
     let after = sqlx::query_as::<_, Employee>(
         r#"UPDATE emp.employees
            SET company_id = COALESCE($3, company_id),

@@ -372,13 +372,21 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
     let outsider_tenant = seed_tenant(&db, "globex").await;
     let outsider = seed_user(&db, outsider_tenant, "other@globex.test", &["employee"]).await;
 
-    // A real tenant_admin holds reports.export via its role (see seed), and
-    // grant_permission refuses to hand out a permission the caller lacks.
+    // A real tenant_admin login carries its whole seeded permission set:
+    // grant_permission refuses permissions the caller lacks, and role
+    // grants require the role's permissions to be a subset of the caller's.
     let admin_token = token_for(
         tenant,
         admin,
         &["tenant_admin"],
-        &["auth.access.manage", "reports.export"],
+        &[
+            "auth.access.manage",
+            "reports.export",
+            "employee.view",
+            "leave.apply",
+            "leave.view",
+            "leave.approve",
+        ],
     );
     let employee_token = token_for(tenant, employee, &["employee"], &["leave.apply"]);
 

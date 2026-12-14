@@ -212,13 +212,15 @@ async fn proxy(
             name.as_str(),
             // Forwarded-address headers are set below from the real peer; a
             // client-supplied value must never reach the services (IP allowlists
-            // trust it).
+            // trust it). The internal service token is likewise stripped: it
+            // is a service-to-service secret clients must never present.
             "host"
                 | "content-length"
                 | "connection"
                 | "traceparent"
                 | "x-forwarded-for"
                 | "x-real-ip"
+                | "x-internal-token"
         ) {
             continue;
         }
@@ -424,7 +426,24 @@ const DOC_SOURCES: &[(&str, &str)] = &[
 async fn openapi_aggregate(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
 ) -> Response {
+    // The aggregate discloses the whole API surface; require a bearer token
+    // to be present (services still verify it themselves — the gateway only
+    // gates anonymous harvesting here).
+    let authed = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("Bearer "));
+    if !authed {
+        return (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(serde_json::json!({
+                "error": { "code": "AUTH_REQUIRED", "message": "authentication required" }
+            })),
+        )
+            .into_response();
+    }
     if let Err(response) = rate_limit(&state, peer.ip().to_string()).await {
         return response;
     }

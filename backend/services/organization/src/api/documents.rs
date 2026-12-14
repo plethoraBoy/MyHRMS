@@ -176,6 +176,31 @@ pub(super) async fn create_document(
     ))
 }
 
+/// documents.view is seeded for the plain employee role, so view-only
+/// callers must not enumerate every tenant document: they see policy
+/// documents plus documents owned by their own employee record.
+/// documents.manage holders (HR/admin) see everything in the tenant.
+async fn caller_employee_id(db: &Db, user: &AuthUser) -> ApiResult<Option<Uuid>> {
+    sqlx::query_scalar("SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2")
+        .bind(user.user_id())
+        .bind(user.tenant_id())
+        .fetch_optional(db)
+        .await
+        .map_err(map_db_error)
+}
+
+async fn ensure_document_visible(db: &Db, user: &AuthUser, doc: &DocumentRow) -> ApiResult<()> {
+    if user.has("documents.manage") || doc.category == "policy" {
+        return Ok(());
+    }
+    let mine = caller_employee_id(db, user).await?;
+    if mine.is_some() && doc.owner_employee_id == mine {
+        Ok(())
+    } else {
+        Err(ApiError::NotFound)
+    }
+}
+
 pub(super) async fn list_documents(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -183,6 +208,12 @@ pub(super) async fn list_documents(
 ) -> ApiResult<Json<ApiResponse<Vec<DocumentRow>>>> {
     require(&user, "documents.view")?;
     let (_, per_page) = query.page.validated()?;
+    let manage_all = user.has("documents.manage");
+    let mine: Option<Uuid> = if manage_all {
+        None
+    } else {
+        caller_employee_id(&db, &user).await?
+    };
     let rows = sqlx::query_as::<_, DocumentRow>(
         r#"SELECT id, name, category, mime_type, size_bytes, current_version,
                   owner_employee_id, created_at, updated_at
@@ -190,6 +221,7 @@ pub(super) async fn list_documents(
            WHERE tenant_id = $1
              AND ($2::text IS NULL OR category = $2)
              AND ($3::text IS NULL OR name ILIKE '%' || $3 || '%')
+             AND ($6::boolean = true OR category = 'policy' OR owner_employee_id = $7)
            ORDER BY updated_at DESC LIMIT $4 OFFSET $5"#,
     )
     .bind(user.tenant_id())
@@ -197,6 +229,8 @@ pub(super) async fn list_documents(
     .bind(query.search)
     .bind(per_page)
     .bind(query.page.offset())
+    .bind(manage_all)
+    .bind(mine)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
@@ -209,7 +243,8 @@ pub(super) async fn list_versions(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<Vec<VersionRow>>>> {
     require(&user, "documents.view")?;
-    let _ = load_document(&db, user.tenant_id(), id).await?;
+    let doc = load_document(&db, user.tenant_id(), id).await?;
+    ensure_document_visible(&db, &user, &doc).await?;
     let rows = sqlx::query_as::<_, VersionRow>(
         r#"SELECT id, document_id, version, size_bytes, change_note, created_by_user_id, created_at
            FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2
@@ -283,6 +318,7 @@ pub(super) async fn download_version(
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
     require(&user, "documents.view")?;
     let doc = load_document(&db, user.tenant_id(), id).await?;
+    ensure_document_visible(&db, &user, &doc).await?;
     let content: Option<Vec<u8>> = sqlx::query_scalar(
         "SELECT content FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2 AND version = $3",
     )

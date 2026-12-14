@@ -37,6 +37,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: OpenAPI drift check
+        run: python ../scripts/api_inventory.py
       - name: Tests
         env:
           DATABASE_URL: postgres://hrms:ci-only-password@localhost:5432/hrms

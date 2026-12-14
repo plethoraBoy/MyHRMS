@@ -1458,6 +1458,9 @@ export const api = {
   tenantSettings: () =>
     request<{ data: Record<string, string> }>("/api/v1/organization/settings"),
 
+  tenantAnnouncements: () =>
+    request<{ data: AnnouncementRow[] }>("/api/v1/organization/announcements"),
+
   putTenantSettings: (values: Record<string, string>) =>
     request<{ data: Record<string, string> }>("/api/v1/organization/settings", {
       method: "PUT",

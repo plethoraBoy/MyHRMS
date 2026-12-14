@@ -96,13 +96,15 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
     void load();
   }, [load]);
 
-  const mutate = async (action: () => Promise<unknown>, message: string) => {
+  const mutate = async (action: () => Promise<unknown>, message: string): Promise<boolean> => {
     try {
       await action();
       toast.success(message);
       await load();
+      return true;
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : `${message} failed`);
+      return false;
     }
   };
 
@@ -137,7 +139,9 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
           version: "0.1.0",
         }),
       "Module created as draft.",
-    ).then(() => setModuleForm(false));
+    ).then((ok) => {
+      if (ok) setModuleForm(false);
+    });
 
   const submitApi = () =>
     mutate(
@@ -154,7 +158,9 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
           tenant_scope: "tenant",
         }),
       "API definition registered.",
-    ).then(() => setApiForm(false));
+    ).then((ok) => {
+      if (ok) setApiForm(false);
+    });
 
   const submitFeature = () =>
     mutate(
@@ -168,7 +174,9 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
           version: "1.0.0",
         }),
       "Feature created.",
-    ).then(() => setFeatureForm(false));
+    ).then((ok) => {
+      if (ok) setFeatureForm(false);
+    });
 
   const submitEntity = () =>
     mutate(
@@ -183,11 +191,13 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
           version: "1.0.0",
         }),
       "Entity created as draft.",
-    ).then(() => setEntityForm(false));
+    ).then((ok) => {
+      if (ok) setEntityForm(false);
+    });
 
   const submitColumn = async () => {
     if (!schemaDetail) return;
-    await mutate(
+    const ok = await mutate(
       () =>
         api.studioAddColumn(schemaDetail.id, {
           name: form.name?.trim(),
@@ -200,6 +210,7 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
         }),
       "Column added.",
     );
+    if (!ok) return;
     setColumnForm(false);
     await openSchema(schemaDetail.id);
   };
@@ -216,7 +227,9 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
           interval: "month",
         }),
       "Plan created.",
-    ).then(() => setPlanForm(false));
+    ).then((ok) => {
+      if (ok) setPlanForm(false);
+    });
 
   const openPlan = async (code: string) => {
     try {
@@ -239,7 +252,9 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
           config: {},
         }),
       "Integration registered.",
-    ).then(() => setIntegrationForm(false));
+    ).then((ok) => {
+      if (ok) setIntegrationForm(false);
+    });
 
   const openDeliveries = async (id: string) => {
     try {
