@@ -9,6 +9,7 @@ import {
   RiKanbanView,
   RiCalendarLine,
   RiComputerLine,
+  RiMessage3Line,
   RiFlowChart,
   RiInputField,
   RiDashboardLine,
@@ -96,6 +97,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     label: "Workspace",
     items: [
       { href: "/servicedesk", label: "Service Desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView, tenantOnly: true },
+      { href: "/connect", label: "Connect", icon: RiMessage3Line, permission: PERMISSIONS.connectUse, tenantOnly: true },
       { href: "/assets", label: "Assets", icon: RiComputerLine, permission: PERMISSIONS.assetView, tenantOnly: true },
       { href: "/documents", label: "Documents", icon: RiFileTextLine, permission: PERMISSIONS.documentsView, tenantOnly: true },
       { href: "/forms", label: "Forms", icon: RiInputField, permission: PERMISSIONS.documentsView, tenantOnly: true },

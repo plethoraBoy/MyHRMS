@@ -52,6 +52,7 @@ export const PERMISSIONS = {
   onboardingManage: "onboarding.manage",
   projectsView: "projects.view",
   projectsManage: "projects.manage",
+  connectUse: "connect.use",
   accessManage: "auth.access.manage",
   auditView: "audit.view",
   reportsExport: "reports.export",

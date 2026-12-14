@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import {
   Table,
@@ -34,6 +35,13 @@ export interface DataTableProps<T> {
   empty?: ReactNode;
   /** Filters/search above the table. */
   toolbar?: ReactNode;
+  /**
+   * When provided, a "Reset filters" button is rendered at the end of the
+   * toolbar row. The caller owns resetting its filter state to defaults.
+   */
+  onResetFilters?: () => void;
+  /** Set false when every filter is already at its default (button disabled). */
+  filtersActive?: boolean;
   /** Pagination or summary below the table. */
   footer?: ReactNode;
   size?: "sm" | "md";
@@ -57,6 +65,8 @@ export function DataTable<T>({
   error,
   empty,
   toolbar,
+  onResetFilters,
+  filtersActive = true,
   footer,
   size = "md",
   flush = false,
@@ -101,9 +111,16 @@ export function DataTable<T>({
 
   return (
     <section className={flush ? undefined : "rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"}>
-      {toolbar && (
+      {(toolbar || onResetFilters) && (
         <div className={cx("flex flex-wrap items-center gap-3 border-b border-separator-border px-4 py-3")}>
           {toolbar}
+          {onResetFilters && (
+            <span className="ms-auto">
+              <Button variant="ghost" size="small" disabled={!filtersActive} onClick={onResetFilters}>
+                Reset filters
+              </Button>
+            </span>
+          )}
         </div>
       )}
       {body}

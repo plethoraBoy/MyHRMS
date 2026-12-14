@@ -242,6 +242,75 @@ export interface MilestoneRow {
   created_at: string;
 }
 
+export interface ConnectWrappedKey {
+  user_id: string;
+  device_id: string;
+  wrapped_dek_b64: string;
+}
+
+export interface ConnectEnvelope {
+  v: number;
+  alg: string;
+  nonce_b64: string;
+  ciphertext_b64?: string;
+  meta_nonce_b64?: string;
+  meta_ciphertext_b64?: string;
+  wrapped_keys: ConnectWrappedKey[];
+}
+
+export interface ConnectDeviceRow {
+  id: string;
+  user_id: string;
+  device_name: string;
+  public_key_jwk: Record<string, unknown>;
+  fingerprint: string;
+  status: string;
+  created_at: string;
+  last_seen_at: string;
+}
+
+export interface ConnectDirectoryRow {
+  user_id: string;
+  employee_id: string;
+  name: string;
+  has_device: boolean;
+}
+
+export interface ConnectMember {
+  user_id: string;
+  name: string;
+  role: string;
+}
+
+export interface ConnectConversationRow {
+  id: string;
+  kind: string;
+  name: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  members: ConnectMember[];
+}
+
+export interface ConnectMessageRow {
+  id: string;
+  conversation_id: string;
+  sender_user_id: string;
+  kind: string;
+  envelope: ConnectEnvelope;
+  created_at: string;
+}
+
+export interface ConnectAttachmentRow {
+  id: string;
+  conversation_id: string;
+  message_id: string | null;
+  sender_user_id: string;
+  envelope: ConnectEnvelope;
+  size_bytes: number;
+  created_at: string;
+}
+
 export interface LocationRow {
   id: string;
   name: string;
@@ -1652,6 +1721,63 @@ export const api = {
       method: "PATCH",
       body,
     }),
+
+  registerConnectDevice: (body: {
+    device_name?: string;
+    public_key_jwk: Record<string, unknown>;
+    fingerprint: string;
+  }) => request<{ data: ConnectDeviceRow }>("/api/v1/connect/devices", { method: "POST", body }),
+
+  myConnectDevices: () => request<{ data: ConnectDeviceRow[] }>("/api/v1/connect/devices/me"),
+
+  revokeConnectDevice: (id: string) =>
+    request<void>(`/api/v1/connect/devices/${id}`, { method: "DELETE" }),
+
+  connectDirectory: () =>
+    request<{ data: ConnectDirectoryRow[] }>("/api/v1/connect/directory"),
+
+  connectUserDevices: (userId: string) =>
+    request<{ data: ConnectDeviceRow[] }>(`/api/v1/connect/users/${userId}/devices`),
+
+  connectConversations: () =>
+    request<{ data: ConnectConversationRow[] }>("/api/v1/connect/conversations"),
+
+  createConnectConversation: (body: {
+    kind: "direct" | "group";
+    other_user_id?: string;
+    member_user_ids?: string[];
+    name?: string | null;
+  }) => request<{ data: ConnectConversationRow }>("/api/v1/connect/conversations", { method: "POST", body }),
+
+  connectMessages: (conversationId: string) =>
+    request<{ data: ConnectMessageRow[] }>(`/api/v1/connect/conversations/${conversationId}/messages`),
+
+  sendConnectMessage: (
+    conversationId: string,
+    body: { kind: "chat" | "mail"; envelope: ConnectEnvelope },
+  ) =>
+    request<{ data: ConnectMessageRow }>(`/api/v1/connect/conversations/${conversationId}/messages`, {
+      method: "POST",
+      body,
+    }),
+
+  connectAttachments: (conversationId: string) =>
+    request<{ data: ConnectAttachmentRow[] }>(`/api/v1/connect/conversations/${conversationId}/attachments`),
+
+  sendConnectAttachment: (
+    conversationId: string,
+    body: { envelope: ConnectEnvelope; size_bytes: number },
+  ) =>
+    request<{ data: ConnectAttachmentRow }>(`/api/v1/connect/conversations/${conversationId}/attachments`, {
+      method: "POST",
+      body,
+    }),
+
+  connectAttachmentContent: (id: string) =>
+    request<{ data: ConnectAttachmentRow }>(`/api/v1/connect/attachments/${id}/content`),
+
+  connectMeetingStatus: () =>
+    request<{ data: { available: boolean; reason: string } }>("/api/v1/connect/meeting-status"),
 
   putTenantSettings: (values: Record<string, string>) =>
     request<{ data: Record<string, string> }>("/api/v1/organization/settings", {

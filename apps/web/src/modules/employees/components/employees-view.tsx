@@ -473,6 +473,14 @@ export function EmployeesView() {
             </Select>
           </>
         }
+        onResetFilters={() => {
+          setSearch("");
+          setDebouncedSearch("");
+          setStatus("all");
+          setDepartmentId("all");
+          setPage(1);
+        }}
+        filtersActive={search !== "" || status !== "all" || departmentId !== "all"}
         footer={
           <div className="flex items-center justify-between gap-3">
             <p className="text-caption-1-regular text-text-tertiary">Page {page}</p>

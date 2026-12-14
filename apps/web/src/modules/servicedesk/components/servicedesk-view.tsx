@@ -273,6 +273,11 @@ export function ServiceDeskView() {
                 </Select>
               </div>
             }
+            onResetFilters={() => {
+              setStatusFilter("all");
+              setPriorityFilter("all");
+            }}
+            filtersActive={statusFilter !== "all" || priorityFilter !== "all"}
           />
         </TabPanel>
 

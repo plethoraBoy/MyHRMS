@@ -302,6 +302,11 @@ export function RecruitmentView() {
                 </Select>
               </>
             }
+            onResetFilters={() => {
+              setRequisitionFilter("all");
+              setStageFilter("all");
+            }}
+            filtersActive={requisitionFilter !== "all" || stageFilter !== "all"}
           />
         </TabPanel>
       </Tabs>

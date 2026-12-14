@@ -201,6 +201,8 @@ export function TravelView() {
             <SelectItem id="cancelled">Cancelled</SelectItem>
           </Select>
         }
+        onResetFilters={() => setStatusFilter("all")}
+        filtersActive={statusFilter !== "all"}
       />
 
       {acting && (

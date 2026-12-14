@@ -210,6 +210,8 @@ export function AssetsView() {
             <SelectItem id="retired">Retired</SelectItem>
           </Select>
         }
+        onResetFilters={() => setStatusFilter("all")}
+        filtersActive={statusFilter !== "all"}
       />
 
       {assignTarget && (

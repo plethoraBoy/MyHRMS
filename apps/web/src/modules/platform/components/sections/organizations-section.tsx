@@ -209,24 +209,6 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
         ),
     },
     {
-      id: "server",
-      header: "Dedicated server",
-      cell: (row) =>
-        row.slug === PLATFORM_TENANT_SLUG ? (
-          <span className="text-body-2-regular text-text-secondary">Control plane (master DB)</span>
-        ) : (
-          <div className="flex flex-col">
-            <span className="text-body-2-regular text-text-primary">
-              {row.server_host ? `${row.server_host}:${row.server_port}` : "not provisioned"}
-            </span>
-            <span className="text-caption-1-regular text-text-tertiary">
-              {row.server_provider ?? "-"}
-              {row.server_status ? ` · ${row.server_status}` : ""}
-            </span>
-          </div>
-        ),
-    },
-    {
       id: "actions",
       header: "",
       cell: (row) => (
@@ -414,6 +396,14 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
                 </Select>
               </>
             }
+            onResetFilters={() => {
+              setSearch("");
+              setStatusFilter("");
+              setPlanFilter("");
+              setDbStatusFilter("");
+              setPage(1);
+            }}
+            filtersActive={Boolean(search || statusFilter || planFilter || dbStatusFilter)}
             footer={
               <div className="flex items-center justify-between">
                 <span className="text-caption-1-regular text-text-tertiary">

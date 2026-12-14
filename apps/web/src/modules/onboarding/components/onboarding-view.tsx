@@ -323,6 +323,11 @@ export function OnboardingView() {
                 </Select>
               </div>
             }
+            onResetFilters={() => {
+              setKindFilter("all");
+              setStatusFilter("all");
+            }}
+            filtersActive={kindFilter !== "all" || statusFilter !== "all"}
           />
         </TabPanel>
 
