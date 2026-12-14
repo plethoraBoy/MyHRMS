@@ -69,7 +69,7 @@ export function DatabaseServersSection() {
   return (
     <SectionCard
       title="Database servers"
-      description="One dedicated PostgreSQL server per organization."
+      description="All tenant databases live on the one shared PostgreSQL server (separate logical database per organization). Decommissioned rows are legacy dedicated servers that are no longer in use."
       action={
         <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={() => setShowForm((v) => !v)}>
           Register server

@@ -32,7 +32,7 @@ export function InfrastructureView() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Infrastructure"
-        description="Dedicated PostgreSQL servers per organization and provisioning jobs."
+        description="Tenant databases on the shared PostgreSQL server, and provisioning jobs."
         actions={
           <Button
             variant="secondary"

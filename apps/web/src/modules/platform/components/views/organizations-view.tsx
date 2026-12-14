@@ -10,7 +10,7 @@ export function OrganizationsView() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Organizations"
-        description="Manage customer tenants, their dedicated databases, subscriptions and lifecycle."
+        description="Manage customer tenants, their databases, subscriptions and lifecycle."
       />
       <Suspense fallback={<Skeleton className="h-64 rounded-3xl" />}>
         <OrganizationsSection showStats={false} />

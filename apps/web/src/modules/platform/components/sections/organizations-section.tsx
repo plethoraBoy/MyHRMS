@@ -302,7 +302,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
 
       <SectionCard
         title="Organizations"
-        description="Each organization runs on its own PostgreSQL server and database."
+        description="Each organization has its own database on the shared PostgreSQL server."
         action={
           <div className="flex items-center gap-2">
             {selectedIds.length > 0 && (
@@ -434,7 +434,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
       <Modal size="md" isOpen={createOpen} onOpenChange={setCreateOpen}>
         <ModalHeader
           title="Create organization"
-          description="A dedicated PostgreSQL server and database are provisioned automatically for this organization."
+          description="A dedicated database is provisioned automatically on the shared PostgreSQL server for this organization."
         />
         <ModalBody className="py-2">
           <CreateOrganizationForm onCreated={() => setCreateOpen(false)} onCancel={() => setCreateOpen(false)} />
