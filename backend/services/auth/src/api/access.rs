@@ -46,14 +46,34 @@ pub(super) async fn access_users(
     Ok(Json(ApiResponse::new(rows)))
 }
 
+/// True when the caller belongs to the platform-operator tenant itself
+/// (slug from PLATFORM_TENANT_SLUG, default "platform").
+async fn caller_is_platform_tenant(db: &Db, user: &AuthUser) -> bool {
+    let platform_slug =
+        std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org.tenants WHERE id = $1 AND slug = $2)")
+        .bind(user.tenant_id())
+        .bind(&platform_slug)
+        .fetch_one(db)
+        .await
+        .unwrap_or(false)
+}
+
 pub(super) async fn access_permissions(
     user: AuthUser,
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<Vec<PermissionRow>>>> {
     require(&user, "auth.access.manage")?;
+    // platform.* permissions belong to the platform operator only: never
+    // list them inside a customer tenant (they would be ungrantable there
+    // anyway under the holds-the-permission rule).
+    let is_platform_tenant = caller_is_platform_tenant(&db, &user).await;
     let rows = sqlx::query_as::<_, PermissionRow>(
-        "SELECT code, description FROM auth.permissions WHERE code <> '*' ORDER BY code",
+        "SELECT code, description FROM auth.permissions \
+         WHERE code <> '*' AND ($1::boolean OR code NOT LIKE 'platform.%') \
+         ORDER BY code",
     )
+    .bind(is_platform_tenant)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
@@ -68,14 +88,7 @@ pub(super) async fn access_roles(
     // super_admin belongs to the platform operator only: it is neither listed
     // nor assignable inside a customer tenant (tenant_admin is that org's
     // highest role). The platform tenant itself still sees it.
-    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
-    let is_platform_tenant: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org.tenants WHERE id = $1 AND slug = $2)")
-            .bind(user.tenant_id())
-            .bind(&platform_slug)
-            .fetch_one(&db)
-            .await
-            .unwrap_or(false);
+    let is_platform_tenant = caller_is_platform_tenant(&db, &user).await;
     let rows = sqlx::query_as::<_, RoleRow>(
         r#"SELECT name, permissions, is_custom, label FROM (
              SELECT DISTINCT ON (r.name) r.name,
