@@ -593,6 +593,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(InternalToken(internal_token)))
+        .layer(Extension(hrms_database::TenantCache::from_env()))
         // TenantPools must be inside the router as well as in main(): without
         // it the middleware (and its entitlement checks) silently no-ops,
         // which is how tests missed entitlement regressions. main() layers
@@ -1008,6 +1009,21 @@ async fn platform_service_health(
 /// expires trials, cancels at period end, and renews active subscriptions by
 /// issuing the next invoice and extending the period. Free plans (price 0)
 /// renew without an invoice.
+/// Billable headcount for per-employee billing: active + probation employee
+/// rows in the tenant's own database (the seat-cap definition, so an
+/// employee is never billed twice).
+async fn count_billable_employees(master: &Db, tenant_id: Uuid) -> Result<i64, ApiError> {
+    let pool = hrms_database::pool_for_tenant(master, tenant_id, 2).await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM emp.employees WHERE tenant_id = $1 AND status IN ('active', 'probation')",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pool)
+    .await
+    .map_err(map_db_error)?;
+    Ok(count)
+}
+
 pub async fn subscription_lifecycle_tick(db: &Db) {
     // Expired trials.
     if let Ok(rows) = sqlx::query_as::<_, (Uuid, String)>(
@@ -1063,16 +1079,31 @@ pub async fn subscription_lifecycle_tick(db: &Db) {
         let Some(period_end) = period_end else {
             continue;
         };
-        let pricing: Option<(i32, String, String)> = sqlx::query_as(
-            "SELECT price_cents, currency, interval FROM shared.subscription_plans WHERE code = $1",
+        let pricing: Option<(i32, String, String, String)> = sqlx::query_as(
+            "SELECT price_cents, currency, interval, billing_model FROM shared.subscription_plans WHERE code = $1",
         )
         .bind(&plan)
         .fetch_optional(db)
         .await
         .ok()
         .flatten();
-        let (price_cents, currency, interval) =
-            pricing.unwrap_or_else(|| (0, "INR".into(), "month".into()));
+        let (price_cents, currency, interval, billing_model) =
+            pricing.unwrap_or_else(|| (0, "INR".into(), "month".into(), "flat".into()));
+        // Per-employee plans bill by the live billable headcount (active +
+        // probation, the seat-cap definition). If the tenant database cannot
+        // be counted, skip this tick entirely rather than invoicing wrong.
+        let (amount_cents, billable_employees): (i64, Option<i64>) =
+            if billing_model == "per_employee" {
+                match count_billable_employees(db, tenant_id).await {
+                    Ok(count) => (i64::from(price_cents) * count, Some(count)),
+                    Err(error) => {
+                        tracing::warn!(%tenant_id, %error, "skipping renewal: cannot count billable employees");
+                        continue;
+                    }
+                }
+            } else {
+                (i64::from(price_cents), None)
+            };
         let next_end = match interval.as_str() {
             "year" => period_end + chrono::Duration::days(365),
             "week" => period_end + chrono::Duration::days(7),
@@ -1083,14 +1114,14 @@ pub async fn subscription_lifecycle_tick(db: &Db) {
             Ok(tx) => tx,
             Err(_) => continue,
         };
-        if price_cents > 0 {
+        if amount_cents > 0 {
             let _ = sqlx::query(
                 r#"INSERT INTO shared.subscription_invoices (tenant_id, plan, amount, currency, status, provider, reference, due_date)
                    VALUES ($1, $2, $3::numeric / 100, $4, 'issued', 'manual', 'auto-renewal', CURRENT_DATE + 7)"#,
             )
             .bind(tenant_id)
             .bind(&plan)
-            .bind(price_cents)
+            .bind(amount_cents)
             .bind(&currency)
             .execute(&mut *tx)
             .await;
@@ -1108,7 +1139,12 @@ pub async fn subscription_lifecycle_tick(db: &Db) {
              VALUES (NULL, 'platform.subscription.renewed', 'organisation', $1, $2)",
         )
         .bind(tenant_id)
-        .bind(serde_json::json!({ "plan": plan, "invoice_amount_cents": price_cents }))
+        .bind(serde_json::json!({
+            "plan": plan,
+            "invoice_amount_cents": amount_cents,
+            "billing_model": billing_model,
+            "billable_employees": billable_employees,
+        }))
         .execute(db)
         .await;
     }
@@ -1165,6 +1201,43 @@ async fn platform_dashboard_stats(
     .fetch_one(&db)
     .await
     .map_err(map_db_error)?;
+    // The SQL above sums flat plan prices; per-employee plans must be scaled
+    // by each tenant's live billable headcount (counted in the tenant DBs,
+    // so this runs as a small follow-up instead of one giant cross-DB sum).
+    let mut stats = stats;
+    let per_seat: Vec<(Uuid, i32, String)> = sqlx::query_as(
+        r#"SELECT s.tenant_id, p.price_cents, p.interval
+           FROM shared.tenant_subscription_plans s
+           JOIN shared.subscription_plans p ON p.code = s.plan
+           WHERE s.status = 'active' AND p.billing_model = 'per_employee'"#,
+    )
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    for (tenant_id, price_cents, interval) in per_seat {
+        let Ok(count) = count_billable_employees(&db, tenant_id).await else {
+            continue;
+        };
+        // delta over the flat single-seat amount already included in the SQL.
+        let delta = i64::from(price_cents) * (count - 1).max(0);
+        if delta == 0 {
+            continue;
+        }
+        if let Some(obj) = stats.as_object_mut() {
+            if interval == "month" {
+                if let Some(mrr) = obj.get_mut("mrr_cents").and_then(|v| v.as_i64()) {
+                    obj.insert("mrr_cents".into(), serde_json::json!(mrr + delta));
+                }
+                if let Some(arr) = obj.get_mut("arr_cents").and_then(|v| v.as_i64()) {
+                    obj.insert("arr_cents".into(), serde_json::json!(arr + delta * 12));
+                }
+            } else if interval == "year"
+                && let Some(arr) = obj.get_mut("arr_cents").and_then(|v| v.as_i64())
+            {
+                obj.insert("arr_cents".into(), serde_json::json!(arr + delta));
+            }
+        }
+    }
     Ok(Json(ApiResponse::new(stats)))
 }
 

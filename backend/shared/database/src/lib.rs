@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 pub type Db = sqlx::PgPool;
 
+pub mod cache;
+pub use cache::TenantCache;
 mod provisioning;
 pub use provisioning::{
     encrypt_secret, provider_kind, remove_local_server_container, resolve_secret,
@@ -499,20 +501,39 @@ struct CachedPool {
     checked_at: std::time::Instant,
 }
 
+/// Default cap on cached tenant pools per service process. Each cached pool
+/// holds up to `max_connections` physical connections, so the registry must
+/// stay bounded as tenant count grows: with 15 services × 32 pools × 5
+/// connections the worst case is already 2,400 — tune per deployment via
+/// `TENANT_POOL_CACHE_MAX` against PostgreSQL `max_connections`.
+const DEFAULT_MAX_CACHED_POOLS: usize = 32;
+
 #[derive(Clone)]
 pub struct TenantPools {
     master: Db,
     pools: std::sync::Arc<RwLock<HashMap<Uuid, CachedPool>>>,
     max_connections: u32,
+    max_cached_pools: usize,
 }
 
 impl TenantPools {
     pub fn new(master: Db, max_connections: u32) -> Self {
+        let max_cached_pools = std::env::var("TENANT_POOL_CACHE_MAX")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(DEFAULT_MAX_CACHED_POOLS)
+            .clamp(1, 1024);
         Self {
             master,
             pools: std::sync::Arc::new(RwLock::new(HashMap::new())),
             max_connections,
+            max_cached_pools,
         }
+    }
+
+    /// Number of tenant pools currently cached (observability/tests).
+    pub async fn cached_count(&self) -> usize {
+        self.pools.read().await.len()
     }
 
     pub fn master(&self) -> &Db {
@@ -547,13 +568,29 @@ impl TenantPools {
                 return Err(error);
             }
         };
-        let mut guard = self.pools.write().await;
-        let entry = guard.entry(tenant_id).or_insert(CachedPool {
-            pool,
-            checked_at: std::time::Instant::now(),
-        });
-        entry.checked_at = std::time::Instant::now();
-        Ok(entry.pool.clone())
+        let mut evicted: Option<Db> = None;
+        let result = {
+            let mut guard = self.pools.write().await;
+            if !guard.contains_key(&tenant_id)
+                && guard.len() >= self.max_cached_pools
+                && let Some(victim) = oldest_cached_pool(&guard)
+                && let Some(victim_entry) = guard.remove(&victim)
+            {
+                evicted = Some(victim_entry.pool.clone());
+            }
+            let entry = guard.entry(tenant_id).or_insert(CachedPool {
+                pool: pool.clone(),
+                checked_at: std::time::Instant::now(),
+            });
+            entry.checked_at = std::time::Instant::now();
+            entry.pool.clone()
+        };
+        // Close the evicted pool outside the lock; closing is an async
+        // drain and must not block other tenants' pool lookups.
+        if let Some(pool) = evicted {
+            pool.close().await;
+        }
+        Ok(result)
     }
 
     /// Drop a cached pool (used after mapping change/suspension).
@@ -561,6 +598,50 @@ impl TenantPools {
         if let Some(entry) = self.pools.write().await.remove(&tenant_id) {
             entry.pool.close().await;
         }
+    }
+}
+
+/// Idle-eviction victim: the pool whose registry entry was validated least
+/// recently. Active tenants revalidate every `MAPPING_TTL` window, so the
+/// oldest entry is the longest-idle one.
+fn oldest_cached_pool(map: &HashMap<Uuid, CachedPool>) -> Option<Uuid> {
+    map.iter()
+        .min_by_key(|(_, entry)| entry.checked_at)
+        .map(|(tenant_id, _)| *tenant_id)
+}
+
+#[cfg(test)]
+mod pool_registry_tests {
+    use super::*;
+
+    fn entry_at(secs_ago: u64) -> CachedPool {
+        CachedPool {
+            // Pool handle is irrelevant to eviction ordering; tests never
+            // query through it. A lazily-connecting pool costs nothing here.
+            pool: sqlx::postgres::PgPoolOptions::new()
+                .connect_lazy("postgres://hrms:pw@localhost:5432/hrms")
+                .expect("lazy pool"),
+            checked_at: std::time::Instant::now() - Duration::from_secs(secs_ago),
+        }
+    }
+
+    #[tokio::test]
+    async fn eviction_picks_longest_idle_pool() {
+        let mut map = HashMap::new();
+        let fresh = Uuid::new_v4();
+        let stale = Uuid::new_v4();
+        let mid = Uuid::new_v4();
+        map.insert(fresh, entry_at(1));
+        map.insert(stale, entry_at(3600));
+        map.insert(mid, entry_at(60));
+        assert_eq!(oldest_cached_pool(&map), Some(stale));
+        map.remove(&stale);
+        assert_eq!(oldest_cached_pool(&map), Some(mid));
+    }
+
+    #[test]
+    fn eviction_on_empty_registry_is_none() {
+        assert_eq!(oldest_cached_pool(&HashMap::new()), None);
     }
 }
 

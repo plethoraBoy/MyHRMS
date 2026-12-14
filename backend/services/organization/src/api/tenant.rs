@@ -3,7 +3,7 @@ use axum::extract::{Extension, Path, Query};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
-use hrms_database::{Db, map_db_error};
+use hrms_database::{Db, TenantCache, map_db_error};
 use hrms_security::{AuthUser, require};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -57,7 +57,7 @@ pub(super) struct Company {
     created_at: DateTime<Utc>,
 }
 
-#[derive(Serialize, FromRow)]
+#[derive(Serialize, Deserialize, FromRow)]
 pub(super) struct Department {
     id: Uuid,
     company_id: Uuid,
@@ -281,20 +281,23 @@ pub(super) async fn list_departments_for_company(
 pub(super) async fn create_department_for_company(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(cache): Extension<TenantCache>,
     Path(id): Path<Uuid>,
     Json(body): Json<NestedDepartmentRequest>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<Department>>)> {
-    create_department_inner(&user, &db, id, &body.name, &body.code, body.parent_id).await
+    create_department_inner(&user, &db, &cache, id, &body.name, &body.code, body.parent_id).await
 }
 
 pub(super) async fn create_department(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(cache): Extension<TenantCache>,
     Json(body): Json<DepartmentRequest>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<Department>>)> {
     create_department_inner(
         &user,
         &db,
+        &cache,
         body.company_id,
         &body.name,
         &body.code,
@@ -306,6 +309,7 @@ pub(super) async fn create_department(
 async fn create_department_inner(
     user: &AuthUser,
     db: &Db,
+    cache: &TenantCache,
     company_id: Uuid,
     raw_name: &str,
     raw_code: &str,
@@ -353,29 +357,45 @@ async fn create_department_inner(
     .fetch_one(db)
     .await
     .map_err(map_db_error)?;
+    cache.delete(&TenantCache::key(tenant, "departments:all")).await;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }
 
 pub(super) async fn list_departments(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(cache): Extension<TenantCache>,
     Query(query): Query<DepartmentQuery>,
 ) -> ApiResult<Json<ApiResponse<Vec<Department>>>> {
     require(&user, "employee.view")?;
     let (_, per_page) = query.page.validated()?;
-    let rows = sqlx::query_as::<_, Department>(
-        r#"SELECT id, company_id, parent_id, name, code, effective_from, created_at
-           FROM org.departments
-           WHERE tenant_id = $1 AND ($2::uuid IS NULL OR company_id = $2)
-           ORDER BY name LIMIT $3 OFFSET $4"#,
-    )
-    .bind(user.tenant_id())
-    .bind(query.company_id)
-    .bind(per_page)
-    .bind(query.page.offset())
-    .fetch_all(&db)
-    .await
-    .map_err(map_db_error)?;
+    // The full tenant department list changes rarely: serve it from the
+    // tenant-namespaced Redis cache (30 min TTL, invalidated on create)
+    // and filter/paginate in memory. Any cache failure falls back to SQL.
+    let cache_key = TenantCache::key(user.tenant_id(), "departments:all");
+    let all: Vec<Department> = match cache.get(&cache_key).await {
+        Some(rows) => rows,
+        None => {
+            let rows = sqlx::query_as::<_, Department>(
+                r#"SELECT id, company_id, parent_id, name, code, effective_from, created_at
+                   FROM org.departments
+                   WHERE tenant_id = $1
+                   ORDER BY name"#,
+            )
+            .bind(user.tenant_id())
+            .fetch_all(&db)
+            .await
+            .map_err(map_db_error)?;
+            cache.set(&cache_key, &rows, 1800).await;
+            rows
+        }
+    };
+    let rows: Vec<Department> = all
+        .into_iter()
+        .filter(|d| query.company_id.is_none_or(|c| d.company_id == c))
+        .skip(usize::try_from(query.page.offset()).unwrap_or(0))
+        .take(usize::try_from(per_page).unwrap_or(0))
+        .collect();
     Ok(Json(ApiResponse::new(rows)))
 }
 

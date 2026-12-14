@@ -8,12 +8,14 @@ publish.workspace = true
 hrms-common.workspace = true
 hrms-security.workspace = true
 axum.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 chrono.workspace = true
+redis = { version = "0.32", features = ["tokio-comp"] }
 
 [dev-dependencies]
 sqlx = { workspace = true, features = ["macros"] }
