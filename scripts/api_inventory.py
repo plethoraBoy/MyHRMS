@@ -39,6 +39,8 @@ TITLES = {
     "expense": "Expense",
     "servicedesk": "Service Desk",
     "onboarding": "Onboarding",
+    "projects": "Projects",
+    "connect": "MyHRMS Connect",
 }
 
 METHOD_ORDER = ["get", "post", "put", "patch", "delete", "head", "trace", "options"]

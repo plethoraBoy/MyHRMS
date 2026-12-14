@@ -1,6 +1,6 @@
 "openapi": "3.0.3"
 "info":
-  "title": "MyHRMS projects API"
+  "title": "MyHRMS Projects API"
   "version": "1.0.0"
   "description": "Generated from the service's axum router by scripts/api_inventory.py; do not edit by hand. Authentication: Authorization: Bearer <JWT> on every operation not marked security: []. Tenant context comes from the signed tenant id claim in the token, never from request input. x-required-permissions lists the backend permission codes enforced by the handler (empty when the handler only needs an authenticated user). List endpoints accept ?page=&per_page= where the handler paginates. Internal (/internal/*) service-to-service routes are intentionally excluded."
 "servers":

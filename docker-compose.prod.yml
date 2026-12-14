@@ -44,5 +44,7 @@ services:
     ports: !reset []
   projects:
     ports: !reset []
+  connect:
+    ports: !reset []
   gateway:
     ports: !override ["8080:8080"]

@@ -75,6 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 env_or("ONBOARDING_URL", "http://onboarding:8093"),
             ),
             ("projects", env_or("PROJECTS_URL", "http://projects:8094")),
+            ("connect", env_or("CONNECT_URL", "http://connect:8095")),
             // Expansion modules hosted by the organization service.
             ("assets", env_or("ORG_URL", "http://organization:8082")),
             ("workforce", env_or("ORG_URL", "http://organization:8082")),
@@ -427,6 +428,7 @@ const DOC_SOURCES: &[(&str, &str)] = &[
     ("servicedesk", "/api/v1/servicedesk/openapi.json"),
     ("onboarding", "/api/v1/onboarding/openapi.json"),
     ("projects", "/api/v1/projects/openapi.json"),
+    ("connect", "/api/v1/connect/openapi.json"),
 ];
 
 async fn openapi_aggregate(
