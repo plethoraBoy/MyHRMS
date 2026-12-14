@@ -316,6 +316,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const user = useAuth((state) => state.user);
   const clear = useAuth((state) => state.clear);
+  const setSession = useAuth((state) => state.setSession);
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -367,6 +368,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setMenuOpen(false);
   }, [pathname]);
+
+  // The persisted session snapshots roles/permissions at login; refresh them
+  // from the server so newly granted permissions (e.g. connect.use) appear
+  // in navigation without forcing a re-login.
+  useEffect(() => {
+    let cancelled = false;
+    const { accessToken, refreshToken, user: current } = useAuth.getState();
+    if (!accessToken || !current) return;
+    api
+      .me()
+      .then((res) => {
+        if (cancelled) return;
+        const me = res.data;
+        const same =
+          me.permissions.length === current.permissions.length &&
+          me.permissions.every((p) => current.permissions.includes(p)) &&
+          me.roles.length === current.roles.length &&
+          me.roles.every((r) => current.roles.includes(r));
+        if (same) return;
+        setSession(accessToken, refreshToken ?? "", {
+          ...current,
+          email: me.email,
+          fullName: me.full_name,
+          roles: me.roles,
+          permissions: me.permissions,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // Mount-only: one profile sync per shell mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const toggleSidebar = () => {
     const next = !collapsed;
