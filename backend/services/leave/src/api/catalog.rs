@@ -12,7 +12,8 @@ pub(super) async fn list_types(
 ) -> ApiResult<Json<ApiResponse<Vec<LeaveType>>>> {
     require(&user, "employee.view")?;
     let rows = sqlx::query_as::<_, LeaveType>(
-        r#"SELECT id, code, name, accrual_per_year, requires_approval FROM leave.leave_types
+        r#"SELECT id, code, name, accrual_per_year, requires_approval, carry_forward_max_days
+           FROM leave.leave_types
            WHERE tenant_id IS NULL OR tenant_id = $1 ORDER BY code"#,
     )
     .bind(user.tenant_id())

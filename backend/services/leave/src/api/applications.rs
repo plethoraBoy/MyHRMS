@@ -7,6 +7,7 @@ use hrms_security::{AuthUser, is_elevated, require};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
+use super::balances::{OpeningBalanceParams, ensure_opening_balance};
 use super::dto::{ApplicationQuery, ApplyRequest, DecisionRequest, LeaveApplication};
 use super::{Clients, resolve_employee, resolve_employee_id, resolve_manager, resolve_reports};
 use crate::{idempotency, policy};
@@ -26,14 +27,25 @@ pub(super) async fn apply(
     if employee.status != "active" && employee.status != "probation" {
         return Err(ApiError::Forbidden);
     }
-    let days = policy::working_days(body.start_date, body.end_date)?;
     let year = policy::balance_year(body.start_date);
     // Resolve cross-service data before opening the transaction: never hold
     // database locks while waiting on another service.
     let approver_user_id = resolve_manager(&clients, tenant, employee.id).await;
+    let holiday_rows: Vec<chrono::NaiveDate> = sqlx::query_scalar(
+        r#"SELECT holiday_date FROM leave.holidays
+           WHERE tenant_id = $1 AND holiday_date BETWEEN $2 AND $3"#,
+    )
+    .bind(tenant)
+    .bind(body.start_date)
+    .bind(body.end_date)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let holidays: std::collections::HashSet<chrono::NaiveDate> = holiday_rows.into_iter().collect();
+    let days = policy::working_days_on(body.start_date, body.end_date, &holidays)?;
 
-    let accrual: Option<Decimal> = sqlx::query_scalar(
-        r#"SELECT accrual_per_year FROM leave.leave_types
+    let type_row: Option<(Decimal, Option<Decimal>)> = sqlx::query_as(
+        r#"SELECT accrual_per_year, carry_forward_max_days FROM leave.leave_types
            WHERE id = $1 AND (tenant_id IS NULL OR tenant_id = $2)"#,
     )
     .bind(body.leave_type_id)
@@ -41,28 +53,29 @@ pub(super) async fn apply(
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    let accrual = accrual.ok_or(ApiError::NotFound)?;
+    let (accrual, carry_forward_max) = type_row.ok_or(ApiError::NotFound)?;
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
     if let Some(cached) = idempotency::get(&mut *tx, tenant, "leave.apply", &key).await? {
         return Ok((StatusCode::CREATED, Json(ApiResponse::new(cached))));
     }
 
-    // Assumption documented in docs/SCOPE.md: first application opens a balance
-    // with the full annual accrual. HR adjustments are a later module.
-    sqlx::query(
-        r#"INSERT INTO leave.leave_balances
-           (tenant_id, employee_id, leave_type_id, year, balance_days)
-           VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING"#,
+    // First application of the year opens the balance at its opening amount
+    // (pro-rated for mid-year joiners, plus any capped carry-forward; see
+    // policy::opening_balance and docs/SCOPE.md).
+    ensure_opening_balance(
+        &mut tx,
+        OpeningBalanceParams {
+            tenant,
+            employee_id: employee.id,
+            leave_type_id: body.leave_type_id,
+            year,
+            accrual_per_year: accrual,
+            carry_forward_max,
+            joining_date: employee.joining_date,
+        },
     )
-    .bind(tenant)
-    .bind(employee.id)
-    .bind(body.leave_type_id)
-    .bind(year)
-    .bind(accrual)
-    .execute(&mut *tx)
-    .await
-    .map_err(map_db_error)?;
+    .await?;
 
     let conflicts: bool = sqlx::query_scalar(
         r#"SELECT EXISTS (

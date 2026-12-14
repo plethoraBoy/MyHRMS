@@ -36,6 +36,10 @@ pub(super) struct ApplicationQuery {
 pub(super) struct EmployeeInfo {
     pub id: Uuid,
     pub status: String,
+    /// Present on the employee service's internal payloads; absent in older
+    /// stubs, hence defaulted. Used to pro-rate a first-year opening balance.
+    #[serde(default)]
+    pub joining_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -50,6 +54,37 @@ pub(super) struct LeaveType {
     pub name: String,
     pub accrual_per_year: Decimal,
     pub requires_approval: bool,
+    pub carry_forward_max_days: Option<Decimal>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct HolidayQuery {
+    pub year: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct CreateHolidayRequest {
+    pub holiday_date: NaiveDate,
+    pub name: String,
+    pub country_code: Option<String>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct Holiday {
+    pub id: Uuid,
+    pub holiday_date: NaiveDate,
+    pub name: String,
+    pub country_code: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct BalanceAdjustmentRequest {
+    pub employee_id: Uuid,
+    pub leave_type_id: Uuid,
+    pub year: i32,
+    pub delta_days: Decimal,
+    pub reason: String,
 }
 
 #[derive(Debug, Serialize, FromRow)]

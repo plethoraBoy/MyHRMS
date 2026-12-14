@@ -1,0 +1,46 @@
+# Production hardening overlay for docker-compose.yml.
+#
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# In this topology only the gateway publishes a host port. PostgreSQL, Redis
+# and every domain service stay on the internal compose network (reached by
+# service DNS names), and the organization service loses its privileged
+# Docker-socket mount and root user: tenant provisioning against a local
+# container engine is a development/isolated-provisioning capability and
+# must not ride along in a normal production deployment (see the base
+# compose file's comment on the organization service).
+services:
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  auth:
+    ports: !reset []
+  organization:
+    ports: !reset []
+    user: "10001:10001"
+    volumes: !reset []
+  employee:
+    ports: !reset []
+  leave:
+    ports: !reset []
+  notification:
+    ports: !reset []
+  attendance:
+    ports: !reset []
+  payroll:
+    ports: !reset []
+  recruitment:
+    ports: !reset []
+  performance:
+    ports: !reset []
+  learning:
+    ports: !reset []
+  expense:
+    ports: !reset []
+  servicedesk:
+    ports: !reset []
+  onboarding:
+    ports: !reset []
+  gateway:
+    ports: !override ["8080:8080"]

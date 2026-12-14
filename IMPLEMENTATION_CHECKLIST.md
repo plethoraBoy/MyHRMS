@@ -64,6 +64,18 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 
 ## Known gaps (honest list)
 
+- Gap-closure pass (2026-12-14): leave holidays + working-day exclusion, pro-rated
+  first-year opening balances, capped carry-forward, HR balance adjustments
+  (idempotent, `leave.balance.adjust`), atomic plan seat-cap enforcement
+  (advisory lock + conditional INSERT in the employee-create transaction), and a
+  hardened `docker-compose.prod.yml` (gateway-only published port, org service
+  non-root without the Docker socket). Clippy is clean under `-D warnings`.
+  Still blocked on this machine: Docker/Kiri will not start, so the DB-backed
+  suites, image builds, and live smoke could not be re-run after these changes;
+  see `docs/FEATURE_MATRIX.md` for the full COMPLETE/PARTIAL/MISSING/BLOCKED
+  classification. Monthly accrual scheduling/expiry, S3 document storage,
+  email/SMS/push providers, SCIM, and privacy-lifecycle workflows remain
+  unimplemented (not stubbed).
 - API-first pass (2026-12-13): per-service OpenAPI contracts are now generated from
   the axum routers by `scripts/api_inventory.py` (verified against the routers;
   gateway aggregates them at `/openapi.json`), canonical alias routes added

@@ -88,25 +88,21 @@ pub(super) async fn create_employee(
         .send()
         .await
         .map_err(|_| ApiError::Internal)?;
-    if limits_response.status().is_success()
-        && let Ok(payload) = limits_response
+    // The limit itself is enforced atomically at INSERT time below (advisory
+    // lock + conditional insert in one transaction); here we only read the
+    // configured cap. A separate count-then-insert check would race under
+    // concurrent creates.
+    let max_employees: Option<i64> = if limits_response.status().is_success() {
+        match limits_response
             .json::<ApiResponse<serde_json::Value>>()
             .await
-        && let Some(max) = payload.data["limits"]["max_employees"].as_i64()
-    {
-        let current: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM emp.employees WHERE tenant_id = $1 AND status IN ('active', 'probation')",
-        )
-        .bind(user.tenant_id())
-        .fetch_one(&db)
-        .await
-        .map_err(map_db_error)?;
-        if current >= max {
-            return Err(ApiError::Conflict(
-                "employee limit reached for this plan; upgrade the subscription to add more".into(),
-            ));
+        {
+            Ok(payload) => payload.data["limits"]["max_employees"].as_i64(),
+            Err(_) => None,
         }
-    }
+    } else {
+        None
+    };
     if let Some(manager) = body.manager_id {
         let found: Option<Uuid> =
             sqlx::query_scalar("SELECT id FROM emp.employees WHERE id = $1 AND tenant_id = $2")
@@ -178,12 +174,25 @@ pub(super) async fn create_employee(
         );
     }
 
-    let row = sqlx::query_as::<_, Employee>(
+    // One transaction for the row, its history and the domain event. The
+    // per-tenant advisory lock serializes seat-limit checks so concurrent
+    // creates cannot both pass the cap; any failure rolls the row back and
+    // the provisioned login is compensated.
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("emp_seats:{}", user.tenant_id()))
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    let inserted = sqlx::query_as::<_, Employee>(
         r#"INSERT INTO emp.employees
            (tenant_id, user_id, employee_number, first_name, middle_name, last_name,
             date_of_birth, joining_date, employment_type, designation, company_id,
             department_id, manager_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13
+           WHERE $14::bigint IS NULL
+              OR (SELECT count(*) FROM emp.employees
+                  WHERE tenant_id = $1 AND status IN ('active', 'probation')) < $14
            RETURNING id, tenant_id, user_id, employee_number, first_name, middle_name,
                      last_name, date_of_birth, joining_date, employment_type, status,
                      designation, company_id, department_id, manager_id, created_at"#,
@@ -201,18 +210,27 @@ pub(super) async fn create_employee(
     .bind(body.company_id)
     .bind(body.department_id)
     .bind(body.manager_id)
-    .fetch_one(&db)
+    .bind(max_employees)
+    .fetch_optional(&mut *tx)
     .await;
-    let row = match row {
-        Ok(row) => row,
+    let row = match inserted {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            // Conditional insert produced no row: the plan seat cap is reached.
+            drop(tx);
+            compensate_login(&clients, user_id, user.tenant_id()).await;
+            return Err(ApiError::Conflict(
+                "employee limit reached for this plan; upgrade the subscription to add more".into(),
+            ));
+        }
         Err(e) => {
+            drop(tx);
             compensate_login(&clients, user_id, user.tenant_id()).await;
             return Err(map_db_error(e));
         }
     };
 
     let persisted = async {
-        let mut tx = db.begin().await.map_err(map_db_error)?;
         record_history(&mut *tx, &row, "create", body.joining_date).await?;
         enqueue_event(
             &mut *tx,
@@ -229,19 +247,8 @@ pub(super) async fn create_employee(
     }
     .await;
     if let Err(e) = persisted {
-        // Without this the row survives with a deleted user and blocks a retry.
-        let _ = sqlx::query(
-            "DELETE FROM emp.employment_history WHERE tenant_id = $1 AND employee_id = $2",
-        )
-        .bind(user.tenant_id())
-        .bind(row.id)
-        .execute(&db)
-        .await;
-        let _ = sqlx::query("DELETE FROM emp.employees WHERE id = $1 AND tenant_id = $2")
-            .bind(row.id)
-            .bind(user.tenant_id())
-            .execute(&db)
-            .await;
+        // The transaction rolled back (or failed to commit): no orphan row
+        // survives, so only the login account needs compensation.
         compensate_login(&clients, user_id, user.tenant_id()).await;
         return Err(e);
     }

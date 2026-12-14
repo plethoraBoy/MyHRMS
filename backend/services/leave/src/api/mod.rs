@@ -4,6 +4,7 @@ mod catalog;
 mod delegations;
 mod dto;
 mod health;
+mod holidays;
 
 use axum::Router;
 use axum::extract::Extension;
@@ -38,6 +39,18 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/metrics", get(health::metrics))
         .route("/api/v1/leave/types", get(catalog::list_types))
         .route("/api/v1/leave/balances", get(balances::list_balances))
+        .route(
+            "/api/v1/leave/balances/adjustments",
+            post(balances::adjust_balance),
+        )
+        .route(
+            "/api/v1/leave/holidays",
+            get(holidays::list_holidays).post(holidays::create_holiday),
+        )
+        .route(
+            "/api/v1/leave/holidays/{id}",
+            axum::routing::delete(holidays::delete_holiday),
+        )
         .route(
             "/api/v1/leave/applications",
             post(applications::apply).get(applications::list_applications),
@@ -110,6 +123,35 @@ async fn resolve_employee(
         return Err(ApiError::Validation(
             "no employee record is linked to your account".into(),
         ));
+    }
+    if !response.status().is_success() {
+        return Err(ApiError::Internal);
+    }
+    let payload: ApiResponse<EmployeeInfo> =
+        response.json().await.map_err(|_| ApiError::Internal)?;
+    Ok(payload.data)
+}
+
+/// Resolve an employee by employee id (for HR balance adjustments, which
+/// address the employee record rather than the caller's login). A missing
+/// or cross-tenant employee is indistinguishable: NotFound.
+async fn resolve_employee_by_id(
+    clients: &Clients,
+    tenant_id: Uuid,
+    employee_id: Uuid,
+) -> ApiResult<EmployeeInfo> {
+    let url = format!(
+        "{}/internal/employees/{}?tenant_id={}",
+        clients.employee_url, employee_id, tenant_id
+    );
+    let response = reqwest::Client::new()
+        .get(url)
+        .header("x-internal-token", &clients.internal_token)
+        .send()
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    if response.status() == StatusCode::NOT_FOUND {
+        return Err(ApiError::NotFound);
     }
     if !response.status().is_success() {
         return Err(ApiError::Internal);
