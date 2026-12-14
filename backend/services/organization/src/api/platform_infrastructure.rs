@@ -988,6 +988,8 @@ pub(super) async fn decommission_platform_organization(
             "the platform/default tenant cannot be decommissioned".into(),
         ));
     }
+    // A tenant whose provisioning failed before its server row was created
+    // has no database_servers row; decommissioning must still work for it.
     let row: Option<(Uuid, String, String)> = sqlx::query_as(
         "SELECT s.id, s.provider, d.db_name
          FROM shared.database_servers s
@@ -998,7 +1000,25 @@ pub(super) async fn decommission_platform_organization(
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    let (server_id, provider, db_name) = row.ok_or(ApiError::NotFound)?;
+    let (server_id, provider, db_name) = row.unwrap_or_else(|| {
+        (
+            Uuid::nil(),
+            String::new(),
+            String::new(),
+        )
+    });
+    // On the shared server the registry row is linked to another tenant, so
+    // the join above misses this tenant; fall back to its own registry row.
+    let db_name = if db_name.is_empty() {
+        sqlx::query_scalar("SELECT db_name FROM shared.tenant_databases WHERE tenant_id = $1")
+            .bind(id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .unwrap_or_default()
+    } else {
+        db_name
+    };
 
     if provider == "local_docker" {
         let container = format!("hrms-tenant-{}", db_name.replace('_', "-"));
@@ -1019,14 +1039,27 @@ pub(super) async fn decommission_platform_organization(
             .await;
     }
 
+    // The shared server row serves every tenant: decommissioning one tenant
+    // must never mark the shared server itself decommissioned/suspended.
+    let dedicated_server = provider != "shared_postgres" && server_id != Uuid::nil();
     if body.purge {
-        // Keep the server row as the audit trail of what existed; mark it
-        // decommissioned instead of erasing the record.
-        sqlx::query("UPDATE shared.database_servers SET status='decommissioned', updated_at=now() WHERE id = $1")
-            .bind(server_id)
+        if provider != "local_docker" && !db_name.is_empty() {
+            // db_name is server-generated (slug-derived charset) in the registry.
+            let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"
+            )))
             .execute(&db)
-            .await
-            .map_err(map_db_error)?;
+            .await;
+        }
+        if dedicated_server {
+            // Keep the server row as the audit trail of what existed; mark it
+            // decommissioned instead of erasing the record.
+            sqlx::query("UPDATE shared.database_servers SET status='decommissioned', updated_at=now() WHERE id = $1")
+                .bind(server_id)
+                .execute(&db)
+                .await
+                .map_err(map_db_error)?;
+        }
         sqlx::query(
             "UPDATE shared.tenant_databases
              SET status='failed', server_id=NULL, db_url=NULL, secret_ref=NULL,
@@ -1038,13 +1071,15 @@ pub(super) async fn decommission_platform_organization(
         .await
         .map_err(map_db_error)?;
     } else {
-        sqlx::query(
-            "UPDATE shared.database_servers SET status='suspended', updated_at=now() WHERE id = $1",
-        )
-        .bind(server_id)
-        .execute(&db)
-        .await
-        .map_err(map_db_error)?;
+        if dedicated_server {
+            sqlx::query(
+                "UPDATE shared.database_servers SET status='suspended', updated_at=now() WHERE id = $1",
+            )
+            .bind(server_id)
+            .execute(&db)
+            .await
+            .map_err(map_db_error)?;
+        }
         sqlx::query(
             "UPDATE shared.tenant_databases SET status='suspended', updated_at=now() WHERE tenant_id = $1",
         )

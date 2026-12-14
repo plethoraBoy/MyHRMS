@@ -568,36 +568,38 @@ impl TenantPools {
                 return Err(error);
             }
         };
-        let mut evicted: Option<Db> = None;
         let result = {
             let mut guard = self.pools.write().await;
             if !guard.contains_key(&tenant_id)
                 && guard.len() >= self.max_cached_pools
                 && let Some(victim) = oldest_cached_pool(&guard)
-                && let Some(victim_entry) = guard.remove(&victim)
             {
-                evicted = Some(victim_entry.pool.clone());
+                // Dropping the cache reference is enough: the pool drains via
+                // its idle timeout. Never close() a cached pool — a PgPool
+                // clone shares the inner pool, and the platform tenant's
+                // cached entry aliases the master pool.
+                guard.remove(&victim);
             }
-            let entry = guard.entry(tenant_id).or_insert(CachedPool {
-                pool: pool.clone(),
-                checked_at: std::time::Instant::now(),
-            });
-            entry.checked_at = std::time::Instant::now();
-            entry.pool.clone()
+            // Replace (never keep) any stale entry: pool_for_tenant just
+            // re-read the registry, so its result is the current mapping.
+            guard.insert(
+                tenant_id,
+                CachedPool {
+                    pool: pool.clone(),
+                    checked_at: std::time::Instant::now(),
+                },
+            );
+            pool.clone()
         };
-        // Close the evicted pool outside the lock; closing is an async
-        // drain and must not block other tenants' pool lookups.
-        if let Some(pool) = evicted {
-            pool.close().await;
-        }
         Ok(result)
     }
 
-    /// Drop a cached pool (used after mapping change/suspension).
+    /// Drop a cached pool (used after mapping change/suspension). The pool
+    /// itself is not closed: see `pool_for` — dropping the reference lets it
+    /// drain, while `close()` on a clone would also close the shared master
+    /// pool behind the platform tenant's cached entry.
     pub async fn evict(&self, tenant_id: Uuid) {
-        if let Some(entry) = self.pools.write().await.remove(&tenant_id) {
-            entry.pool.close().await;
-        }
+        self.pools.write().await.remove(&tenant_id);
     }
 }
 
@@ -837,6 +839,7 @@ fn required_scope(path: &str) -> &'static str {
         "expenses" => "expense.view",
         "servicedesk" => "servicedesk.view",
         "onboarding" => "onboarding.view",
+        "connect" => "connect.use",
         "organization" | "organizations" => "organization.manage",
         "notifications" => "notification.view",
         "assets" => "asset.view",
@@ -864,6 +867,7 @@ fn required_write_scope(path: &str) -> &'static str {
         "expenses" => "expense.approve",
         "servicedesk" => "servicedesk.manage",
         "onboarding" => "onboarding.manage",
+        "connect" => "connect.use",
         "organization" | "organizations" => "organization.manage",
         "notifications" => "notification.view",
         "assets" => "asset.manage",
@@ -924,6 +928,7 @@ pub fn module_for_path(path: &str) -> Option<&'static str> {
             }
         }
         "onboarding" => "onboarding",
+        "connect" => "connect",
         "projects" => "projects",
         "notifications" => "notifications",
         "assets" => "assets",

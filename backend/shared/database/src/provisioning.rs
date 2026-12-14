@@ -1,12 +1,15 @@
-//! Dedicated PostgreSQL server provisioning.
+//! Tenant PostgreSQL provisioning.
 //!
-//! One organisation = one independent PostgreSQL server/instance. The
-//! provider abstraction creates the server, then a dedicated least-privilege
-//! tenant role and database are created on it. Tenant credentials are stored
-//! encrypted in the platform database (pgcrypto), never as plaintext URLs.
+//! Operator decision (superseding the original dedicated-server design):
+//! ONE PostgreSQL server hosts every tenant, with a separate logical
+//! database and a dedicated least-privilege role per tenant. Tenant
+//! credentials are stored encrypted in the platform database (pgcrypto),
+//! never as plaintext URLs.
 //!
 //! Providers:
-//! - `local_docker` (default): runs a dedicated Postgres container via the
+//! - `shared_postgres` (default): creates the tenant database + role on the
+//!   shared server named by DATABASE_URL (the compose `postgres` service).
+//! - `local_docker` (legacy): runs a dedicated Postgres container via the
 //!   container CLI and maps a unique host port. Works on Kiri/Docker hosts.
 //! - `aws_rds`, `azure_postgres`, `gcp_cloudsql`, `self_hosted`: executed through
 //!   `TENANT_DB_PROVISION_COMMAND` (e.g. a Terraform wrapper). The command gets
@@ -28,7 +31,35 @@ fn env(name: &str) -> Option<String> {
 }
 
 pub fn provider_kind() -> String {
-    env("TENANT_DB_PROVIDER").unwrap_or_else(|| "local_docker".into())
+    env("TENANT_DB_PROVIDER").unwrap_or_else(|| "shared_postgres".into())
+}
+
+/// Endpoint of the one shared PostgreSQL server, taken from DATABASE_URL
+/// (inside compose that is the `postgres` service hosting admin_hrms).
+fn shared_endpoint() -> ServerEndpoint {
+    let url = database_url();
+    let (admin_user, admin_password) = credentials_from_url(&url);
+    let authority = url
+        .split('@')
+        .nth(1)
+        .unwrap_or_default()
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    let (host, port) = match authority.split_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse().unwrap_or(5432)),
+        None => (authority.to_string(), 5432),
+    };
+    ServerEndpoint {
+        host: if host.is_empty() {
+            "postgres".into()
+        } else {
+            host
+        },
+        port,
+        admin_user,
+        admin_password,
+    }
 }
 
 fn tenant_host() -> String {
@@ -423,7 +454,7 @@ async fn create_tenant_database(
     Ok((role, password, db_name.to_string()))
 }
 
-/// Ensures the organisation has a dedicated server and returns
+/// Ensures the organisation's database server endpoint exists and returns
 /// `(server_id, tenant_url)`. The tenant database is created on that server
 /// with a dedicated least-privilege role.
 pub(crate) async fn provision_server(
@@ -440,37 +471,78 @@ pub(crate) async fn provision_server(
             .map_err(|e| e.to_string())?;
 
     let provider = provider_kind();
+    let shared = provider == "shared_postgres";
     let host = tenant_host();
-    let (server_id, port) = match existing {
-        Some((id, _host, port)) => {
-            sqlx::query("UPDATE shared.database_servers SET status='provisioning', updated_at=now() WHERE id=$1")
-                .bind(id)
-                .execute(master)
+    let (server_id, port) = if shared {
+        // One shared server for every tenant: reuse the single registry row
+        // for this endpoint (unique on host+port) instead of inserting a
+        // per-tenant row that would collide with it.
+        let ep = shared_endpoint();
+        let id: Uuid = match sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM shared.database_servers WHERE host = $1 AND port = $2 LIMIT 1",
+        )
+        .bind(&ep.host)
+        .bind(ep.port)
+        .fetch_optional(master)
+        .await
+        .map_err(|e| e.to_string())?
+        {
+            Some(id) => id,
+            None => {
+                sqlx::query_scalar(
+                    "INSERT INTO shared.database_servers (tenant_id, provider, host, port, status)
+                     VALUES ($1, $2, $3, $4, 'provisioning') RETURNING id",
+                )
+                .bind(tenant_id)
+                .bind(&provider)
+                .bind(&ep.host)
+                .bind(ep.port)
+                .fetch_one(master)
+                .await
+                .map_err(|e| e.to_string())?
+            }
+        };
+        sqlx::query(
+            "UPDATE shared.database_servers SET status='provisioning', provider=$2, updated_at=now() WHERE id=$1",
+        )
+        .bind(id)
+        .bind(&provider)
+        .execute(master)
+        .await
+        .map_err(|e| e.to_string())?;
+        (id, ep.port)
+    } else {
+        match existing {
+            Some((id, _host, port)) => {
+                sqlx::query("UPDATE shared.database_servers SET status='provisioning', updated_at=now() WHERE id=$1")
+                    .bind(id)
+                    .execute(master)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                (
+                    id,
+                    if port > 0 {
+                        port
+                    } else {
+                        allocate_port(master).await.map_err(|e| format!("{e:?}"))?
+                    },
+                )
+            }
+            None => {
+                let port = allocate_port(master).await.map_err(|e| format!("{e:?}"))?;
+                let id: Uuid = sqlx::query_scalar(
+                    "INSERT INTO shared.database_servers (tenant_id, provider, host, port, status)
+                     VALUES ($1, $2, $3, $4, 'provisioning') RETURNING id",
+                )
+                .bind(tenant_id)
+                .bind(&provider)
+                .bind(&host)
+                .bind(port)
+                .fetch_one(master)
                 .await
                 .map_err(|e| e.to_string())?;
-            (
-                id,
-                if port > 0 {
-                    port
-                } else {
-                    allocate_port(master).await.map_err(|e| format!("{e:?}"))?
-                },
-            )
-        }
-        None => {
-            let port = allocate_port(master).await.map_err(|e| format!("{e:?}"))?;
-            let id: Uuid = sqlx::query_scalar(
-                "INSERT INTO shared.database_servers (tenant_id, provider, host, port, status)
-                 VALUES ($1, $2, $3, $4, 'provisioning') RETURNING id",
-            )
-            .bind(tenant_id)
-            .bind(&provider)
-            .bind(&host)
-            .bind(port)
-            .fetch_one(master)
-            .await
-            .map_err(|e| e.to_string())?;
-            (id, port)
+                (id, port)
+            }
         }
     };
 
@@ -488,6 +560,7 @@ pub(crate) async fn provision_server(
     .map_err(|e| e.to_string())?;
 
     let endpoint = match provider.as_str() {
+        "shared_postgres" => shared_endpoint(),
         "local_docker" => ensure_local_server(tenant_id, db_name, &host, port).await?,
         _ => ensure_command_server(tenant_id, slug, db_name).await?,
     };
