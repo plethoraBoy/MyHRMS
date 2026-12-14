@@ -20,7 +20,7 @@ import { formatDate, humanize, initials } from "@workspace/shared/format";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import { api, ApiError } from "@workspace/api-client/client";
-import { useMfaStatus, useSessions, useTenantSettings } from "@workspace/api-client/hooks";
+import { useDesignations, useLocations, useMfaStatus, useSessions, useTenantSettings } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/stores/auth-store";
 import { LinkButton } from "@/components/link-button";
@@ -666,7 +666,196 @@ function BrandingPanel() {
   );
 }
 
+function LocationsPanel() {
+  const user = useAuth((state) => state.user);
+  const permissions = user?.permissions ?? [];
+  const canManage = permissions.includes(PERMISSIONS.organizationManage) || permissions.includes("*");
+  const queryClient = useQueryClient();
+  const locations = useLocations();
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [city, setCity] = useState("");
+  const [country, setCountry] = useState("");
+  const [timezone, setTimezone] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const invalidate = () => void queryClient.invalidateQueries({ queryKey: ["organization", "locations"] });
+  const create = useMutation({
+    mutationFn: () =>
+      api.createLocation({
+        name: name.trim(),
+        code: code.trim(),
+        city: city.trim() || undefined,
+        country_code: country.trim() ? country.trim().toUpperCase() : null,
+        timezone: timezone.trim() || undefined,
+      }),
+    onSuccess: () => {
+      setError(null);
+      setName(""); setCode(""); setCity(""); setCountry(""); setTimezone("");
+      toast.success("Location created.");
+      invalidate();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create location"),
+  });
+  const deactivate = useMutation({
+    mutationFn: (id: string) => api.deleteLocation(id),
+    onSuccess: () => { toast.success("Location deactivated."); invalidate(); },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to deactivate location"),
+  });
+
+  const rows = locations.data?.data ?? [];
+  return (
+    <SectionCard title="Locations" description="Office locations used by workspaces, calendars and future assignment fields.">
+      <div className="flex flex-col gap-4 p-5">
+        {locations.isError ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-body-2-medium text-text-error-primary">Unable to load locations.</p>
+            <Button variant="secondary" size="small" onClick={() => void locations.refetch()}>Retry</Button>
+          </div>
+        ) : locations.isPending ? (
+          <Skeleton shape="text" className="w-2/3" />
+        ) : rows.length === 0 ? (
+          <p className="text-body-2-regular text-text-secondary">No locations yet.</p>
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {rows.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center gap-3 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body-2-medium text-text-primary">{row.name} · {row.code}</span>
+                  <span className="block text-caption-1-regular text-text-tertiary">
+                    {[row.city, row.country_code, row.timezone].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                {canManage && (
+                  <Button variant="ghost" size="xs" disabled={deactivate.isPending} onClick={() => deactivate.mutate(row.id)}>
+                    Deactivate
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canManage && (
+          <>
+            <div className="grid gap-3 md:grid-cols-3">
+              <Input label="Name" value={name} onChange={setName} placeholder="Head office" />
+              <Input label="Code" value={code} onChange={setCode} placeholder="HQ-01" />
+              <Input label="City" value={city} onChange={setCity} placeholder="Bengaluru" />
+              <Input label="Country code" value={country} onChange={setCountry} placeholder="IN" />
+              <Input label="Timezone" value={timezone} onChange={setTimezone} placeholder="Asia/Kolkata" />
+            </div>
+            {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+            <div>
+              <Button
+                variant="primary"
+                size="small"
+                disabled={name.trim() === "" || code.trim() === "" || create.isPending}
+                onClick={() => create.mutate()}
+              >
+                {create.isPending ? "Creating…" : "Add location"}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
+function DesignationsPanel() {
+  const user = useAuth((state) => state.user);
+  const permissions = user?.permissions ?? [];
+  const canManage = permissions.includes(PERMISSIONS.organizationManage) || permissions.includes("*");
+  const queryClient = useQueryClient();
+  const designations = useDesignations();
+  const [name, setName] = useState("");
+  const [level, setLevel] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const invalidate = () => void queryClient.invalidateQueries({ queryKey: ["organization", "designations"] });
+  const create = useMutation({
+    mutationFn: () =>
+      api.createDesignation({
+        name: name.trim(),
+        level: level.trim() === "" ? null : Number(level),
+      }),
+    onSuccess: () => {
+      setError(null);
+      setName(""); setLevel("");
+      toast.success("Designation created.");
+      invalidate();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create designation"),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api.deleteDesignation(id),
+    onSuccess: () => { toast.success("Designation deleted."); invalidate(); },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to delete designation"),
+  });
+
+  const levelValid = level.trim() === "" || (Number.isInteger(Number(level)) && Number(level) >= 0);
+  const rows = designations.data?.data ?? [];
+  return (
+    <SectionCard title="Designations" description="Job titles and levels used across the organization.">
+      <div className="flex flex-col gap-4 p-5">
+        {designations.isError ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-body-2-medium text-text-error-primary">Unable to load designations.</p>
+            <Button variant="secondary" size="small" onClick={() => void designations.refetch()}>Retry</Button>
+          </div>
+        ) : designations.isPending ? (
+          <Skeleton shape="text" className="w-2/3" />
+        ) : rows.length === 0 ? (
+          <p className="text-body-2-regular text-text-secondary">No designations yet.</p>
+        ) : (
+          <ul className="divide-y divide-separator-border">
+            {rows.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center gap-3 py-2">
+                <span className="min-w-0 flex-1 text-body-2-medium text-text-primary">
+                  {row.name}
+                  {row.level != null && <span className="text-text-tertiary"> · Level {row.level}</span>}
+                </span>
+                {canManage && (
+                  <Button variant="ghost" size="xs" disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>
+                    Delete
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canManage && (
+          <>
+            <div className="grid gap-3 md:grid-cols-2">
+              <Input label="Name" value={name} onChange={setName} placeholder="Senior Engineer" />
+              <Input label="Level (optional)" value={level} onChange={setLevel} placeholder="4" />
+            </div>
+            {!levelValid && (
+              <p role="alert" className="text-body-2-medium text-text-error-primary">
+                Level must be a whole number of 0 or more.
+              </p>
+            )}
+            {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+            <div>
+              <Button
+                variant="primary"
+                size="small"
+                disabled={name.trim() === "" || !levelValid || create.isPending}
+                onClick={() => create.mutate()}
+              >
+                {create.isPending ? "Creating…" : "Add designation"}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
 export function SettingsView() {
+  const user = useAuth((state) => state.user);
+  const platform = isPlatformWorkspace(user?.tenantSlug);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Settings" description="Your account, sign-in security, notifications and appearance." />
@@ -678,6 +867,7 @@ export function SettingsView() {
           <Tab id="notifications">Notifications</Tab>
           <Tab id="appearance">Appearance</Tab>
           <Tab id="branding">Branding</Tab>
+          {!platform && <Tab id="organization">Organization</Tab>}
         </TabList>
         <TabPanel id="account" className="mt-4">
           <AccountPanel />
@@ -701,6 +891,14 @@ export function SettingsView() {
         <TabPanel id="branding" className="mt-4">
           <BrandingPanel />
         </TabPanel>
+        {!platform && (
+          <TabPanel id="organization" className="mt-4">
+            <div className="flex flex-col gap-4">
+              <LocationsPanel />
+              <DesignationsPanel />
+            </div>
+          </TabPanel>
+        )}
       </Tabs>
     </div>
   );

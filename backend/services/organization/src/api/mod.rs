@@ -1,6 +1,6 @@
 use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
@@ -23,7 +23,9 @@ mod assets;
 mod billing;
 mod builders;
 mod documents;
+mod locations;
 mod modules;
+mod search;
 mod settings;
 mod support;
 mod tenant;
@@ -236,6 +238,23 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/organization/announcements",
             get(list_tenant_announcements),
         )
+        .route(
+            "/api/v1/organization/locations",
+            get(locations::list_locations).post(locations::create_location),
+        )
+        .route(
+            "/api/v1/organization/locations/{id}",
+            patch(locations::update_location).delete(locations::delete_location),
+        )
+        .route(
+            "/api/v1/organization/designations",
+            get(locations::list_designations).post(locations::create_designation),
+        )
+        .route(
+            "/api/v1/organization/designations/{id}",
+            delete(locations::delete_designation),
+        )
+        .route("/api/v1/organization/search", get(search::global_search))
         .route(
             "/api/v1/organization/modules",
             get(modules::list_tenant_modules),

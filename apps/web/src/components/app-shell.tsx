@@ -38,6 +38,7 @@ import { PREVIEW_ROLES, previewRolePermissions, useTenantPreview } from "@/store
 import { type NavItem, isPlatformWorkspace, titleFor, visibleSectionsForWorkspace, workspaceName } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
 import { AnnouncementBanner } from "@/components/announcement-banner";
+import { GlobalSearch } from "@/components/global-search";
 
 function ThemeToggle() {
   const [dark, setDark] = useState(false);
@@ -445,6 +446,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {pathname !== "/" && <BreadcrumbItem href="/">Home</BreadcrumbItem>}
                   <BreadcrumbItem current>{titleFor(pathname)}</BreadcrumbItem>
                 </Breadcrumb>
+              </div>
+            </div>
+            <div className="hidden min-w-0 flex-1 md:block">
+              <div className="mx-auto w-full max-w-md">
+                <GlobalSearch />
               </div>
             </div>
             <div className="flex items-center gap-2">

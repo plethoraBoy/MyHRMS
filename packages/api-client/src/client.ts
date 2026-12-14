@@ -242,6 +242,31 @@ export interface MilestoneRow {
   created_at: string;
 }
 
+export interface LocationRow {
+  id: string;
+  name: string;
+  code: string;
+  city: string;
+  country_code: string | null;
+  timezone: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DesignationRow {
+  id: string;
+  name: string;
+  level: number | null;
+  created_at: string;
+}
+
+export interface GlobalSearchHit {
+  id: string;
+  label: string;
+  sub: string;
+}
+
 export interface ApprovalInboxItem {
   kind: string;
   id: string;
@@ -1513,6 +1538,37 @@ export const api = {
 
   tenantAnnouncements: () =>
     request<{ data: AnnouncementRow[] }>("/api/v1/organization/announcements"),
+
+  locations: () => request<{ data: LocationRow[] }>("/api/v1/organization/locations"),
+
+  createLocation: (body: {
+    name: string;
+    code: string;
+    city?: string;
+    country_code?: string | null;
+    timezone?: string;
+  }) => request<{ data: LocationRow }>("/api/v1/organization/locations", { method: "POST", body }),
+
+  updateLocation: (
+    id: string,
+    body: { name?: string; city?: string; country_code?: string | null; timezone?: string; is_active?: boolean },
+  ) => request<{ data: LocationRow }>(`/api/v1/organization/locations/${id}`, { method: "PATCH", body }),
+
+  deleteLocation: (id: string) =>
+    request<void>(`/api/v1/organization/locations/${id}`, { method: "DELETE" }),
+
+  designations: () => request<{ data: DesignationRow[] }>("/api/v1/organization/designations"),
+
+  createDesignation: (body: { name: string; level?: number | null }) =>
+    request<{ data: DesignationRow }>("/api/v1/organization/designations", { method: "POST", body }),
+
+  deleteDesignation: (id: string) =>
+    request<void>(`/api/v1/organization/designations/${id}`, { method: "DELETE" }),
+
+  globalSearch: (q: string) =>
+    request<{
+      data: { employees: GlobalSearchHit[]; departments: GlobalSearchHit[]; companies: GlobalSearchHit[] };
+    }>(`/api/v1/organization/search${query({ q })}`),
 
   approvalInbox: () =>
     request<{

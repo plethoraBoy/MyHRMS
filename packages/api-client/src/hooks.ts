@@ -462,6 +462,30 @@ export function usePlatformAnnouncements(enabled = true) {
   });
 }
 
+export function useLocations(enabled = true) {
+  return useQuery({
+    queryKey: ["organization", "locations"],
+    queryFn: () => api.locations(),
+    enabled,
+  });
+}
+
+export function useDesignations(enabled = true) {
+  return useQuery({
+    queryKey: ["organization", "designations"],
+    queryFn: () => api.designations(),
+    enabled,
+  });
+}
+
+export function useGlobalSearch(q: string) {
+  return useQuery({
+    queryKey: ["organization", "search", q],
+    queryFn: () => api.globalSearch(q),
+    enabled: q.trim().length >= 2,
+  });
+}
+
 export function useTenantAnnouncements(enabled = true) {
   return useQuery({
     queryKey: ["tenant", "announcements"],
