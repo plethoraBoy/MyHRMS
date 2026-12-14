@@ -470,6 +470,14 @@ export function useTenantAnnouncements(enabled = true) {
   });
 }
 
+export function useApprovalInbox(enabled = true) {
+  return useQuery({
+    queryKey: ["approvals", "inbox"],
+    queryFn: () => api.approvalInbox(),
+    enabled,
+  });
+}
+
 export function useSessions(enabled = true) {
   return useQuery({ queryKey: ["auth", "sessions"], queryFn: () => api.sessions(), enabled });
 }

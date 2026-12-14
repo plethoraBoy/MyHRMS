@@ -117,6 +117,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/metrics", any(|| async { "hrms_gateway_up 1\n" }))
         .route("/openapi.json", axum::routing::get(openapi_aggregate))
         .route("/api/openapi.json", axum::routing::get(openapi_aggregate))
+        .route("/api/v1/approvals/inbox", axum::routing::get(approval_inbox))
         .route("/", any(proxy))
         .route("/{*path}", any(proxy))
         .with_state(state)
@@ -475,6 +476,172 @@ async fn openapi_aggregate(
     axum::Json(merge_specs(specs, &unavailable)).into_response()
 }
 
+/// Unified approval inbox: fan out to the domain services' own scoped list
+/// endpoints with the caller's token, so every item returned is one the
+/// caller is already authorized to see (and act on in the owning module).
+/// Sources that fail are reported in `unavailable`, never silently dropped.
+async fn approval_inbox(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    let authorization = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| v.starts_with("Bearer "))
+        .map(str::to_owned);
+    let Some(authorization) = authorization else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(serde_json::json!({
+                "error": { "code": "AUTH_REQUIRED", "message": "authentication required" }
+            })),
+        )
+            .into_response();
+    };
+    if let Err(response) = rate_limit(&state, peer.ip().to_string()).await {
+        return response;
+    }
+    // (kind, gateway route key, scoped pending-list path, module page href)
+    const SOURCES: &[(&str, &str, &str, &str)] = &[
+        (
+            "leave",
+            "leave",
+            "/api/v1/leave/applications?status=pending&per_page=50",
+            "/leave",
+        ),
+        (
+            "attendance_correction",
+            "attendance",
+            "/api/v1/attendance/corrections?status=pending&per_page=50",
+            "/attendance",
+        ),
+        (
+            "expense",
+            "expenses",
+            "/api/v1/expenses/claims?status=submitted&per_page=50",
+            "/expenses",
+        ),
+    ];
+    let mut handles = Vec::with_capacity(SOURCES.len());
+    for (kind, key, path, href) in SOURCES {
+        let base = state
+            .routes
+            .iter()
+            .find(|(prefix, _)| prefix == key)
+            .map(|(_, url)| url.clone());
+        let http = state.http.clone();
+        let authorization = authorization.clone();
+        let kind = *kind;
+        let path = *path;
+        let href = *href;
+        handles.push(tokio::spawn(async move {
+            let Some(base) = base else { return (kind, None) };
+            let fetched = tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                http.get(format!("{base}{path}"))
+                    .header("authorization", authorization)
+                    .send(),
+            )
+            .await;
+            let items = match fetched {
+                Ok(Ok(resp)) if resp.status().is_success() => resp
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()
+                    .and_then(|body| body.get("data").and_then(|d| d.as_array()).cloned()),
+                _ => None,
+            };
+            let normalized = items.map(|rows| {
+                rows.iter()
+                    .filter_map(|row| normalize_approval(kind, href, row))
+                    .collect::<Vec<_>>()
+            });
+            (kind, normalized)
+        }));
+    }
+    let mut items: Vec<serde_json::Value> = Vec::new();
+    let mut counts = serde_json::Map::new();
+    let mut unavailable: Vec<&str> = Vec::new();
+    for handle in handles {
+        match handle.await {
+            Ok((kind, Some(rows))) => {
+                counts.insert(kind.to_string(), serde_json::json!(rows.len()));
+                items.extend(rows);
+            }
+            Ok((kind, None)) => unavailable.push(kind),
+            Err(_) => unavailable.push("unknown"),
+        }
+    }
+    items.sort_by(|a, b| {
+        let ca = a.get("created_at").and_then(|v| v.as_str()).unwrap_or("");
+        let cb = b.get("created_at").and_then(|v| v.as_str()).unwrap_or("");
+        cb.cmp(ca)
+    });
+    axum::Json(serde_json::json!({
+        "data": { "items": items, "counts": counts, "unavailable": unavailable }
+    }))
+    .into_response()
+}
+
+fn normalize_approval(
+    kind: &str,
+    href: &str,
+    row: &serde_json::Value,
+) -> Option<serde_json::Value> {
+    let id = row.get("id")?.as_str()?;
+    let text = |field: &str| row.get(field).and_then(|v| v.as_str()).unwrap_or("");
+    // Decimal fields may serialize as strings or numbers depending on the
+    // owning service's DTO; accept both for display fields.
+    let num = |field: &str| match row.get(field) {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(v @ serde_json::Value::Number(_)) => v.to_string(),
+        _ => "?".to_string(),
+    };
+    let (title, subtitle) = match kind {
+        "leave" => (
+            "Leave request".to_string(),
+            format!(
+                "{} → {} · {} day(s){}",
+                text("start_date"),
+                text("end_date"),
+                num("days"),
+                if text("reason").is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", text("reason"))
+                }
+            ),
+        ),
+        "attendance_correction" => (
+            "Attendance correction".to_string(),
+            if text("reason").is_empty() {
+                format!("{} → {}", text("requested_in"), text("requested_out"))
+            } else {
+                text("reason").to_string()
+            },
+        ),
+        "expense" => (
+            if text("title").is_empty() {
+                "Expense claim".to_string()
+            } else {
+                text("title").to_string()
+            },
+            format!("{} {}", text("currency"), num("total_amount")),
+        ),
+        _ => return None,
+    };
+    Some(serde_json::json!({
+        "kind": kind,
+        "id": id,
+        "title": title,
+        "subtitle": subtitle,
+        "employee_id": row.get("employee_id"),
+        "created_at": row.get("created_at"),
+        "href": href,
+    }))
+}
+
 /// Merge per-service OpenAPI documents: paths are disjoint (each path starts
 /// with its domain prefix), shared component schemas are identical by
 /// construction and the first one wins.
@@ -603,6 +770,28 @@ mod tests {
             resolve_route(&r, "/platform/api/v1/tenants2"),
             Some(("http://org:8082".into(), "/api/v1/platform/tenants2".into()))
         );
+    }
+
+    #[test]
+    fn normalize_approval_shapes_each_kind() {
+        let leave = serde_json::json!({
+            "id": "abc", "employee_id": "emp-1", "start_date": "2026-12-21",
+            "end_date": "2026-12-24", "days": 4, "reason": "Family", "created_at": "2026-12-15T00:00:00Z"
+        });
+        let item = normalize_approval("leave", "/leave", &leave).unwrap();
+        assert_eq!(item["title"], "Leave request");
+        assert_eq!(item["subtitle"], "2026-12-21 → 2026-12-24 · 4 day(s) · Family");
+        assert_eq!(item["href"], "/leave");
+
+        let expense = serde_json::json!({
+            "id": "exp-1", "title": "Taxi", "currency": "INR", "total_amount": "250.00",
+            "created_at": "2026-12-14T00:00:00Z"
+        });
+        let item = normalize_approval("expense", "/expenses", &expense).unwrap();
+        assert_eq!(item["title"], "Taxi");
+        assert_eq!(item["subtitle"], "INR 250.00");
+
+        assert!(normalize_approval("leave", "/leave", &serde_json::json!({"no_id": 1})).is_none());
     }
 
     #[test]

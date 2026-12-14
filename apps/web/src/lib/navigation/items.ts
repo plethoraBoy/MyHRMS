@@ -5,6 +5,7 @@ import {
   RiBuilding2Line,
   RiBarChartLine,
   RiCalendarCheckLine,
+  RiCheckDoubleLine,
   RiCalendarLine,
   RiComputerLine,
   RiFlowChart,
@@ -73,6 +74,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/attendance", label: "Attendance", icon: RiTimeLine, permission: PERMISSIONS.attendanceView, tenantOnly: true },
       { href: "/leave", label: "Leave", icon: RiCalendarCheckLine, permission: PERMISSIONS.leaveView, tenantOnly: true },
+      { href: "/approvals", label: "Approvals", icon: RiCheckDoubleLine, permission: PERMISSIONS.leaveApprove, tenantOnly: true },
       { href: "/calendar", label: "Calendar", icon: RiCalendarLine, permission: PERMISSIONS.leaveView, tenantOnly: true },
       { href: "/performance", label: "Performance", icon: RiUserStarLine, permission: PERMISSIONS.performanceView, tenantOnly: true },
       { href: "/learning", label: "Learning", icon: RiBookOpenLine, permission: PERMISSIONS.learningView, tenantOnly: true },

@@ -199,6 +199,16 @@ export interface LoginResponse {
   permissions: string[];
 }
 
+export interface ApprovalInboxItem {
+  kind: string;
+  id: string;
+  title: string;
+  subtitle: string;
+  employee_id: string | null;
+  created_at: string | null;
+  href: string;
+}
+
 export const api = {
   login: (body: { tenant_slug: string; email: string; password: string; totp_code?: string }) =>
     request<{ data: LoginResponse }>("/api/v1/auth/login", { method: "POST", body }),
@@ -1460,6 +1470,11 @@ export const api = {
 
   tenantAnnouncements: () =>
     request<{ data: AnnouncementRow[] }>("/api/v1/organization/announcements"),
+
+  approvalInbox: () =>
+    request<{
+      data: { items: ApprovalInboxItem[]; counts: Record<string, number>; unavailable: string[] };
+    }>("/api/v1/approvals/inbox"),
 
   putTenantSettings: (values: Record<string, string>) =>
     request<{ data: Record<string, string> }>("/api/v1/organization/settings", {
