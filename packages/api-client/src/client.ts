@@ -199,6 +199,49 @@ export interface LoginResponse {
   permissions: string[];
 }
 
+export interface ProjectRow {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  status: string;
+  owner_employee_id: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  budget_amount: string | null;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskRow {
+  id: string;
+  project_id: string;
+  title: string;
+  description: string;
+  status: string;
+  assignee_employee_id: string | null;
+  due_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectMemberRow {
+  project_id: string;
+  employee_id: string;
+  role: string;
+  created_at: string;
+}
+
+export interface MilestoneRow {
+  id: string;
+  project_id: string;
+  title: string;
+  due_date: string | null;
+  done: boolean;
+  created_at: string;
+}
+
 export interface ApprovalInboxItem {
   kind: string;
   id: string;
@@ -1475,6 +1518,84 @@ export const api = {
     request<{
       data: { items: ApprovalInboxItem[]; counts: Record<string, number>; unavailable: string[] };
     }>("/api/v1/approvals/inbox"),
+
+  projects: (status?: string) =>
+    request<{ data: ProjectRow[] }>(`/api/v1/projects${query({ status: status ?? undefined, page: 1, per_page: 100 })}`),
+
+  project: (id: string) => request<{ data: ProjectRow }>(`/api/v1/projects/${id}`),
+
+  createProject: (body: {
+    code: string;
+    name: string;
+    description?: string;
+    owner_employee_id?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    budget_amount?: string | null;
+    currency?: string;
+  }) => request<{ data: ProjectRow }>("/api/v1/projects", { method: "POST", body }),
+
+  updateProject: (
+    id: string,
+    body: {
+      name?: string;
+      description?: string;
+      status?: string;
+      owner_employee_id?: string | null;
+      start_date?: string | null;
+      end_date?: string | null;
+      budget_amount?: string | null;
+      currency?: string;
+    },
+  ) => request<{ data: ProjectRow }>(`/api/v1/projects/${id}`, { method: "PATCH", body }),
+
+  projectTasks: (projectId: string) =>
+    request<{ data: TaskRow[] }>(`/api/v1/projects/${projectId}/tasks`),
+
+  createTask: (
+    projectId: string,
+    body: { title: string; description?: string; assignee_employee_id?: string | null; due_date?: string | null },
+  ) => request<{ data: TaskRow }>(`/api/v1/projects/${projectId}/tasks`, { method: "POST", body }),
+
+  updateTask: (
+    projectId: string,
+    taskId: string,
+    body: {
+      title?: string;
+      description?: string;
+      status?: string;
+      assignee_employee_id?: string | null;
+      due_date?: string | null;
+    },
+  ) => request<{ data: TaskRow }>(`/api/v1/projects/${projectId}/tasks/${taskId}`, { method: "PATCH", body }),
+
+  deleteTask: (projectId: string, taskId: string) =>
+    request<void>(`/api/v1/projects/${projectId}/tasks/${taskId}`, { method: "DELETE" }),
+
+  projectMembers: (projectId: string) =>
+    request<{ data: ProjectMemberRow[] }>(`/api/v1/projects/${projectId}/members`),
+
+  addProjectMember: (projectId: string, body: { employee_id: string; role?: string }) =>
+    request<{ data: ProjectMemberRow }>(`/api/v1/projects/${projectId}/members`, { method: "POST", body }),
+
+  removeProjectMember: (projectId: string, employeeId: string) =>
+    request<void>(`/api/v1/projects/${projectId}/members/${employeeId}`, { method: "DELETE" }),
+
+  projectMilestones: (projectId: string) =>
+    request<{ data: MilestoneRow[] }>(`/api/v1/projects/${projectId}/milestones`),
+
+  createMilestone: (projectId: string, body: { title: string; due_date?: string | null }) =>
+    request<{ data: MilestoneRow }>(`/api/v1/projects/${projectId}/milestones`, { method: "POST", body }),
+
+  updateMilestone: (
+    projectId: string,
+    milestoneId: string,
+    body: { title?: string; due_date?: string | null; done?: boolean },
+  ) =>
+    request<{ data: MilestoneRow }>(`/api/v1/projects/${projectId}/milestones/${milestoneId}`, {
+      method: "PATCH",
+      body,
+    }),
 
   putTenantSettings: (values: Record<string, string>) =>
     request<{ data: Record<string, string> }>("/api/v1/organization/settings", {

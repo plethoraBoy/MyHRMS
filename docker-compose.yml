@@ -102,6 +102,7 @@ services:
       EXPENSE_URL: http://expense:8091
       SERVICEDESK_URL: http://servicedesk:8092
       ONBOARDING_URL: http://onboarding:8093
+      PROJECTS_URL: http://projects:8094
     depends_on:
       redis: { condition: service_healthy }
       auth: { condition: service_started }
@@ -117,6 +118,7 @@ services:
       expense: { condition: service_started }
       servicedesk: { condition: service_started }
       onboarding: { condition: service_started }
+      projects: { condition: service_started }
     ports: ["8080:8080"]
 
   notification:
@@ -222,6 +224,16 @@ services:
       postgres: { condition: service_healthy }
       employee: { condition: service_started }
     ports: ["8093:8093"]
+
+  projects:
+    build: { context: ./backend, dockerfile: services/projects/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${PROJECTS_ADDR:-0.0.0.0:8094}
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8094:8094"]
 
 volumes:
   postgres_data:

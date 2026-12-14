@@ -843,6 +843,7 @@ pub fn module_for_path(path: &str) -> Option<&'static str> {
             }
         }
         "onboarding" => "onboarding",
+        "projects" => "projects",
         "notifications" => "notifications",
         "assets" => "assets",
         "workforce" => "workforce",
@@ -1075,6 +1076,10 @@ mod entitlement_tests {
         assert_eq!(
             module_for_path("/api/v1/organizations/123/departments"),
             Some("organization")
+        );
+        assert_eq!(
+            module_for_path("/api/v1/projects/abc/tasks"),
+            Some("projects")
         );
         // Identity routes stay reachable regardless of entitlements.
         assert!(!entitlement_checkable("/api/v1/sessions"));

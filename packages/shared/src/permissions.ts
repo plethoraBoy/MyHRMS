@@ -50,6 +50,8 @@ export const PERMISSIONS = {
   serviceDeskManage: "servicedesk.manage",
   onboardingView: "onboarding.view",
   onboardingManage: "onboarding.manage",
+  projectsView: "projects.view",
+  projectsManage: "projects.manage",
   accessManage: "auth.access.manage",
   auditView: "audit.view",
   reportsExport: "reports.export",

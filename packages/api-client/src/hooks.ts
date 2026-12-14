@@ -478,6 +478,38 @@ export function useApprovalInbox(enabled = true) {
   });
 }
 
+export function useProjects(enabled = true) {
+  return useQuery({
+    queryKey: ["projects"],
+    queryFn: () => api.projects(),
+    enabled,
+  });
+}
+
+export function useProjectTasks(projectId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["projects", projectId, "tasks"],
+    queryFn: () => api.projectTasks(projectId ?? ""),
+    enabled: enabled && Boolean(projectId),
+  });
+}
+
+export function useProjectMembers(projectId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["projects", projectId, "members"],
+    queryFn: () => api.projectMembers(projectId ?? ""),
+    enabled: enabled && Boolean(projectId),
+  });
+}
+
+export function useProjectMilestones(projectId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["projects", projectId, "milestones"],
+    queryFn: () => api.projectMilestones(projectId ?? ""),
+    enabled: enabled && Boolean(projectId),
+  });
+}
+
 export function useSessions(enabled = true) {
   return useQuery({ queryKey: ["auth", "sessions"], queryFn: () => api.sessions(), enabled });
 }

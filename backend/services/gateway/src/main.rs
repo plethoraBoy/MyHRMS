@@ -74,6 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "onboarding",
                 env_or("ONBOARDING_URL", "http://onboarding:8093"),
             ),
+            ("projects", env_or("PROJECTS_URL", "http://projects:8094")),
             // Expansion modules hosted by the organization service.
             ("assets", env_or("ORG_URL", "http://organization:8082")),
             ("workforce", env_or("ORG_URL", "http://organization:8082")),
@@ -117,7 +118,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/metrics", any(|| async { "hrms_gateway_up 1\n" }))
         .route("/openapi.json", axum::routing::get(openapi_aggregate))
         .route("/api/openapi.json", axum::routing::get(openapi_aggregate))
-        .route("/api/v1/approvals/inbox", axum::routing::get(approval_inbox))
+        .route(
+            "/api/v1/approvals/inbox",
+            axum::routing::get(approval_inbox),
+        )
         .route("/", any(proxy))
         .route("/{*path}", any(proxy))
         .with_state(state)
@@ -422,6 +426,7 @@ const DOC_SOURCES: &[(&str, &str)] = &[
     ("expenses", "/api/v1/expenses/openapi.json"),
     ("servicedesk", "/api/v1/servicedesk/openapi.json"),
     ("onboarding", "/api/v1/onboarding/openapi.json"),
+    ("projects", "/api/v1/projects/openapi.json"),
 ];
 
 async fn openapi_aggregate(
@@ -536,7 +541,9 @@ async fn approval_inbox(
         let path = *path;
         let href = *href;
         handles.push(tokio::spawn(async move {
-            let Some(base) = base else { return (kind, None) };
+            let Some(base) = base else {
+                return (kind, None);
+            };
             let fetched = tokio::time::timeout(
                 std::time::Duration::from_secs(3),
                 http.get(format!("{base}{path}"))
@@ -780,7 +787,10 @@ mod tests {
         });
         let item = normalize_approval("leave", "/leave", &leave).unwrap();
         assert_eq!(item["title"], "Leave request");
-        assert_eq!(item["subtitle"], "2026-12-21 → 2026-12-24 · 4 day(s) · Family");
+        assert_eq!(
+            item["subtitle"],
+            "2026-12-21 → 2026-12-24 · 4 day(s) · Family"
+        );
         assert_eq!(item["href"], "/leave");
 
         let expense = serde_json::json!({

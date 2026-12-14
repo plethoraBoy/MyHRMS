@@ -42,5 +42,7 @@ services:
     ports: !reset []
   onboarding:
     ports: !reset []
+  projects:
+    ports: !reset []
   gateway:
     ports: !override ["8080:8080"]

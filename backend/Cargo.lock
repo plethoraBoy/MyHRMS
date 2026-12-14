@@ -1244,6 +1244,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "hrms-projects"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "hrms-common",
+ "hrms-database",
+ "hrms-security",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "hrms-recruitment"
 version = "0.1.0"
 dependencies = [
