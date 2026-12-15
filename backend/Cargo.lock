@@ -1016,6 +1016,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hrms-communications"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "hrms-common",
+ "hrms-connect",
+ "hrms-database",
+ "hrms-notification",
+ "hrms-security",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "hrms-connect"
 version = "0.1.0"
 dependencies = [
@@ -1089,6 +1110,27 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "hrms-finance-payroll"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "hrms-common",
+ "hrms-database",
+ "hrms-expense",
+ "hrms-payroll",
+ "hrms-security",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "uuid",
@@ -1243,6 +1285,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "hrms-people-workforce"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "hrms-attendance",
+ "hrms-common",
+ "hrms-database",
+ "hrms-employee",
+ "hrms-leave",
+ "hrms-onboarding",
+ "hrms-security",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "hrms-performance"
 version = "0.1.0"
 dependencies = [
@@ -1335,6 +1400,50 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "hrms-talent-hiring"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "hrms-common",
+ "hrms-database",
+ "hrms-learning",
+ "hrms-performance",
+ "hrms-recruitment",
+ "hrms-security",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "hrms-work-management"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "hrms-common",
+ "hrms-database",
+ "hrms-projects",
+ "hrms-security",
+ "hrms-servicedesk",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "uuid",

@@ -27,6 +27,14 @@ services:
       timeout: 3s
       retries: 10
 
+  # Deployables (8 incl. gateway): gateway, auth (identity-access),
+  # organization (platform control plane), people-workforce,
+  # talent-hiring, finance-payroll, work-management, communications.
+  # The former per-domain services (employee, leave, attendance,
+  # onboarding, recruitment, performance, learning, payroll, expense,
+  # projects, servicedesk, notification, connect) are internal modules
+  # of the merged binaries; their public routes are unchanged.
+
   auth:
     build: { context: ./backend, dockerfile: services/auth/Dockerfile }
     env_file: .env
@@ -54,31 +62,67 @@ services:
       postgres: { condition: service_healthy }
     ports: ["8082:8082"]
 
-  employee:
-    build: { context: ./backend, dockerfile: services/employee/Dockerfile }
+  people-workforce:
+    build: { context: ./backend, dockerfile: services/people-workforce/Dockerfile }
     env_file: .env
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${EMPLOYEE_ADDR:-0.0.0.0:8083}
+      BIND_ADDR: ${PEOPLE_ADDR:-0.0.0.0:8083}
       AUTH_URL: http://auth:8081
       ORG_URL: http://organization:8082
+      EMPLOYEE_URL: http://people-workforce:8083
+      LEAVE_URL: http://people-workforce:8083
     depends_on:
       postgres: { condition: service_healthy }
       auth: { condition: service_started }
       organization: { condition: service_started }
     ports: ["8083:8083"]
 
-  leave:
-    build: { context: ./backend, dockerfile: services/leave/Dockerfile }
+  talent-hiring:
+    build: { context: ./backend, dockerfile: services/talent-hiring/Dockerfile }
     env_file: .env
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${LEAVE_ADDR:-0.0.0.0:8084}
-      EMPLOYEE_URL: http://employee:8083
+      BIND_ADDR: ${TALENT_ADDR:-0.0.0.0:8088}
+      EMPLOYEE_URL: http://people-workforce:8083
     depends_on:
       postgres: { condition: service_healthy }
-      employee: { condition: service_started }
-    ports: ["8084:8084"]
+      people-workforce: { condition: service_started }
+    ports: ["8088:8088"]
+
+  finance-payroll:
+    build: { context: ./backend, dockerfile: services/finance-payroll/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${FINANCE_ADDR:-0.0.0.0:8087}
+      EMPLOYEE_URL: http://people-workforce:8083
+    depends_on:
+      postgres: { condition: service_healthy }
+      people-workforce: { condition: service_started }
+    ports: ["8087:8087"]
+
+  work-management:
+    build: { context: ./backend, dockerfile: services/work-management/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${WORK_ADDR:-0.0.0.0:8094}
+      EMPLOYEE_URL: http://people-workforce:8083
+    depends_on:
+      postgres: { condition: service_healthy }
+      people-workforce: { condition: service_started }
+    ports: ["8094:8094"]
+
+  communications:
+    build: { context: ./backend, dockerfile: services/communications/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${COMMS_ADDR:-0.0.0.0:8085}
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8085:8085"]
 
   gateway:
     build: { context: ./backend, dockerfile: services/gateway/Dockerfile }
@@ -91,161 +135,21 @@ services:
       REDIS_URL: redis://redis:6379
       AUTH_URL: http://auth:8081
       ORG_URL: http://organization:8082
-      EMPLOYEE_URL: http://employee:8083
-      LEAVE_URL: http://leave:8084
-      NOTIFICATION_URL: http://notification:8085
-      ATTENDANCE_URL: http://attendance:8086
-      PAYROLL_URL: http://payroll:8087
-      RECRUITMENT_URL: http://recruitment:8088
-      PERFORMANCE_URL: http://performance:8089
-      LEARNING_URL: http://learning:8090
-      EXPENSE_URL: http://expense:8091
-      SERVICEDESK_URL: http://servicedesk:8092
-      ONBOARDING_URL: http://onboarding:8093
-      PROJECTS_URL: http://projects:8094
-      CONNECT_URL: http://connect:8095
+      PEOPLE_URL: http://people-workforce:8083
+      COMMS_URL: http://communications:8085
+      FINANCE_URL: http://finance-payroll:8087
+      TALENT_URL: http://talent-hiring:8088
+      WORK_URL: http://work-management:8094
     depends_on:
       redis: { condition: service_healthy }
       auth: { condition: service_started }
       organization: { condition: service_started }
-      employee: { condition: service_started }
-      leave: { condition: service_started }
-      notification: { condition: service_started }
-      attendance: { condition: service_started }
-      payroll: { condition: service_started }
-      recruitment: { condition: service_started }
-      performance: { condition: service_started }
-      learning: { condition: service_started }
-      expense: { condition: service_started }
-      servicedesk: { condition: service_started }
-      onboarding: { condition: service_started }
-      projects: { condition: service_started }
-      connect: { condition: service_started }
+      people-workforce: { condition: service_started }
+      talent-hiring: { condition: service_started }
+      finance-payroll: { condition: service_started }
+      work-management: { condition: service_started }
+      communications: { condition: service_started }
     ports: ["8080:8080"]
-
-  notification:
-    build: { context: ./backend, dockerfile: services/notification/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${NOTIFICATION_ADDR:-0.0.0.0:8085}
-    depends_on:
-      postgres: { condition: service_healthy }
-    ports: ["8085:8085"]
-
-  attendance:
-    build: { context: ./backend, dockerfile: services/attendance/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${ATTENDANCE_ADDR:-0.0.0.0:8086}
-      EMPLOYEE_URL: http://employee:8083
-    depends_on:
-      postgres: { condition: service_healthy }
-      employee: { condition: service_started }
-    ports: ["8086:8086"]
-
-  payroll:
-    build: { context: ./backend, dockerfile: services/payroll/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${PAYROLL_ADDR:-0.0.0.0:8087}
-      EMPLOYEE_URL: http://employee:8083
-    depends_on:
-      postgres: { condition: service_healthy }
-      employee: { condition: service_started }
-    ports: ["8087:8087"]
-
-  recruitment:
-    build: { context: ./backend, dockerfile: services/recruitment/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${RECRUITMENT_ADDR:-0.0.0.0:8088}
-    depends_on:
-      postgres: { condition: service_healthy }
-    ports: ["8088:8088"]
-
-  performance:
-    build: { context: ./backend, dockerfile: services/performance/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${PERFORMANCE_ADDR:-0.0.0.0:8089}
-      EMPLOYEE_URL: http://employee:8083
-    depends_on:
-      postgres: { condition: service_healthy }
-      employee: { condition: service_started }
-    ports: ["8089:8089"]
-
-  learning:
-    build: { context: ./backend, dockerfile: services/learning/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${LEARNING_ADDR:-0.0.0.0:8090}
-      EMPLOYEE_URL: http://employee:8083
-    depends_on:
-      postgres: { condition: service_healthy }
-      employee: { condition: service_started }
-    ports: ["8090:8090"]
-
-  expense:
-    build: { context: ./backend, dockerfile: services/expense/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${EXPENSE_ADDR:-0.0.0.0:8091}
-      EMPLOYEE_URL: http://employee:8083
-    depends_on:
-      postgres: { condition: service_healthy }
-      employee: { condition: service_started }
-    ports: ["8091:8091"]
-
-  servicedesk:
-    build: { context: ./backend, dockerfile: services/servicedesk/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${SERVICEDESK_ADDR:-0.0.0.0:8092}
-      EMPLOYEE_URL: http://employee:8083
-    depends_on:
-      postgres: { condition: service_healthy }
-      employee: { condition: service_started }
-    ports: ["8092:8092"]
-
-  onboarding:
-    build: { context: ./backend, dockerfile: services/onboarding/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${ONBOARDING_ADDR:-0.0.0.0:8093}
-      EMPLOYEE_URL: http://employee:8083
-    depends_on:
-      postgres: { condition: service_healthy }
-      employee: { condition: service_started }
-    ports: ["8093:8093"]
-
-  projects:
-    build: { context: ./backend, dockerfile: services/projects/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${PROJECTS_ADDR:-0.0.0.0:8094}
-    depends_on:
-      postgres: { condition: service_healthy }
-    ports: ["8094:8094"]
-
-  connect:
-    build: { context: ./backend, dockerfile: services/connect/Dockerfile }
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
-      BIND_ADDR: ${CONNECT_ADDR:-0.0.0.0:8095}
-    depends_on:
-      postgres: { condition: service_healthy }
-    ports: ["8095:8095"]
 
 volumes:
   postgres_data:

@@ -69,6 +69,11 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/internal/users` |
 | DELETE | `/internal/users/{id}` |
 
+## communications (`communications`) — 0 operations, 0 internal
+
+| Method | Path | Handler | Required permissions |
+|---|---|---|---|
+
 ## MyHRMS Connect (`connect`) — 14 operations, 0 internal
 
 | Method | Path | Handler | Required permissions |
@@ -135,6 +140,11 @@ Internal (token-protected, excluded from OpenAPI):
 | GET | `/api/v1/expenses/travel` | `list_travel` | expense.view |
 | POST | `/api/v1/expenses/travel` | `create_travel` | expense.submit |
 | POST | `/api/v1/expenses/travel/{id}/status` | `set_travel_status` | expense.view |
+
+## finance-payroll (`finance-payroll`) — 0 operations, 0 internal
+
+| Method | Path | Handler | Required permissions |
+|---|---|---|---|
 
 ## Learning (`learning`) — 13 operations, 0 internal
 
@@ -207,7 +217,7 @@ Internal (token-protected, excluded from OpenAPI):
 | GET | `/api/v1/onboarding/templates` | `list_templates` | onboarding.view |
 | POST | `/api/v1/onboarding/templates` | `create_template` | onboarding.manage |
 
-## Organization & Platform (`organization`) — 200 operations, 2 internal
+## Organization & Platform (`organization`) — 168 operations, 2 internal
 
 | Method | Path | Handler | Required permissions |
 |---|---|---|---|
@@ -230,28 +240,9 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/api/v1/ai/skills-gap` | `skills_gap` | ai.use, performance.view |
 | POST | `/api/v1/ai/survey-sentiment` | `survey_sentiment` | ai.use, engagement.manage |
 | POST | `/api/v1/ai/workflow-suggest` | `workflow_suggest` | ai.use |
-| GET | `/api/v1/assets` | `list_assets` | asset.view |
-| POST | `/api/v1/assets` | `create_asset` | asset.manage |
-| GET | `/api/v1/assets/{id}` | `get_asset` | asset.view |
-| POST | `/api/v1/assets/{id}/assign` | `assign_asset` | asset.manage |
-| GET | `/api/v1/assets/{id}/assignments` | `list_asset_assignments` | asset.view |
-| POST | `/api/v1/assets/{id}/return` | `return_asset` | asset.manage |
-| POST | `/api/v1/assets/{id}/status` | `set_asset_status` | asset.manage |
 | GET | `/api/v1/dashboards` | `list_dashboards` | reports.export |
 | POST | `/api/v1/dashboards` | `create_dashboard` | reports.export |
 | POST | `/api/v1/dashboards/{id}/execute` | `execute_dashboard` | reports.export |
-| GET | `/api/v1/documents` | `list_documents` | documents.view |
-| POST | `/api/v1/documents` | `create_document` | documents.manage |
-| GET | `/api/v1/documents/signature-requests/mine` | `my_signature_requests` | authenticated |
-| POST | `/api/v1/documents/signature-requests/{id}/respond` | `respond_signature` | authenticated |
-| GET | `/api/v1/documents/templates` | `list_templates` | documents.view |
-| POST | `/api/v1/documents/templates` | `create_template` | documents.manage |
-| POST | `/api/v1/documents/templates/{id}/generate` | `generate_from_template` | documents.manage |
-| GET | `/api/v1/documents/{id}/signature-requests` | `list_signature_requests` | authenticated |
-| POST | `/api/v1/documents/{id}/signature-requests` | `create_signature_request` | documents.manage |
-| GET | `/api/v1/documents/{id}/versions` | `list_versions` | documents.view |
-| POST | `/api/v1/documents/{id}/versions` | `add_version` | documents.manage |
-| GET | `/api/v1/documents/{id}/versions/{version}/content` | `download_version` | documents.view |
 | GET | `/api/v1/forms` | `list_forms` | documents.view |
 | POST | `/api/v1/forms` | `create_form` | documents.manage |
 | GET | `/api/v1/forms/{id}/submissions` | `list_submissions` | documents.manage |
@@ -261,13 +252,6 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/api/v1/organization/companies` | `create_company` | organization.manage |
 | GET | `/api/v1/organization/departments` | `list_departments` | employee.view |
 | POST | `/api/v1/organization/departments` | `create_department` | organization.manage |
-| GET | `/api/v1/organization/designations` | `list_designations` | employee.view |
-| POST | `/api/v1/organization/designations` | `create_designation` | organization.manage |
-| DELETE | `/api/v1/organization/designations/{id}` | `delete_designation` | organization.manage |
-| GET | `/api/v1/organization/locations` | `list_locations` | employee.view |
-| POST | `/api/v1/organization/locations` | `create_location` | organization.manage |
-| PATCH | `/api/v1/organization/locations/{id}` | `update_location` | organization.manage |
-| DELETE | `/api/v1/organization/locations/{id}` | `delete_location` | organization.manage |
 | POST | `/api/v1/organization/module-requests` | `create_module_request` | organization.manage |
 | GET | `/api/v1/organization/modules` | `list_tenant_modules` | organization.manage |
 | GET | `/api/v1/organization/search` | `global_search` | employee.view |
@@ -405,12 +389,6 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/api/v1/workflows` | `create_workflow` | documents.manage |
 | POST | `/api/v1/workflows/{id}/instances` | `start_instance` | documents.view |
 | POST | `/api/v1/workflows/{id}/publish` | `publish_workflow` | documents.manage |
-| GET | `/api/v1/workforce/contractors` | `list_contractors` | workforce.view |
-| POST | `/api/v1/workforce/contractors` | `create_contractor` | workforce.manage |
-| POST | `/api/v1/workforce/contractors/{id}/status` | `set_contractor_status` | workforce.manage |
-| GET | `/api/v1/workforce/positions` | `list_positions` | workforce.view |
-| POST | `/api/v1/workforce/positions` | `create_position` | workforce.manage |
-| PATCH | `/api/v1/workforce/positions/{id}` | `update_position` | workforce.manage |
 
 Internal (token-protected, excluded from OpenAPI):
 
@@ -450,6 +428,24 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/api/v1/payroll/salaries` | `create_salary` | payroll.manage |
 | GET | `/api/v1/payroll/statutory-settings` | `list_statutory` | payroll.settings |
 | POST | `/api/v1/payroll/statutory-settings` | `upsert_statutory` | payroll.settings |
+
+## people-workforce (`people-workforce`) — 13 operations, 0 internal
+
+| Method | Path | Handler | Required permissions |
+|---|---|---|---|
+| GET | `/api/v1/organization/designations` | `list_designations` | employee.view |
+| POST | `/api/v1/organization/designations` | `create_designation` | organization.manage |
+| DELETE | `/api/v1/organization/designations/{id}` | `delete_designation` | organization.manage |
+| GET | `/api/v1/organization/locations` | `list_locations` | employee.view |
+| POST | `/api/v1/organization/locations` | `create_location` | organization.manage |
+| PATCH | `/api/v1/organization/locations/{id}` | `update_location` | organization.manage |
+| DELETE | `/api/v1/organization/locations/{id}` | `delete_location` | organization.manage |
+| GET | `/api/v1/workforce/contractors` | `list_contractors` | workforce.view |
+| POST | `/api/v1/workforce/contractors` | `create_contractor` | workforce.manage |
+| POST | `/api/v1/workforce/contractors/{id}/status` | `set_contractor_status` | workforce.manage |
+| GET | `/api/v1/workforce/positions` | `list_positions` | workforce.view |
+| POST | `/api/v1/workforce/positions` | `create_position` | workforce.manage |
+| PATCH | `/api/v1/workforce/positions/{id}` | `update_position` | workforce.manage |
 
 ## Performance (`performance`) — 28 operations, 0 internal
 
@@ -540,6 +536,35 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/api/v1/servicedesk/tickets/{id}/assign` | `assign` | servicedesk.manage |
 | POST | `/api/v1/servicedesk/tickets/{id}/comments` | `add_comment` | servicedesk.view |
 | POST | `/api/v1/servicedesk/tickets/{id}/status` | `set_status` | servicedesk.view |
+
+## talent-hiring (`talent-hiring`) — 0 operations, 0 internal
+
+| Method | Path | Handler | Required permissions |
+|---|---|---|---|
+
+## work-management (`work-management`) — 19 operations, 0 internal
+
+| Method | Path | Handler | Required permissions |
+|---|---|---|---|
+| GET | `/api/v1/assets` | `list_assets` | asset.view |
+| POST | `/api/v1/assets` | `create_asset` | asset.manage |
+| GET | `/api/v1/assets/{id}` | `get_asset` | asset.view |
+| POST | `/api/v1/assets/{id}/assign` | `assign_asset` | asset.manage |
+| GET | `/api/v1/assets/{id}/assignments` | `list_asset_assignments` | asset.view |
+| POST | `/api/v1/assets/{id}/return` | `return_asset` | asset.manage |
+| POST | `/api/v1/assets/{id}/status` | `set_asset_status` | asset.manage |
+| GET | `/api/v1/documents` | `list_documents` | documents.view |
+| POST | `/api/v1/documents` | `create_document` | documents.manage |
+| GET | `/api/v1/documents/signature-requests/mine` | `my_signature_requests` | authenticated |
+| POST | `/api/v1/documents/signature-requests/{id}/respond` | `respond_signature` | authenticated |
+| GET | `/api/v1/documents/templates` | `list_templates` | documents.view |
+| POST | `/api/v1/documents/templates` | `create_template` | documents.manage |
+| POST | `/api/v1/documents/templates/{id}/generate` | `generate_from_template` | documents.manage |
+| GET | `/api/v1/documents/{id}/signature-requests` | `list_signature_requests` | authenticated |
+| POST | `/api/v1/documents/{id}/signature-requests` | `create_signature_request` | documents.manage |
+| GET | `/api/v1/documents/{id}/versions` | `list_versions` | documents.view |
+| POST | `/api/v1/documents/{id}/versions` | `add_version` | documents.manage |
+| GET | `/api/v1/documents/{id}/versions/{version}/content` | `download_version` | documents.view |
 
 ## Gateway
 

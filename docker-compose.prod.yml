@@ -20,31 +20,15 @@ services:
     ports: !reset []
     user: "10001:10001"
     volumes: !reset []
-  employee:
+  people-workforce:
     ports: !reset []
-  leave:
+  talent-hiring:
     ports: !reset []
-  notification:
+  finance-payroll:
     ports: !reset []
-  attendance:
+  work-management:
     ports: !reset []
-  payroll:
-    ports: !reset []
-  recruitment:
-    ports: !reset []
-  performance:
-    ports: !reset []
-  learning:
-    ports: !reset []
-  expense:
-    ports: !reset []
-  servicedesk:
-    ports: !reset []
-  onboarding:
-    ports: !reset []
-  projects:
-    ports: !reset []
-  connect:
+  communications:
     ports: !reset []
   gateway:
     ports: !override ["8080:8080"]

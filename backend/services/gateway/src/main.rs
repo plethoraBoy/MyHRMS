@@ -45,41 +45,58 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
             // Platform control-plane endpoints are served by the organization service.
             ("platform", env_or("ORG_URL", "http://organization:8082")),
-            ("employees", env_or("EMPLOYEE_URL", "http://employee:8083")),
-            ("leave", env_or("LEAVE_URL", "http://leave:8084")),
+            // Consolidated deployables (8 total incl. gateway): each prefix
+            // below routes to its owning merged service; public paths are
+            // unchanged from the pre-consolidation services.
+            ("employees", env_or("PEOPLE_URL", "http://people-workforce:8083")),
+            ("leave", env_or("PEOPLE_URL", "http://people-workforce:8083")),
+            ("attendance", env_or("PEOPLE_URL", "http://people-workforce:8083")),
+            ("onboarding", env_or("PEOPLE_URL", "http://people-workforce:8083")),
+            ("workforce", env_or("PEOPLE_URL", "http://people-workforce:8083")),
             (
                 "notifications",
-                env_or("NOTIFICATION_URL", "http://notification:8085"),
+                env_or("COMMS_URL", "http://communications:8085"),
             ),
-            (
-                "attendance",
-                env_or("ATTENDANCE_URL", "http://attendance:8086"),
-            ),
-            ("payroll", env_or("PAYROLL_URL", "http://payroll:8087")),
+            ("connect", env_or("COMMS_URL", "http://communications:8085")),
+            ("payroll", env_or("FINANCE_URL", "http://finance-payroll:8087")),
+            ("expenses", env_or("FINANCE_URL", "http://finance-payroll:8087")),
             (
                 "recruitment",
-                env_or("RECRUITMENT_URL", "http://recruitment:8088"),
+                env_or("TALENT_URL", "http://talent-hiring:8088"),
             ),
             (
                 "performance",
-                env_or("PERFORMANCE_URL", "http://performance:8089"),
+                env_or("TALENT_URL", "http://talent-hiring:8088"),
             ),
-            ("learning", env_or("LEARNING_URL", "http://learning:8090")),
-            ("expenses", env_or("EXPENSE_URL", "http://expense:8091")),
+            ("learning", env_or("TALENT_URL", "http://talent-hiring:8088")),
             (
                 "servicedesk",
-                env_or("SERVICEDESK_URL", "http://servicedesk:8092"),
+                env_or("WORK_URL", "http://work-management:8094"),
+            ),
+            ("projects", env_or("WORK_URL", "http://work-management:8094")),
+            ("assets", env_or("WORK_URL", "http://work-management:8094")),
+            ("documents", env_or("WORK_URL", "http://work-management:8094")),
+            // Merged-deployable aggregate docs (extracted module specs).
+            (
+                "people-workforce",
+                env_or("PEOPLE_URL", "http://people-workforce:8083"),
             ),
             (
-                "onboarding",
-                env_or("ONBOARDING_URL", "http://onboarding:8093"),
+                "talent-hiring",
+                env_or("TALENT_URL", "http://talent-hiring:8088"),
             ),
-            ("projects", env_or("PROJECTS_URL", "http://projects:8094")),
-            ("connect", env_or("CONNECT_URL", "http://connect:8095")),
-            // Expansion modules hosted by the organization service.
-            ("assets", env_or("ORG_URL", "http://organization:8082")),
-            ("workforce", env_or("ORG_URL", "http://organization:8082")),
-            ("documents", env_or("ORG_URL", "http://organization:8082")),
+            (
+                "finance-payroll",
+                env_or("FINANCE_URL", "http://finance-payroll:8087"),
+            ),
+            (
+                "work-management",
+                env_or("WORK_URL", "http://work-management:8094"),
+            ),
+            (
+                "communications",
+                env_or("COMMS_URL", "http://communications:8085"),
+            ),
             ("ai", env_or("ORG_URL", "http://organization:8082")),
             ("forms", env_or("ORG_URL", "http://organization:8082")),
             ("reports", env_or("ORG_URL", "http://organization:8082")),
@@ -429,6 +446,11 @@ const DOC_SOURCES: &[(&str, &str)] = &[
     ("onboarding", "/api/v1/onboarding/openapi.json"),
     ("projects", "/api/v1/projects/openapi.json"),
     ("connect", "/api/v1/connect/openapi.json"),
+    ("people-workforce", "/api/v1/people-workforce/openapi.json"),
+    ("talent-hiring", "/api/v1/talent-hiring/openapi.json"),
+    ("finance-payroll", "/api/v1/finance-payroll/openapi.json"),
+    ("work-management", "/api/v1/work-management/openapi.json"),
+    ("communications", "/api/v1/communications/openapi.json"),
 ];
 
 async fn openapi_aggregate(
