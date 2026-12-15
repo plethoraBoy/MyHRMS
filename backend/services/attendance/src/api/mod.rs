@@ -20,7 +20,7 @@ pub(super) struct Clients {
     pub(super) internal_token: String,
 }
 
-pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     let employee_url =
         std::env::var("EMPLOYEE_URL").unwrap_or_else(|_| "http://employee:8083".into());
     router_with_employee_url(db, jwt, internal_token, employee_url)
@@ -40,12 +40,10 @@ pub fn router_with_employee_url(
     };
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
-        .route("/healthz", get(health::healthz))
         .route("/api/v1/attendance/openapi.json", get(health::openapi_docs))
-        .route("/health/live", get(health::healthz))
-        .route("/readyz", get(health::readyz))
-        .route("/health/ready", get(health::readyz))
-        .route("/metrics", get(health::metrics))
+
+
+
         .route("/api/v1/attendance/today", get(records::today))
         .route("/api/v1/attendance/check-in", post(records::check_in))
         .route("/api/v1/attendance/check-out", post(records::check_out))
@@ -160,4 +158,14 @@ async fn scope(clients: &Clients, user: &AuthUser) -> ApiResult<(bool, Vec<Uuid>
     let mut ids = resolve_reports(clients, tenant, mine).await;
     ids.push(mine);
     Ok((false, ids))
+}
+
+/// Full standalone router (health + domain), used by this service's own binary.
+pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    domain_router(db, jwt, internal_token)
+        .route("/healthz", get(health::healthz))
+        .route("/health/live", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/health/ready", get(health::readyz))
+        .route("/metrics", get(health::metrics))
 }

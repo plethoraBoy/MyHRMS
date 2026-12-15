@@ -22,15 +22,13 @@ const MAX_MESSAGE_CIPHERTEXT: usize = 300_000;
 const MAX_ATTACHMENT_BYTES: i64 = 512 * 1024;
 const MAX_ATTACHMENT_CIPHERTEXT: usize = 750_000;
 
-pub fn router(db: Db, jwt: JwtConfig, _internal_token: String) -> Router {
+pub fn domain_router(db: Db, jwt: JwtConfig, _internal_token: String) -> Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
-        .route("/healthz", get(health::healthz))
         .route("/api/v1/connect/openapi.json", get(health::openapi_docs))
-        .route("/health/live", get(health::healthz))
-        .route("/readyz", get(health::readyz))
-        .route("/health/ready", get(health::readyz))
-        .route("/metrics", get(health::metrics))
+
+
+
         .route("/api/v1/connect/devices", post(register_device))
         .route("/api/v1/connect/devices/me", get(list_my_devices))
         .route("/api/v1/connect/devices/{id}", delete(revoke_device))
@@ -830,4 +828,14 @@ mod tests {
         env["nonce_b64"] = serde_json::json!("AAAA");
         assert!(validate_envelope(&env, 1000, false, &members, &devices).is_err());
     }
+}
+
+/// Full standalone router (health + domain), used by this service's own binary.
+pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    domain_router(db, jwt, internal_token)
+        .route("/healthz", get(health::healthz))
+        .route("/health/live", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/health/ready", get(health::readyz))
+        .route("/metrics", get(health::metrics))
 }

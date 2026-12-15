@@ -13,15 +13,13 @@ use uuid::Uuid;
 
 use dto::ProjectRow;
 
-pub fn router(db: Db, jwt: JwtConfig, _internal_token: String) -> Router {
+pub fn domain_router(db: Db, jwt: JwtConfig, _internal_token: String) -> Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
-        .route("/healthz", get(health::healthz))
         .route("/api/v1/projects/openapi.json", get(health::openapi_docs))
-        .route("/health/live", get(health::healthz))
-        .route("/readyz", get(health::readyz))
-        .route("/health/ready", get(health::readyz))
-        .route("/metrics", get(health::metrics))
+
+
+
         .route(
             "/api/v1/projects",
             post(projects::create_project).get(projects::list_projects),
@@ -130,4 +128,14 @@ pub(super) async fn ensure_employee_exists(
         )));
     }
     Ok(())
+}
+
+/// Full standalone router (health + domain), used by this service's own binary.
+pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    domain_router(db, jwt, internal_token)
+        .route("/healthz", get(health::healthz))
+        .route("/health/live", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/health/ready", get(health::readyz))
+        .route("/metrics", get(health::metrics))
 }

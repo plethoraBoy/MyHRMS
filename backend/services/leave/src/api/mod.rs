@@ -23,7 +23,7 @@ pub(super) struct Clients {
     pub(super) internal_token: String,
 }
 
-pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     let clients = Clients {
         employee_url: std::env::var("EMPLOYEE_URL")
             .unwrap_or_else(|_| "http://employee:8083".into()),
@@ -31,12 +31,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     };
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
-        .route("/healthz", get(health::healthz))
         .route("/api/v1/leave/openapi.json", get(health::openapi_docs))
-        .route("/health/live", get(health::healthz))
-        .route("/readyz", get(health::readyz))
-        .route("/health/ready", get(health::readyz))
-        .route("/metrics", get(health::metrics))
+
+
+
         .route("/api/v1/leave/types", get(catalog::list_types))
         .route("/api/v1/leave/balances", get(balances::list_balances))
         .route(
@@ -207,4 +205,14 @@ async fn resolve_reports(clients: &Clients, tenant_id: Uuid, employee_id: Uuid) 
         .await
         .map(|payload| payload.data)
         .unwrap_or_default()
+}
+
+/// Full standalone router (health + domain), used by this service's own binary.
+pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    domain_router(db, jwt, internal_token)
+        .route("/healthz", get(health::healthz))
+        .route("/health/live", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/health/ready", get(health::readyz))
+        .route("/metrics", get(health::metrics))
 }

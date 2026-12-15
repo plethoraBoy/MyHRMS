@@ -12,18 +12,16 @@ use axum::routing::{get, post};
 use hrms_database::Db;
 use hrms_security::JwtConfig;
 
-pub fn router(db: Db, jwt: JwtConfig) -> Router {
+pub fn domain_router(db: Db, jwt: JwtConfig) -> Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
-        .route("/healthz", get(health::healthz))
         .route(
             "/api/v1/recruitment/openapi.json",
             get(health::openapi_docs),
         )
-        .route("/health/live", get(health::healthz))
-        .route("/readyz", get(health::readyz))
-        .route("/health/ready", get(health::readyz))
-        .route("/metrics", get(health::metrics))
+
+
+
         .route("/api/v1/recruitment/stages", get(stages::list_stages))
         .route(
             "/api/v1/recruitment/requisitions",
@@ -74,4 +72,14 @@ pub fn router(db: Db, jwt: JwtConfig) -> Router {
         .layer(Extension(db))
         .layer(Extension(jwt))
         .layer(Extension(pools))
+}
+
+/// Full standalone router (health + domain), used by this service's own binary.
+pub fn router(db: Db, jwt: JwtConfig) -> Router {
+    domain_router(db, jwt)
+        .route("/healthz", get(health::healthz))
+        .route("/health/live", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/health/ready", get(health::readyz))
+        .route("/metrics", get(health::metrics))
 }
