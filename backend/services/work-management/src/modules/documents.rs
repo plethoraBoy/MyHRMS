@@ -635,3 +635,51 @@ mod template_tests {
         );
     }
 }
+
+/// Routes extracted from the organization service during consolidation;
+/// identical paths/methods/handlers, layered like the other domain routers.
+#[allow(clippy::items_after_test_module)]
+pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Router {
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    axum::Router::new().route(
+            "/api/v1/documents",
+            axum::routing::post(create_document).get(list_documents),
+        )
+.route(
+            "/api/v1/documents/signature-requests/mine",
+            axum::routing::get(my_signature_requests),
+        )
+.route(
+            "/api/v1/documents/{id}/versions",
+            axum::routing::get(list_versions).post(add_version),
+        )
+.route(
+            "/api/v1/documents/{id}/versions/{version}/content",
+            axum::routing::get(download_version),
+        )
+.route(
+            "/api/v1/documents/templates",
+            axum::routing::get(list_templates).post(create_template),
+        )
+.route(
+            "/api/v1/documents/templates/{id}/generate",
+            axum::routing::post(generate_from_template),
+        )
+.route(
+            "/api/v1/documents/{id}/signature-requests",
+            axum::routing::get(list_signature_requests).post(create_signature_request),
+        )
+.route(
+            "/api/v1/documents/signature-requests/{id}/respond",
+            axum::routing::post(respond_signature),
+        )
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
+        .layer(axum::Extension(db))
+        .layer(axum::Extension(jwt))
+        .layer(axum::Extension(pools))
+}

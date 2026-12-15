@@ -1,0 +1,910 @@
+"openapi": "3.0.3"
+"info":
+  "title": "MyHRMS work-management API"
+  "version": "1.0.0"
+  "description": "Generated from the service's axum router by scripts/api_inventory.py; do not edit by hand. Authentication: Authorization: Bearer <JWT> on every operation not marked security: []. Tenant context comes from the signed tenant id claim in the token, never from request input. x-required-permissions lists the backend permission codes enforced by the handler (empty when the handler only needs an authenticated user). List endpoints accept ?page=&per_page= where the handler paginates. Internal (/internal/*) service-to-service routes are intentionally excluded."
+"servers":
+  - "url": "/"
+"security":
+  - "bearerAuth": []
+"components":
+  "securitySchemes":
+    "bearerAuth":
+      "type": "http"
+      "scheme": "bearer"
+      "bearerFormat": "JWT"
+  "schemas":
+    "ApiResponse":
+      "type": "object"
+      "required":
+        - "data"
+      "properties":
+        "data": {}
+        "meta":
+          "type": "object"
+          "additionalProperties": true
+    "Error":
+      "type": "object"
+      "required":
+        - "error"
+      "properties":
+        "error":
+          "type": "object"
+          "required":
+            - "code"
+            - "message"
+          "properties":
+            "code":
+              "type": "string"
+              "enum":
+                - "AUTH_REQUIRED"
+                - "MFA_REQUIRED"
+                - "FORBIDDEN"
+                - "NOT_FOUND"
+                - "CONFLICT"
+                - "VALIDATION_ERROR"
+                - "ACCOUNT_LOCKED"
+                - "INTERNAL_ERROR"
+            "message":
+              "type": "string"
+"paths":
+  "/api/v1/assets":
+    "get":
+      "summary": "List assets"
+      "operationId": "list_assets_get_api_v1_assets"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "asset.view"
+    "post":
+      "summary": "Create asset"
+      "operationId": "create_asset_post_api_v1_assets"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "asset.manage"
+  "/api/v1/assets/{id}":
+    "get":
+      "summary": "Get asset"
+      "operationId": "get_asset_get_api_v1_assets_id"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "asset.view"
+  "/api/v1/assets/{id}/assign":
+    "post":
+      "summary": "Assign asset"
+      "operationId": "assign_asset_post_api_v1_assets_id_assign"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "asset.manage"
+  "/api/v1/assets/{id}/assignments":
+    "get":
+      "summary": "List asset assignments"
+      "operationId": "list_asset_assignments_get_api_v1_assets_id_assignments"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "asset.view"
+  "/api/v1/assets/{id}/return":
+    "post":
+      "summary": "Return asset"
+      "operationId": "return_asset_post_api_v1_assets_id_return"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "asset.manage"
+  "/api/v1/assets/{id}/status":
+    "post":
+      "summary": "Set asset status"
+      "operationId": "set_asset_status_post_api_v1_assets_id_status"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "asset.manage"
+  "/api/v1/documents":
+    "get":
+      "summary": "List documents"
+      "operationId": "list_documents_get_api_v1_documents"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "documents.view"
+    "post":
+      "summary": "Create document"
+      "operationId": "create_document_post_api_v1_documents"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "documents.manage"
+  "/api/v1/documents/signature-requests/mine":
+    "get":
+      "summary": "My signature requests"
+      "operationId": "my_signature_requests_get_api_v1_documents_signature_requests_mine"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/documents/signature-requests/{id}/respond":
+    "post":
+      "summary": "Respond signature"
+      "operationId": "respond_signature_post_api_v1_documents_signature_requests_id_respond"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+  "/api/v1/documents/templates":
+    "get":
+      "summary": "List templates"
+      "operationId": "list_templates_get_api_v1_documents_templates"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "documents.view"
+    "post":
+      "summary": "Create template"
+      "operationId": "create_template_post_api_v1_documents_templates"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "documents.manage"
+  "/api/v1/documents/templates/{id}/generate":
+    "post":
+      "summary": "Generate from template"
+      "operationId": "generate_from_template_post_api_v1_documents_templates_id_generate"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "documents.manage"
+  "/api/v1/documents/{id}/signature-requests":
+    "get":
+      "summary": "List signature requests"
+      "operationId": "list_signature_requests_get_api_v1_documents_id_signature_requests"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+    "post":
+      "summary": "Create signature request"
+      "operationId": "create_signature_request_post_api_v1_documents_id_signature_requests"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "documents.manage"
+  "/api/v1/documents/{id}/versions":
+    "get":
+      "summary": "List versions"
+      "operationId": "list_versions_get_api_v1_documents_id_versions"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "documents.view"
+    "post":
+      "summary": "Add version"
+      "operationId": "add_version_post_api_v1_documents_id_versions"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "x-required-permissions":
+        - "documents.manage"
+  "/api/v1/documents/{id}/versions/{version}/content":
+    "get":
+      "summary": "Download version"
+      "operationId": "download_version_get_api_v1_documents_id_versions_version_content"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "version"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "string"
+      "x-required-permissions":
+        - "documents.view"

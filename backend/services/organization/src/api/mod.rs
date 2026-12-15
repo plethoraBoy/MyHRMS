@@ -1,6 +1,6 @@
 use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
@@ -19,18 +19,14 @@ use platform_infrastructure::*;
 use platform_organizations::*;
 
 mod ai;
-mod assets;
 mod billing;
 mod builders;
-mod documents;
-mod locations;
 mod modules;
 mod search;
 mod settings;
 mod support;
 mod tenant;
 mod tenant_settings;
-mod workforce;
 use billing::*;
 use settings::*;
 use support::*;
@@ -238,22 +234,6 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/organization/announcements",
             get(list_tenant_announcements),
         )
-        .route(
-            "/api/v1/organization/locations",
-            get(locations::list_locations).post(locations::create_location),
-        )
-        .route(
-            "/api/v1/organization/locations/{id}",
-            patch(locations::update_location).delete(locations::delete_location),
-        )
-        .route(
-            "/api/v1/organization/designations",
-            get(locations::list_designations).post(locations::create_designation),
-        )
-        .route(
-            "/api/v1/organization/designations/{id}",
-            delete(locations::delete_designation),
-        )
         .route("/api/v1/organization/search", get(search::global_search))
         .route(
             "/api/v1/organization/modules",
@@ -262,66 +242,6 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route(
             "/api/v1/organization/module-requests",
             post(modules::create_module_request),
-        )
-        .route(
-            "/api/v1/assets",
-            post(assets::create_asset).get(assets::list_assets),
-        )
-        .route("/api/v1/assets/{id}", get(assets::get_asset))
-        .route("/api/v1/assets/{id}/assign", post(assets::assign_asset))
-        .route("/api/v1/assets/{id}/return", post(assets::return_asset))
-        .route("/api/v1/assets/{id}/status", post(assets::set_asset_status))
-        .route(
-            "/api/v1/assets/{id}/assignments",
-            get(assets::list_asset_assignments),
-        )
-        .route(
-            "/api/v1/workforce/positions",
-            post(workforce::create_position).get(workforce::list_positions),
-        )
-        .route(
-            "/api/v1/workforce/positions/{id}",
-            patch(workforce::update_position),
-        )
-        .route(
-            "/api/v1/workforce/contractors",
-            post(workforce::create_contractor).get(workforce::list_contractors),
-        )
-        .route(
-            "/api/v1/workforce/contractors/{id}/status",
-            post(workforce::set_contractor_status),
-        )
-        .route(
-            "/api/v1/documents",
-            post(documents::create_document).get(documents::list_documents),
-        )
-        .route(
-            "/api/v1/documents/signature-requests/mine",
-            get(documents::my_signature_requests),
-        )
-        .route(
-            "/api/v1/documents/{id}/versions",
-            get(documents::list_versions).post(documents::add_version),
-        )
-        .route(
-            "/api/v1/documents/{id}/versions/{version}/content",
-            get(documents::download_version),
-        )
-        .route(
-            "/api/v1/documents/templates",
-            get(documents::list_templates).post(documents::create_template),
-        )
-        .route(
-            "/api/v1/documents/templates/{id}/generate",
-            post(documents::generate_from_template),
-        )
-        .route(
-            "/api/v1/documents/{id}/signature-requests",
-            get(documents::list_signature_requests).post(documents::create_signature_request),
-        )
-        .route(
-            "/api/v1/documents/signature-requests/{id}/respond",
-            post(documents::respond_signature),
         )
         .route(
             "/api/v1/ai/settings",

@@ -372,3 +372,34 @@ pub(super) async fn set_contractor_status(
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(row)))
 }
+
+/// Routes extracted from the organization service during consolidation;
+/// identical paths/methods/handlers, layered like the other domain routers.
+pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Router {
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    axum::Router::new().route(
+            "/api/v1/workforce/positions",
+            axum::routing::post(create_position).get(list_positions),
+        )
+.route(
+            "/api/v1/workforce/positions/{id}",
+            axum::routing::patch(update_position),
+        )
+.route(
+            "/api/v1/workforce/contractors",
+            axum::routing::post(create_contractor).get(list_contractors),
+        )
+.route(
+            "/api/v1/workforce/contractors/{id}/status",
+            axum::routing::post(set_contractor_status),
+        )
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
+        .layer(axum::Extension(db))
+        .layer(axum::Extension(jwt))
+        .layer(axum::Extension(pools))
+}

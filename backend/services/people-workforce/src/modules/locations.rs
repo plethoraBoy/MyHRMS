@@ -222,3 +222,34 @@ pub(super) async fn delete_designation(
     }
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Routes extracted from the organization service during consolidation;
+/// identical paths/methods/handlers, layered like the other domain routers.
+pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Router {
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    axum::Router::new().route(
+            "/api/v1/organization/locations",
+            axum::routing::get(list_locations).post(create_location),
+        )
+.route(
+            "/api/v1/organization/locations/{id}",
+            axum::routing::patch(update_location).delete(delete_location),
+        )
+.route(
+            "/api/v1/organization/designations",
+            axum::routing::get(list_designations).post(create_designation),
+        )
+.route(
+            "/api/v1/organization/designations/{id}",
+            axum::routing::delete(delete_designation),
+        )
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
+        .layer(axum::Extension(db))
+        .layer(axum::Extension(jwt))
+        .layer(axum::Extension(pools))
+}

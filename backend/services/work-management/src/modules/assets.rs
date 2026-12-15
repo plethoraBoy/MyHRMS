@@ -326,3 +326,42 @@ pub(super) async fn list_asset_assignments(
     .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(rows)))
 }
+
+/// Routes extracted from the organization service during consolidation;
+/// identical paths/methods/handlers, layered like the other domain routers.
+pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Router {
+    let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    axum::Router::new().route(
+            "/api/v1/assets",
+            axum::routing::post(create_asset).get(list_assets),
+        )
+.route(
+            "/api/v1/assets/{id}",
+            axum::routing::get(get_asset),
+        )
+.route(
+            "/api/v1/assets/{id}/assign",
+            axum::routing::post(assign_asset),
+        )
+.route(
+            "/api/v1/assets/{id}/return",
+            axum::routing::post(return_asset),
+        )
+.route(
+            "/api/v1/assets/{id}/status",
+            axum::routing::post(set_asset_status),
+        )
+.route(
+            "/api/v1/assets/{id}/assignments",
+            axum::routing::get(list_asset_assignments),
+        )
+        .layer(axum::middleware::from_fn(
+            hrms_database::tenant_db_middleware,
+        ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(hrms_common::request_log))
+        .layer(axum::middleware::from_fn(hrms_common::request_timeout))
+        .layer(axum::Extension(db))
+        .layer(axum::Extension(jwt))
+        .layer(axum::Extension(pools))
+}
