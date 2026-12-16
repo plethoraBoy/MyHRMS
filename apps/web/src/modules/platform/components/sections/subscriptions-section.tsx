@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiBuilding2Line } from "@remixicon/react";
+import { RiBuilding2Line } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";

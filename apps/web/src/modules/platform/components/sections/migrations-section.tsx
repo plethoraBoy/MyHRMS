@@ -1,6 +1,6 @@
 "use client";
 
-import { RiRefreshLine } from "@remixicon/react";
+import { RiRefreshLine } from "@/lib/icons";
 
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { EmptyState } from "@workspace/ui/components/patterns/empty-state";

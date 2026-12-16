@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CalendarDate } from "@internationalized/date";
-import { RiAddLine, RiUserAddLine } from "@remixicon/react";
+import { RiAddLine, RiUserAddLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";

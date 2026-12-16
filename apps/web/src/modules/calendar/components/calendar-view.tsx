@@ -8,7 +8,7 @@ import {
   RiExternalLinkLine,
   RiRefreshLine,
   RiUploadLine,
-} from "@remixicon/react";
+} from "@/lib/icons";
 
 import { Calendar, type CalendarEvent, type CalendarEventTone } from "@workspace/ui/components/base/calendar/calendar";
 import { Button } from "@workspace/ui/components/base/buttons/button";

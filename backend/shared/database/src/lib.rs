@@ -936,7 +936,28 @@ pub fn module_for_path(path: &str) -> Option<&'static str> {
         "documents" => "documents",
         "ai" => "ai_assistant",
         "forms" => "forms",
-        "reports" | "dashboards" => "reports",
+        "schools" | "students" | "health" | "pharmacy" | "classes" | "sections"
+        | "academic-years" => "school_health",
+        "reports" | "dashboards" => {
+            // School Health reports live under /api/v1/reports/dashboard,
+            // /api/v1/reports/institution-types, /api/v1/reports/health-room,
+            // /api/v1/reports/health-camps, /api/v1/reports/medicines and the
+            // export endpoints. The legacy org report builder presets/execute
+            // endpoints remain under the "reports" module.
+            if matches!(
+                sub,
+                "dashboard"
+                    | "institution-types"
+                    | "health-room"
+                    | "health-camps"
+                    | "medicines"
+                    | "exports"
+            ) {
+                "school_health"
+            } else {
+                "reports"
+            }
+        }
         "workflows" | "workflow-instances" => "workflows",
         _ => return None,
     })
@@ -945,11 +966,29 @@ pub fn module_for_path(path: &str) -> Option<&'static str> {
 /// Feature-level gating for the paths that carry a feature code.
 pub fn feature_for_path(path: &str) -> Option<&'static str> {
     let seg = path.trim_matches('/').split('/').nth(2)?;
-    Some(match seg {
-        "ai" => "ai.assistant",
-        "reports" | "dashboards" => "reports.custom",
-        _ => return None,
-    })
+    match seg {
+        "ai" => Some("ai.assistant"),
+        "dashboards" => Some("reports.custom"),
+        "reports" => {
+            // School Health reports share the /api/v1/reports prefix but are
+            // governed by the school_health module, not reports.custom.
+            let sub = path.trim_matches('/').split('/').nth(3).unwrap_or("");
+            if matches!(
+                sub,
+                "dashboard"
+                    | "institution-types"
+                    | "health-room"
+                    | "health-camps"
+                    | "medicines"
+                    | "exports"
+            ) {
+                None
+            } else {
+                Some("reports.custom")
+            }
+        }
+        _ => None,
+    }
 }
 
 fn lifecycle_allows(lifecycle: &str) -> bool {
@@ -1158,6 +1197,48 @@ mod entitlement_tests {
             Some("reports.custom")
         );
         assert_eq!(feature_for_path("/api/v1/employees"), None);
+        // School Health surfaces map to the school_health module; the legacy
+        // report builder keeps its feature gate.
+        assert_eq!(
+            module_for_path("/api/v1/schools/abc"),
+            Some("school_health")
+        );
+        assert_eq!(
+            module_for_path("/api/v1/classes/abc/sections"),
+            Some("school_health")
+        );
+        assert_eq!(
+            module_for_path("/api/v1/academic-years/abc/activate"),
+            Some("school_health")
+        );
+        assert_eq!(module_for_path("/api/v1/students"), Some("school_health"));
+        assert_eq!(
+            module_for_path("/api/v1/health/camps"),
+            Some("school_health")
+        );
+        assert_eq!(
+            module_for_path("/api/v1/pharmacy/stock/receipts"),
+            Some("school_health")
+        );
+        assert_eq!(
+            module_for_path("/api/v1/reports/dashboard"),
+            Some("school_health")
+        );
+        assert_eq!(
+            module_for_path("/api/v1/reports/health-room"),
+            Some("school_health")
+        );
+        assert_eq!(
+            module_for_path("/api/v1/reports/exports/123"),
+            Some("school_health")
+        );
+        assert_eq!(module_for_path("/api/v1/reports/presets"), Some("reports"));
+        assert_eq!(module_for_path("/api/v1/reports/execute"), Some("reports"));
+        assert_eq!(feature_for_path("/api/v1/reports/dashboard"), None);
+        assert_eq!(
+            feature_for_path("/api/v1/reports/execute"),
+            Some("reports.custom")
+        );
         // Canonical plural spelling shares the organization module.
         assert_eq!(
             module_for_path("/api/v1/organizations/123/departments"),

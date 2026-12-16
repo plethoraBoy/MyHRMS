@@ -30,5 +30,15 @@ services:
     ports: !reset []
   communications:
     ports: !reset []
+  school-core:
+    ports: !reset []
+  school-student:
+    ports: !reset []
+  school-health:
+    ports: !reset []
+  school-pharmacy:
+    ports: !reset []
+  school-reporting:
+    ports: !reset []
   gateway:
     ports: !override ["8080:8080"]

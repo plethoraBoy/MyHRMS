@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiShieldKeyholeLine } from "@remixicon/react";
+import { RiShieldKeyholeLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";

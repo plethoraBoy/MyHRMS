@@ -1,7 +1,8 @@
 use axum::Json;
-use axum::extract::{Extension, Path};
+use axum::extract::{Extension, Path, Query};
 use axum::http::StatusCode;
-use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
+use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
+use serde::Deserialize;
 use hrms_database::{Db, map_db_error};
 use hrms_security::{AuthUser, hash_password, require};
 use uuid::Uuid;
@@ -11,6 +12,23 @@ use super::dto::{
     PermissionBody, PermissionRow, RoleBody, RoleRow, UpdateRoleRequest, UserStatusBody,
 };
 use super::{refresh_hash, write_audit};
+
+#[derive(serde::Serialize)]
+pub(super) struct Paginated<T> {
+    pub data: Vec<T>,
+    pub meta: serde_json::Value,
+}
+
+fn paginated<T>(data: Vec<T>, total: i64, page: &PageRequest) -> Paginated<T> {
+    Paginated {
+        data,
+        meta: serde_json::json!({
+            "total": total,
+            "page": page.page,
+            "per_page": page.per_page,
+        }),
+    }
+}
 
 async fn ensure_tenant_user(db: &Db, tenant: Uuid, id: Uuid) -> ApiResult<()> {
     let found: Option<Uuid> =
@@ -23,11 +41,23 @@ async fn ensure_tenant_user(db: &Db, tenant: Uuid, id: Uuid) -> ApiResult<()> {
     found.map(|_| ()).ok_or(ApiError::NotFound)
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct ListAccessUsers {
+    #[serde(flatten)]
+    pub page: PageRequest,
+    #[serde(default)]
+    pub search: Option<String>,
+}
+
 pub(super) async fn access_users(
     user: AuthUser,
     Extension(db): Extension<Db>,
-) -> ApiResult<Json<ApiResponse<Vec<AccessUserRow>>>> {
+    Query(params): Query<ListAccessUsers>,
+) -> ApiResult<Json<ApiResponse<Paginated<AccessUserRow>>>> {
     require(&user, "auth.access.manage")?;
+    let (_, per_page) = params.page.validated()?;
+    let offset = params.page.offset();
+    let search = params.search.as_ref().map(|s| format!("%{}%", s));
     let rows = sqlx::query_as::<_, AccessUserRow>(
         r#"SELECT u.id, u.email, u.full_name, u.status, u.mfa_enabled,
                   ARRAY(SELECT r.name FROM auth.user_roles ur
@@ -36,14 +66,26 @@ pub(super) async fn access_users(
                   ARRAY(SELECT up.permission_code FROM auth.user_permissions up
                         WHERE up.user_id = u.id ORDER BY up.permission_code) AS extra_permissions
            FROM auth.users u
-           WHERE u.tenant_id = $1
-           ORDER BY u.full_name, u.email"#,
+           WHERE u.tenant_id = $1 AND ($2::text IS NULL OR u.full_name ILIKE $2 OR u.email ILIKE $2)
+           ORDER BY u.full_name, u.email LIMIT $3 OFFSET $4"#,
     )
     .bind(user.tenant_id())
+    .bind(&search)
+    .bind(per_page)
+    .bind(offset)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
-    Ok(Json(ApiResponse::new(rows)))
+    let total: i64 = sqlx::query_scalar(
+        r#"SELECT count(*) FROM auth.users u
+           WHERE u.tenant_id = $1 AND ($2::text IS NULL OR u.full_name ILIKE $2 OR u.email ILIKE $2)"#,
+    )
+    .bind(user.tenant_id())
+    .bind(&search)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(paginated(rows, total, &params.page))))
 }
 
 /// True when the caller belongs to the platform-operator tenant itself
@@ -80,35 +122,68 @@ pub(super) async fn access_permissions(
     Ok(Json(ApiResponse::new(rows)))
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct ListAccessRoles {
+    #[serde(flatten)]
+    pub page: PageRequest,
+    #[serde(default)]
+    pub search: Option<String>,
+}
+
 pub(super) async fn access_roles(
     user: AuthUser,
     Extension(db): Extension<Db>,
-) -> ApiResult<Json<ApiResponse<Vec<RoleRow>>>> {
+    Query(params): Query<ListAccessRoles>,
+) -> ApiResult<Json<ApiResponse<Paginated<RoleRow>>>> {
     require(&user, "auth.access.manage")?;
     // super_admin belongs to the platform operator only: it is neither listed
     // nor assignable inside a customer tenant (tenant_admin is that org's
     // highest role). The platform tenant itself still sees it.
     let is_platform_tenant = caller_is_platform_tenant(&db, &user).await;
+    let (_, per_page) = params.page.validated()?;
+    let offset = params.page.offset();
+    let search = params.search.as_ref().map(|s| format!("%{}%", s));
     let rows = sqlx::query_as::<_, RoleRow>(
-        r#"SELECT name, permissions, is_custom, label FROM (
+        r#"SELECT name, permissions, is_custom, label, user_count FROM (
              SELECT DISTINCT ON (r.name) r.name,
                    ARRAY(SELECT rp.permission_code FROM auth.role_permissions rp
                          WHERE rp.role_id = r.id ORDER BY rp.permission_code) AS permissions,
                    (r.tenant_id IS NOT NULL) AS is_custom,
-                   r.label
+                   r.label,
+                   (SELECT count(*) FROM auth.user_roles ur WHERE ur.role_id = r.id) AS user_count
              FROM auth.roles r
              WHERE (r.tenant_id IS NULL OR r.tenant_id = $1)
                AND ($2::boolean OR r.name <> 'super_admin')
+               AND ($3::text IS NULL OR r.name ILIKE $3 OR r.label ILIKE $3)
              ORDER BY r.name, (r.tenant_id IS NOT NULL) DESC
            ) deduped
-           ORDER BY name"#,
+           ORDER BY name LIMIT $4 OFFSET $5"#,
     )
     .bind(user.tenant_id())
     .bind(is_platform_tenant)
+    .bind(&search)
+    .bind(per_page)
+    .bind(offset)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
-    Ok(Json(ApiResponse::new(rows)))
+    let total: i64 = sqlx::query_scalar(
+        r#"SELECT count(*) FROM (
+             SELECT DISTINCT ON (r.name) r.name
+             FROM auth.roles r
+             WHERE (r.tenant_id IS NULL OR r.tenant_id = $1)
+               AND ($2::boolean OR r.name <> 'super_admin')
+               AND ($3::text IS NULL OR r.name ILIKE $3 OR r.label ILIKE $3)
+             ORDER BY r.name, (r.tenant_id IS NOT NULL) DESC
+           ) counted_roles"#,
+    )
+        .bind(user.tenant_id())
+        .bind(is_platform_tenant)
+        .bind(&search)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(paginated(rows, total, &params.page))))
 }
 
 /// A caller may confer only roles whose permissions are a subset of their

@@ -12,6 +12,7 @@ import { useAuth } from "@/stores/auth-store";
 import { activePreviewGrant, useTenantPreview } from "@/stores/preview-store";
 import {
   isPlatformWorkspace,
+  requiredMyWorkPermission,
   requiredPermission,
   requiredRole,
   requiresPlatformWorkspace,
@@ -55,7 +56,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   }, [token, user]);
 
   // UI-first redirect; the API rejects the request anyway. No page flicker.
-  const permission = requiredPermission(pathname);
+  const permission = requiredPermission(pathname) ?? requiredMyWorkPermission(pathname);
   const role = requiredRole(pathname);
   const platformOnly = requiresPlatformWorkspace(pathname);
   const tenantOnly = requiresTenantWorkspace(pathname);
@@ -97,7 +98,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
 
   if (!mounted || !token || blocked) {
     return (
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-8">
+      <div className="flex w-full flex-col gap-4 p-4 sm:p-5 lg:p-6 xl:p-8">
         <Skeleton shape="text" className="h-8 w-64" />
         <Skeleton className="h-40 w-full" />
       </div>

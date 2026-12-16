@@ -25,7 +25,7 @@ export function SectionCard({
   return (
     <section
       className={cx(
-        "rounded-3xl border border-border-button-default bg-background-primary-default shadow-card",
+        "overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card",
         className,
       )}
     >

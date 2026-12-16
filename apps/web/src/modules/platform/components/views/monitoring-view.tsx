@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { RiDatabase2Line } from "@remixicon/react";
+import { RiDatabase2Line } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";

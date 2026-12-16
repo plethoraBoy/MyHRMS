@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiAddLine, RiBuilding2Line, RiKey2Line, RiRefreshLine } from "@remixicon/react";
+import { RiAddLine, RiBuilding2Line, RiKey2Line, RiRefreshLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";

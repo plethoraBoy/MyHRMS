@@ -110,7 +110,7 @@ export function DataTable<T>({
   }
 
   return (
-    <section className={flush ? undefined : "rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"}>
+    <section className={flush ? undefined : "overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"}>
       {(toolbar || onResetFilters) && (
         <div className={cx("flex flex-wrap items-center gap-3 border-b border-separator-border px-4 py-3")}>
           {toolbar}

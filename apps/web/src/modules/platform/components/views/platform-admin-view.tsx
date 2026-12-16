@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RiEditLine, RiKey2Line, RiShieldKeyholeLine } from "@remixicon/react";
+import { RiEditLine, RiKey2Line, RiShieldKeyholeLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";

@@ -124,6 +124,58 @@ services:
       postgres: { condition: service_healthy }
     ports: ["8085:8085"]
 
+  school-core:
+    build: { context: ./backend, dockerfile: services/school-core/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${SCHOOL_CORE_ADDR:-0.0.0.0:8095}
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8095:8095"]
+
+  school-student:
+    build: { context: ./backend, dockerfile: services/school-student/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${SCHOOL_STUDENT_ADDR:-0.0.0.0:8096}
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8096:8096"]
+
+  school-health:
+    build: { context: ./backend, dockerfile: services/school-health/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${SCHOOL_HEALTH_ADDR:-0.0.0.0:8097}
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8097:8097"]
+
+  school-pharmacy:
+    build: { context: ./backend, dockerfile: services/school-pharmacy/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${SCHOOL_PHARMACY_ADDR:-0.0.0.0:8098}
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8098:8098"]
+
+  school-reporting:
+    build: { context: ./backend, dockerfile: services/school-reporting/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
+      BIND_ADDR: ${SCHOOL_REPORTING_ADDR:-0.0.0.0:8099}
+      ORG_URL: http://organization:8082
+    depends_on:
+      postgres: { condition: service_healthy }
+      organization: { condition: service_started }
+    ports: ["8099:8099"]
+
   gateway:
     build: { context: ./backend, dockerfile: services/gateway/Dockerfile }
     env_file: .env
@@ -140,6 +192,11 @@ services:
       FINANCE_URL: http://finance-payroll:8087
       TALENT_URL: http://talent-hiring:8088
       WORK_URL: http://work-management:8094
+      SCHOOL_CORE_URL: http://school-core:8095
+      SCHOOL_STUDENT_URL: http://school-student:8096
+      SCHOOL_HEALTH_URL: http://school-health:8097
+      SCHOOL_PHARMACY_URL: http://school-pharmacy:8098
+      SCHOOL_REPORTING_URL: http://school-reporting:8099
     depends_on:
       redis: { condition: service_healthy }
       auth: { condition: service_started }
@@ -149,6 +206,11 @@ services:
       finance-payroll: { condition: service_started }
       work-management: { condition: service_started }
       communications: { condition: service_started }
+      school-core: { condition: service_started }
+      school-student: { condition: service_started }
+      school-health: { condition: service_started }
+      school-pharmacy: { condition: service_started }
+      school-reporting: { condition: service_started }
     ports: ["8080:8080"]
 
 volumes:

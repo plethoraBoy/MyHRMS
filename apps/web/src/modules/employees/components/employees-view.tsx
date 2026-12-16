@@ -6,7 +6,7 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseDate, type CalendarDate } from "@internationalized/date";
-import { RiAddLine, RiDownloadLine, RiTeamLine } from "@remixicon/react";
+import { RiAddLine, RiDownloadLine, RiTeamLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";

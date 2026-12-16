@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { RiCloseLine } from "@remixicon/react";
+import { RiCloseLine } from "@/lib/icons";
 
 import {
   BarList,

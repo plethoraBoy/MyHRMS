@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiAddLine, RiBookOpenLine, RiCalendarEventLine } from "@remixicon/react";
+import { RiAddLine, RiBookOpenLine, RiCalendarEventLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";

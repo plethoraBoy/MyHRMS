@@ -10,7 +10,7 @@ import {
   RiMoneyRupeeCircleLine,
   RiTeamLine,
   RiTimeLine,
-} from "@remixicon/react";
+} from "@/lib/icons";
 
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { StatCards, type Stat } from "@workspace/ui/components/application/dashboard/stat-cards";

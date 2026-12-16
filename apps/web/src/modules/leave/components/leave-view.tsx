@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CalendarDate } from "@internationalized/date";
-import { RiCalendarCheckLine, RiCheckLine, RiCloseLine, RiInboxLine } from "@remixicon/react";
+import { RiCalendarCheckLine, RiCheckLine, RiCloseLine, RiInboxLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";

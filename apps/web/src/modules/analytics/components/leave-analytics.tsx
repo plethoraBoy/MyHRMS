@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { RiCloseLine } from "@remixicon/react";
+import { RiCloseLine } from "@/lib/icons";
 
 import { BarList, RadialChart } from "@workspace/ui/components/application/charts/charts/traffic-charts";
 import { LineChart } from "@workspace/ui/components/application/charts/charts/revenue-charts";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { RiAddLine, RiCodeSSlashLine } from "@remixicon/react";
+import { RiAddLine, RiCodeSSlashLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";

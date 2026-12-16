@@ -120,7 +120,7 @@ export function RevenueChart({
           comparison={`${formatCurrency(previousTotal, { currency, locale, compact: true })} ${previousLabel.toLowerCase()}`}
         />
         <div ref={containerRef} role="img" aria-label={ariaLabel ?? `${title} chart`}>
-          <ResponsiveContainer width="100%" height={height}>
+          <ResponsiveContainer width="100%" height={height} debounce={120}>
             <ComposedChart
               data={data}
               accessibilityLayer
@@ -276,7 +276,7 @@ export function AreaChart({
       }
     >
       <div ref={containerRef} role="img" aria-label={ariaLabel ?? `${title} area chart`}>
-        <ResponsiveContainer width="100%" height={height}>
+        <ResponsiveContainer width="100%" height={height} debounce={120}>
           <ComposedChart
             data={normalized}
             accessibilityLayer
@@ -408,7 +408,7 @@ export function ComboChart({
       }
     >
       <div ref={containerRef} role="img" aria-label={ariaLabel ?? `${title} combo chart`}>
-        <ResponsiveContainer width="100%" height={height}>
+        <ResponsiveContainer width="100%" height={height} debounce={120}>
           <ComposedChart
             data={data}
             accessibilityLayer
@@ -567,7 +567,7 @@ export function EarningsChart({
           }
         />
         <div ref={containerRef} role="img" aria-label={ariaLabel ?? `${title} earnings chart`}>
-          <ResponsiveContainer width="100%" height={height}>
+          <ResponsiveContainer width="100%" height={height} debounce={120}>
             <ComposedChart data={data} accessibilityLayer margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke={CHART_GRID} strokeDasharray="3 5" />
               <XAxis
@@ -685,7 +685,7 @@ export function LineChart({
       }
     >
       <div ref={containerRef} role="img" aria-label={ariaLabel ?? `${title} line chart`}>
-        <ResponsiveContainer width="100%" height={height}>
+        <ResponsiveContainer width="100%" height={height} debounce={120}>
           <ComposedChart
             data={data}
             accessibilityLayer

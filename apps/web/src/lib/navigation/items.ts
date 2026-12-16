@@ -36,7 +36,13 @@ import {
   RiHistoryLine,
   RiGitBranchLine,
   RiExchangeLine,
-} from "@remixicon/react";
+  RiStethoscopeLine,
+  RiClipboardLine,
+  RiAlertLine,
+  RiFlaskLine,
+  RiHourglassLine,
+  RiStackLine,
+} from "@/lib/icons";
 
 import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
 
@@ -53,6 +59,9 @@ export interface NavItem {
   platformOnly?: boolean;
   /** Customer HR functionality; the platform operator manages tenants, not HR records. */
   tenantOnly?: boolean;
+  /** Module code that must be enabled for the tenant (e.g. "school_health").
+   * Checked against the tenant's enabled modules from the platform control plane. */
+  module?: string;
 }
 
 /** Roles that manage people/workforce data; plain employees never see HR pages. */
@@ -108,6 +117,71 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
       { href: "/settings", label: "Settings", icon: RiSettings3Line },
       { href: "/settings/modules", label: "Modules & Add-ons", icon: RiApps2Line, permission: PERMISSIONS.organizationManage, tenantOnly: true },
       { href: "/access", label: "Users", icon: RiKey2Line, permission: PERMISSIONS.accessManage },
+    ],
+  },
+  // Dorcas Health, segregated into management groups. The empty first
+  // label renders Dashboard ungrouped at the top (no group header).
+  {
+    label: "",
+    items: [
+      { href: "/my-work/dashboard", label: "Dashboard", icon: RiDashboardLine, permission: PERMISSIONS.schoolDashboardView, module: "school_health", tenantOnly: true },
+    ],
+  },
+  {
+    label: "Institution Management",
+    items: [
+      { href: "/my-work/institutions", label: "Institutions", icon: RiBuilding2Line, permission: PERMISSIONS.schoolInstitutionsView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/academic-years", label: "Academic Years", icon: RiCalendarLine, permission: PERMISSIONS.schoolAcademicYearsView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/classes-sections", label: "Academic Structure", icon: RiStackLine, permission: PERMISSIONS.schoolAcademicStructureView, module: "school_health", tenantOnly: true },
+    ],
+  },
+  {
+    label: "Student Management",
+    items: [
+      { href: "/my-work/students", label: "Students", icon: RiUserHeartLine, permission: PERMISSIONS.schoolStudentsView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/students/import", label: "Bulk Import", icon: RiUserAddLine, permission: PERMISSIONS.schoolStudentsImport, module: "school_health", tenantOnly: true },
+    ],
+  },
+  {
+    label: "Health Management",
+    items: [
+      { href: "/my-work/health-camps", label: "Health Camps", icon: RiCalendarCheckLine, permission: PERMISSIONS.schoolHealthCampsView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/health-assessments", label: "Health Assessments", icon: RiStethoscopeLine, permission: PERMISSIONS.schoolAssessmentsView, module: "school_health", tenantOnly: true },
+    ],
+  },
+  {
+    label: "Health Room",
+    items: [
+      { href: "/my-work/op-cases", label: "OP Cases", icon: RiClipboardLine, permission: PERMISSIONS.schoolOPCasesView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/complaints", label: "Complaint Master", icon: RiClipboardLine, permission: PERMISSIONS.schoolComplaintsView, module: "school_health", tenantOnly: true },
+    ],
+  },
+  {
+    label: "Medicine & Stock",
+    items: [
+      { href: "/my-work/medicines", label: "Medicines", icon: RiBillLine, permission: PERMISSIONS.schoolMedicinesView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/stock", label: "Stock", icon: RiFlaskLine, permission: PERMISSIONS.schoolStockView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/stock/low-stock", label: "Low Stock Alerts", icon: RiAlertLine, permission: PERMISSIONS.schoolStockView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/stock/expiry", label: "Expiry Alerts", icon: RiHourglassLine, permission: PERMISSIONS.schoolStockView, module: "school_health", tenantOnly: true },
+    ],
+  },
+  {
+    label: "Reports",
+    items: [
+      { href: "/my-work/reports/institution-types", label: "Institution Overview", icon: RiBarChartLine, permission: PERMISSIONS.schoolReportsView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/reports/health-room", label: "Health Room Reports", icon: RiHeartPulseLine, permission: PERMISSIONS.schoolHealthRecordsView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/reports/health-camps", label: "Health Camp Reports", icon: RiCalendarCheckLine, permission: PERMISSIONS.schoolHealthCampsView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/reports/medicines", label: "Medicine Reports", icon: RiBillLine, permission: PERMISSIONS.schoolMedicinesView, module: "school_health", tenantOnly: true },
+    ],
+  },
+  {
+    label: "Administration",
+    items: [
+      { href: "/my-work/users", label: "Users", icon: RiKey2Line, permission: PERMISSIONS.schoolUsersManage, module: "school_health", tenantOnly: true },
+      { href: "/my-work/roles", label: "Roles", icon: RiShieldKeyholeLine, permission: PERMISSIONS.schoolRolesManage, module: "school_health", tenantOnly: true },
+      { href: "/my-work/permissions", label: "Permissions", icon: RiKey2Line, permission: PERMISSIONS.schoolPermissionsManage, module: "school_health", tenantOnly: true },
+      { href: "/my-work/audit-logs", label: "Audit Logs", icon: RiHistoryLine, permission: PERMISSIONS.schoolAuditView, module: "school_health", tenantOnly: true },
+      { href: "/my-work/settings/organization", label: "Organization Settings", icon: RiSettings3Line, permission: PERMISSIONS.schoolSettingsManage, module: "school_health", tenantOnly: true },
     ],
   },
 ];
@@ -208,6 +282,7 @@ export function visibleSections(
   permissions: readonly string[],
   roles: readonly string[],
   tenantSlug: string | undefined,
+  enabledModules?: readonly string[],
 ) {
   return NAV_SECTIONS.map((section) => ({
     ...section,
@@ -216,7 +291,8 @@ export function visibleSections(
         (!item.permission || hasPermission(permissions, item.permission)) &&
         (!item.roles || item.roles.some((role) => roles.includes(role))) &&
         (!item.platformOnly || isPlatformWorkspace(tenantSlug)) &&
-        (!item.tenantOnly || !isPlatformWorkspace(tenantSlug)),
+        (!item.tenantOnly || !isPlatformWorkspace(tenantSlug)) &&
+        (!item.module || !enabledModules || enabledModules.includes(item.module)),
     ),
   })).filter((section) => section.items.length > 0);
 }
@@ -230,6 +306,7 @@ export function visibleSectionsForWorkspace(
   roles: readonly string[],
   tenantSlug: string | undefined,
   previewPermissions?: readonly string[],
+  enabledModules?: readonly string[],
 ) {
   if (previewPermissions) {
     return NAV_SECTIONS.map((section) => ({
@@ -249,8 +326,9 @@ export function visibleSectionsForWorkspace(
             (!item.permission || hasPermission(permissions, item.permission)) &&
             (!item.roles || item.roles.some((role) => roles.includes(role))) &&
             (!item.platformOnly || isPlatformWorkspace(tenantSlug)) &&
-            (!item.tenantOnly || !isPlatformWorkspace(tenantSlug)),
+            (!item.tenantOnly || !isPlatformWorkspace(tenantSlug)) &&
+            (!item.module || !enabledModules || enabledModules.includes(item.module)),
         ),
       })).filter((section) => section.items.length > 0)
-    : visibleSections(permissions, roles, tenantSlug);
+    : visibleSections(permissions, roles, tenantSlug, enabledModules);
 }

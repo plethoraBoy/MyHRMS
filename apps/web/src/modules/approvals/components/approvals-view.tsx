@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { RiInboxLine } from "@remixicon/react";
+import { RiInboxLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";

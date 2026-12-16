@@ -6,13 +6,14 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { RiArrowRightLine, RiShieldCheckLine } from "@remixicon/react";
+import { RiArrowRightLine, RiShieldCheckLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { FormField } from "@workspace/ui/components/patterns/form-field";
 import { api, ApiError } from "@workspace/api-client/client";
 
 import { useAuth } from "@/stores/auth-store";
+import { apiBaseUrl } from "@/lib/api-base";
 
 const schema = z.object({
   tenant_slug: z.string().trim().min(1, "Workspace is required"),
@@ -67,7 +68,7 @@ export function LoginView({
   }, []);
 
   const startSso = () => {
-    const base = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080";
+    const base = apiBaseUrl();
     const params = new URLSearchParams({ tenant_slug: workspace.trim(), return_to: redirectTo });
     window.location.href = `${base}/api/v1/auth/sso/start?${params.toString()}`;
   };

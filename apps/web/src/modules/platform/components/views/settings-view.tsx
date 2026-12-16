@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiInboxLine } from "@remixicon/react";
+import { RiInboxLine } from "@/lib/icons";
 
 import Link from "next/link";
 
