@@ -92,6 +92,7 @@ pub(super) struct RoleRow {
     pub permissions: Vec<String>,
     pub is_custom: bool,
     pub label: Option<String>,
+    pub user_count: i64,
 }
 
 #[derive(Debug, Deserialize)]

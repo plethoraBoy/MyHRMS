@@ -9,7 +9,7 @@ import {
   RiLockLine,
   RiMoneyRupeeCircleLine,
   RiPlayLine,
-} from "@remixicon/react";
+} from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";

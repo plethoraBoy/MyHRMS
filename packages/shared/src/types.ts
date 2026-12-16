@@ -494,6 +494,7 @@ export interface AccessRoleRow {
   permissions: string[];
   is_custom: boolean;
   label: string | null;
+  user_count: number;
 }
 
 export interface AccessPermissionRow {
@@ -974,4 +975,424 @@ export interface NotificationTemplateRow {
   body: string;
   is_active: boolean;
   updated_at: string;
+}
+
+/* ========================================================================
+   School Health types (My Work)
+   ======================================================================== */
+
+export interface Institution {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  status: "active" | "suspended" | "archived";
+  address_line?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postal_code?: string | null;
+  country_code?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  website?: string | null;
+  configuration: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+}
+
+export interface AcademicYear {
+  id: string;
+  tenant_id: string;
+  institution_id: string;
+  name: string;
+  code: string;
+  start_date: string;
+  end_date: string;
+  is_active: boolean;
+  status: "planned" | "active" | "completed" | "archived";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SchoolClass {
+  id: string;
+  tenant_id: string;
+  institution_id: string;
+  name: string;
+  code: string;
+  level: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Section {
+  id: string;
+  tenant_id: string;
+  class_id: string;
+  name: string;
+  code: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Student {
+  id: string;
+  tenant_id: string;
+  student_id: string;
+  first_name: string;
+  middle_name: string | null;
+  last_name: string;
+  date_of_birth: string | null;
+  gender: string | null;
+  admission_date: string;
+  status: "active" | "archived" | "graduated" | "withdrawn";
+  institution_id: string | null;
+  class_id: string | null;
+  section_id: string | null;
+  academic_year_id: string | null;
+  guardian_primary_name: string | null;
+  guardian_primary_phone: string | null;
+  guardian_primary_email: string | null;
+  medical_alerts: string | null;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+}
+
+export interface Guardian {
+  id: string;
+  tenant_id: string;
+  student_id_ref: string;
+  name: string;
+  relationship: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  is_primary: boolean;
+  can_pick_up: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Enrollment {
+  id: string;
+  tenant_id: string;
+  student_id_ref: string;
+  academic_year_id: string;
+  class_id: string | null;
+  section_id: string | null;
+  enrolled_from: string;
+  enrolled_to: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface ImportJob {
+  id: string;
+  tenant_id: string;
+  file_name: string;
+  status: string;
+  total_rows: number;
+  valid_rows: number;
+  error_rows: number;
+  created_by: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface ImportRow {
+  id: string;
+  tenant_id: string;
+  import_job_id: string;
+  row_number: number;
+  data: Record<string, unknown>;
+  is_valid: boolean;
+  errors: unknown[];
+  student_id_ref: string | null;
+  created_at: string;
+}
+
+export interface HealthCamp {
+  id: string;
+  tenant_id: string;
+  institution_id: string;
+  name: string;
+  code: string;
+  camp_date: string;
+  start_time: string | null;
+  end_time: string | null;
+  location: string | null;
+  status: "scheduled" | "in_progress" | "completed" | "cancelled";
+  academic_year_id: string | null;
+  class_id: string | null;
+  section_id: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface CampParticipant {
+  id: string;
+  tenant_id: string;
+  camp_id: string;
+  student_id_ref: string;
+  status: "registered" | "screened" | "absent" | "referred";
+  screened_at: string | null;
+  screened_by: string | null;
+  created_at: string;
+}
+
+export interface AssessmentType {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface AssessmentTemplate {
+  id: string;
+  tenant_id: string;
+  assessment_type_id: string;
+  name: string;
+  version: number;
+  is_active: boolean;
+  fields_schema: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HealthAssessment {
+  id: string;
+  tenant_id: string;
+  student_id_ref: string;
+  template_id: string;
+  template_version: number;
+  assessment_date: string;
+  assessor_id: string;
+  assessor_name: string;
+  status: "draft" | "submitted" | "published" | "amended";
+  results: Record<string, unknown>;
+  observations: string | null;
+  referral: string | null;
+  follow_up_required: boolean;
+  follow_up_date: string | null;
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+}
+
+export interface StudentHealthRecord {
+  id: string;
+  tenant_id: string;
+  student_id_ref: string;
+  last_assessment_id: string | null;
+  last_assessment_date: string | null;
+  overall_status: string | null;
+  height_cm: string | null;
+  weight_kg: string | null;
+  bmi: string | null;
+  vision_status: string | null;
+  dental_status: string | null;
+  updated_at: string;
+}
+
+export interface OPCase {
+  id: string;
+  tenant_id: string;
+  case_number: string;
+  student_id_ref: string;
+  institution_id: string | null;
+  visit_date: string;
+  visit_time: string | null;
+  status: "open" | "in_treatment" | "referred" | "closed" | "cancelled";
+  priority: "low" | "normal" | "urgent" | "emergency";
+  complaint_id: string | null;
+  symptoms: string | null;
+  observations: string | null;
+  diagnosis: string | null;
+  treatment: string | null;
+  medication_issued: boolean;
+  referred_to: string | null;
+  follow_up_date: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ComplaintCategory {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HealthFollowup {
+  id: string;
+  tenant_id: string;
+  student_id_ref: string;
+  op_case_id: string | null;
+  assessment_id: string | null;
+  follow_up_date: string;
+  status: "pending" | "completed" | "overdue" | "cancelled";
+  notes: string | null;
+  created_by: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface Medicine {
+  id: string;
+  tenant_id: string;
+  category_id: string | null;
+  name: string;
+  generic_name: string | null;
+  brand_name: string | null;
+  strength: string | null;
+  dosage_form: string | null;
+  manufacturer: string | null;
+  supplier: string | null;
+  min_stock_threshold: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MedicineCategory {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface MedicineBatch {
+  id: string;
+  tenant_id: string;
+  medicine_id: string;
+  batch_number: string;
+  manufacturer: string | null;
+  supplier: string | null;
+  purchase_price: string;
+  quantity: number;
+  received_date: string;
+  expiry_date: string;
+  location_id: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface InventoryLocation {
+  id: string;
+  tenant_id: string;
+  institution_id: string | null;
+  name: string;
+  code: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface StockBalance {
+  id: string;
+  tenant_id: string;
+  medicine_id: string;
+  location_id: string | null;
+  quantity: number;
+  reserved: number;
+  updated_at: string;
+}
+
+export interface StockTransaction {
+  id: string;
+  tenant_id: string;
+  medicine_id: string;
+  batch_id: string | null;
+  location_id: string | null;
+  transaction_type: string;
+  quantity: number;
+  balance_after: number;
+  reference_type: string | null;
+  reference_id: string | null;
+  performed_by: string;
+  performed_at: string;
+  notes: string | null;
+}
+
+export interface StockReceipt {
+  id: string;
+  tenant_id: string;
+  medicine_id: string;
+  batch_id: string | null;
+  location_id: string | null;
+  quantity: number;
+  unit_price: string;
+  received_by: string;
+  received_at: string;
+  invoice_ref: string | null;
+  notes: string | null;
+}
+
+export interface StockIssue {
+  id: string;
+  tenant_id: string;
+  medicine_id: string;
+  batch_id: string | null;
+  location_id: string | null;
+  quantity: number;
+  issued_to_student_id: string | null;
+  issued_by: string;
+  issued_at: string;
+  op_case_id: string | null;
+  notes: string | null;
+}
+
+export interface StockAdjustment {
+  id: string;
+  tenant_id: string;
+  medicine_id: string;
+  batch_id: string | null;
+  location_id: string | null;
+  quantity_delta: number;
+  reason: string;
+  adjusted_by: string;
+  adjusted_at: string;
+  notes: string | null;
+}
+
+export interface DashboardAggregate {
+  total_institutions: number;
+  active_academic_years: number;
+  total_students: number;
+  students_screened: number;
+  upcoming_health_camps: number;
+  open_op_cases: number;
+  completed_assessments: number;
+  low_stock_medicines: number;
+  expiring_batches: number;
+}
+
+export interface ExportJob {
+  id: string;
+  tenant_id: string;
+  report_type: string;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+  download_url: string | null;
 }

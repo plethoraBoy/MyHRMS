@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiAddLine, RiCheckDoubleLine, RiDeleteBinLine, RiNotification3Line } from "@remixicon/react";
+import { RiAddLine, RiCheckDoubleLine, RiDeleteBinLine, RiNotification3Line } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";

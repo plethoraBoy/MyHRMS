@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RiAttachment2, RiInboxLine, RiLockLine, RiSendPlane2Line } from "@remixicon/react";
+import { RiAttachment2, RiInboxLine, RiLockLine, RiSendPlane2Line } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";

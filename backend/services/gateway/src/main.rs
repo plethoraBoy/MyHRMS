@@ -48,18 +48,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // Consolidated deployables (8 total incl. gateway): each prefix
             // below routes to its owning merged service; public paths are
             // unchanged from the pre-consolidation services.
-            ("employees", env_or("PEOPLE_URL", "http://people-workforce:8083")),
-            ("leave", env_or("PEOPLE_URL", "http://people-workforce:8083")),
-            ("attendance", env_or("PEOPLE_URL", "http://people-workforce:8083")),
-            ("onboarding", env_or("PEOPLE_URL", "http://people-workforce:8083")),
-            ("workforce", env_or("PEOPLE_URL", "http://people-workforce:8083")),
+            (
+                "employees",
+                env_or("PEOPLE_URL", "http://people-workforce:8083"),
+            ),
+            (
+                "leave",
+                env_or("PEOPLE_URL", "http://people-workforce:8083"),
+            ),
+            (
+                "attendance",
+                env_or("PEOPLE_URL", "http://people-workforce:8083"),
+            ),
+            (
+                "onboarding",
+                env_or("PEOPLE_URL", "http://people-workforce:8083"),
+            ),
+            (
+                "workforce",
+                env_or("PEOPLE_URL", "http://people-workforce:8083"),
+            ),
             (
                 "notifications",
                 env_or("COMMS_URL", "http://communications:8085"),
             ),
             ("connect", env_or("COMMS_URL", "http://communications:8085")),
-            ("payroll", env_or("FINANCE_URL", "http://finance-payroll:8087")),
-            ("expenses", env_or("FINANCE_URL", "http://finance-payroll:8087")),
+            (
+                "payroll",
+                env_or("FINANCE_URL", "http://finance-payroll:8087"),
+            ),
+            (
+                "expenses",
+                env_or("FINANCE_URL", "http://finance-payroll:8087"),
+            ),
             (
                 "recruitment",
                 env_or("TALENT_URL", "http://talent-hiring:8088"),
@@ -68,14 +89,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "performance",
                 env_or("TALENT_URL", "http://talent-hiring:8088"),
             ),
-            ("learning", env_or("TALENT_URL", "http://talent-hiring:8088")),
+            (
+                "learning",
+                env_or("TALENT_URL", "http://talent-hiring:8088"),
+            ),
             (
                 "servicedesk",
                 env_or("WORK_URL", "http://work-management:8094"),
             ),
-            ("projects", env_or("WORK_URL", "http://work-management:8094")),
+            (
+                "projects",
+                env_or("WORK_URL", "http://work-management:8094"),
+            ),
             ("assets", env_or("WORK_URL", "http://work-management:8094")),
-            ("documents", env_or("WORK_URL", "http://work-management:8094")),
+            (
+                "documents",
+                env_or("WORK_URL", "http://work-management:8094"),
+            ),
             // Merged-deployable aggregate docs (extracted module specs).
             (
                 "people-workforce",
@@ -99,7 +129,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
             ("ai", env_or("ORG_URL", "http://organization:8082")),
             ("forms", env_or("ORG_URL", "http://organization:8082")),
-            ("reports", env_or("ORG_URL", "http://organization:8082")),
+            // School Health deployables. "reports" goes to school-reporting,
+            // which serves the school report endpoints directly and proxies
+            // the legacy organization report-builder paths through.
+            (
+                "schools",
+                env_or("SCHOOL_CORE_URL", "http://school-core:8095"),
+            ),
+            (
+                "classes",
+                env_or("SCHOOL_CORE_URL", "http://school-core:8095"),
+            ),
+            (
+                "sections",
+                env_or("SCHOOL_CORE_URL", "http://school-core:8095"),
+            ),
+            (
+                "academic-years",
+                env_or("SCHOOL_CORE_URL", "http://school-core:8095"),
+            ),
+            (
+                "students",
+                env_or("SCHOOL_STUDENT_URL", "http://school-student:8096"),
+            ),
+            (
+                "health",
+                env_or("SCHOOL_HEALTH_URL", "http://school-health:8097"),
+            ),
+            (
+                "pharmacy",
+                env_or("SCHOOL_PHARMACY_URL", "http://school-pharmacy:8098"),
+            ),
+            (
+                "reports",
+                env_or("SCHOOL_REPORTING_URL", "http://school-reporting:8099"),
+            ),
             ("dashboards", env_or("ORG_URL", "http://organization:8082")),
             ("workflows", env_or("ORG_URL", "http://organization:8082")),
             (
@@ -451,6 +515,11 @@ const DOC_SOURCES: &[(&str, &str)] = &[
     ("finance-payroll", "/api/v1/finance-payroll/openapi.json"),
     ("work-management", "/api/v1/work-management/openapi.json"),
     ("communications", "/api/v1/communications/openapi.json"),
+    ("schools", "/api/v1/school-core/openapi.json"),
+    ("students", "/api/v1/school-student/openapi.json"),
+    ("health", "/api/v1/school-health/openapi.json"),
+    ("pharmacy", "/api/v1/school-pharmacy/openapi.json"),
+    ("reports", "/api/v1/school-reporting/openapi.json"),
 ];
 
 async fn openapi_aggregate(
@@ -735,6 +804,14 @@ mod tests {
             ("organizations", "http://org:8082".into()),
             ("platform", "http://org:8082".into()),
             ("employees", "http://emp:8083".into()),
+            ("schools", "http://school-core:8095".into()),
+            ("classes", "http://school-core:8095".into()),
+            ("sections", "http://school-core:8095".into()),
+            ("academic-years", "http://school-core:8095".into()),
+            ("students", "http://school-student:8096".into()),
+            ("health", "http://school-health:8097".into()),
+            ("pharmacy", "http://school-pharmacy:8098".into()),
+            ("reports", "http://school-reporting:8099".into()),
         ]
     }
 
@@ -758,6 +835,49 @@ mod tests {
         );
         assert_eq!(resolve_route(&r, "/api/v1/unknown/x"), None);
         assert_eq!(resolve_route(&r, "/health/live"), None);
+        // School Health deployables route by their public prefixes.
+        assert_eq!(
+            resolve_route(&r, "/api/v1/schools/abc"),
+            Some((
+                "http://school-core:8095".into(),
+                "/api/v1/schools/abc".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/api/v1/classes/abc/sections"),
+            Some((
+                "http://school-core:8095".into(),
+                "/api/v1/classes/abc/sections".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/api/v1/students/abc/enrollments"),
+            Some((
+                "http://school-student:8096".into(),
+                "/api/v1/students/abc/enrollments".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/api/v1/health/camps"),
+            Some((
+                "http://school-health:8097".into(),
+                "/api/v1/health/camps".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/api/v1/pharmacy/stock/receipts"),
+            Some((
+                "http://school-pharmacy:8098".into(),
+                "/api/v1/pharmacy/stock/receipts".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/api/v1/reports/dashboard"),
+            Some((
+                "http://school-reporting:8099".into(),
+                "/api/v1/reports/dashboard".into()
+            ))
+        );
     }
 
     #[test]

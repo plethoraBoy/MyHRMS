@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { RiCheckLine, RiClipboardLine, RiRefreshLine } from "@remixicon/react";
+import { RiCheckLine, RiClipboardLine, RiRefreshLine } from "@/lib/icons";
 
 import { Accordion, AccordionItem } from "@workspace/ui/components/base/accordion/accordion";
 import { Button } from "@workspace/ui/components/base/buttons/button";

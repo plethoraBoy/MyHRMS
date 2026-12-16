@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { RiRefreshLine } from "@remixicon/react";
+import { RiRefreshLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { toast } from "@workspace/ui/components/base/toast/toast";

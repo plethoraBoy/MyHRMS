@@ -89,6 +89,36 @@
   ApplicationRow,
   CandidateRow,
   WorkforceAnalyticsResponse,
+  // School Health types
+  Institution,
+  AcademicYear,
+  SchoolClass,
+  Section,
+  Student,
+  Guardian,
+  Enrollment,
+  ImportJob,
+  ImportRow,
+  HealthCamp,
+  CampParticipant,
+  AssessmentType,
+  AssessmentTemplate,
+  HealthAssessment,
+  StudentHealthRecord,
+  OPCase,
+  ComplaintCategory,
+  HealthFollowup,
+  Medicine,
+  MedicineCategory,
+  MedicineBatch,
+  InventoryLocation,
+  StockBalance,
+  StockTransaction,
+  StockReceipt,
+  StockIssue,
+  StockAdjustment,
+  DashboardAggregate,
+  ExportJob,
 } from "@workspace/shared/types";
 
 export interface ApiClientConfig {
@@ -175,6 +205,26 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     throw new ApiError(response.status, code, message);
   }
   return payload as T;
+}
+
+export interface PageMeta {
+  total: number;
+  page: number;
+  per_page: number;
+}
+
+/**
+ * Paginated list endpoints nest the page inside the envelope's `data`
+ * ({ data: { data: rows, meta } }). Unwrap to { data: rows, meta } so
+ * `data` is the row array, as the declared method types promise.
+ */
+async function requestPage<T>(path: string): Promise<{ data: T[]; meta?: PageMeta }> {
+  const payload = await request<{ data: { data: T[]; meta?: PageMeta } }>(path);
+  const page = payload?.data;
+  if (page && !Array.isArray(page) && Array.isArray(page.data)) {
+    return { data: page.data, meta: page.meta };
+  }
+  return payload as unknown as { data: T[]; meta?: PageMeta };
 }
 
 function query(params: Record<string, string | number | boolean | undefined>): string {
@@ -853,9 +903,11 @@ export const api = {
   setOnboardingTaskStatus: (id: string, body: { status: string }) =>
     request<{ data: OnboardingTaskRow }>(`/api/v1/onboarding/tasks/${id}/status`, { method: "POST", body }),
 
-  accessUsers: () => request<{ data: AccessUserRow[] }>("/api/v1/auth/access/users"),
+  accessUsers: (params: { page?: number; per_page?: number; search?: string } = {}) =>
+    requestPage<AccessUserRow>(`/api/v1/auth/access/users${query(params)}`),
 
-  accessRoles: () => request<{ data: AccessRoleRow[] }>("/api/v1/auth/access/roles"),
+  accessRoles: (params: { page?: number; per_page?: number; search?: string } = {}) =>
+    requestPage<AccessRoleRow>(`/api/v1/auth/access/roles${query(params)}`),
 
   accessPermissions: () => request<{ data: AccessPermissionRow[] }>("/api/v1/auth/access/permissions"),
 
@@ -1351,6 +1403,25 @@ export const api = {
       `/api/v1/platform/module-assignments/${tenantId}/${encodeURIComponent(code)}`,
       { method: "PUT", body: { enabled } },
     ),
+
+  bulkSetPlatformModule: (
+    code: string,
+    tenantIds: string[],
+    enabled: boolean,
+  ) =>
+    request<{
+      data: {
+        module_code: string;
+        enabled: boolean;
+        requested: number;
+        succeeded: number;
+        failed: number;
+        results: Array<{ tenant_id: string; ok: boolean; error: string | null }>;
+      };
+    }>(`/api/v1/platform/modules/${encodeURIComponent(code)}/bulk`, {
+      method: "POST",
+      body: { tenant_ids: tenantIds, enabled },
+    }),
 
   platformSupportTickets: () =>
     request<{ data: SupportTicketRow[] }>("/api/v1/platform/support/tickets"),
@@ -1935,6 +2006,216 @@ export const api = {
 
   previewNotificationTemplate: (body: { title: string; body: string; variables?: Record<string, unknown> }) =>
     request<{ data: { title: string; body: string } }>("/api/v1/notifications/templates/preview", { method: "POST", body }),
+
+  /* ========================================================================
+     School Health (My Work)
+     ======================================================================== */
+
+  // Institutions
+  schools: (params: { page?: number; per_page?: number; status?: string; search?: string } = {}) =>
+    requestPage<Institution>(`/api/v1/schools${query({ ...params })}`),
+  createSchool: (body: { name: string; code: string; address_line?: string; city?: string; state?: string; postal_code?: string; country_code?: string; phone?: string; email?: string; website?: string; configuration?: Record<string, unknown> }) =>
+    request<{ data: Institution }>("/api/v1/schools", { method: "POST", body }),
+  school: (id: string) => request<{ data: Institution }>(`/api/v1/schools/${id}`),
+  updateSchool: (id: string, body: Partial<{ name: string; code: string; status: string; address_line: string; city: string; state: string; postal_code: string; country_code: string; phone: string; email: string; website: string; configuration: Record<string, unknown> }>) =>
+    request<{ data: Institution }>(`/api/v1/schools/${id}`, { method: "PATCH", body }),
+  archiveSchool: (id: string) =>
+    request<{ data: Institution }>(`/api/v1/schools/${id}/archive`, { method: "POST" }),
+
+  // Academic years
+  academicYears: (params: { page?: number; per_page?: number; institution_id?: string; status?: string } = {}) =>
+    requestPage<AcademicYear>(
+      `/api/v1/schools/${params.institution_id ?? ""}/academic-years${query({ page: params.page, per_page: params.per_page, status: params.status })}`),
+  createAcademicYear: (institutionId: string, body: { name: string; code: string; start_date: string; end_date: string; is_active?: boolean; status?: string }) =>
+    request<{ data: AcademicYear }>(`/api/v1/schools/${institutionId}/academic-years`, { method: "POST", body }),
+  academicYear: (id: string) => request<{ data: AcademicYear }>(`/api/v1/academic-years/${id}`),
+  updateAcademicYear: (id: string, body: Partial<{ name: string; code: string; start_date: string; end_date: string; is_active: boolean; status: string }>) =>
+    request<{ data: AcademicYear }>(`/api/v1/academic-years/${id}`, { method: "PATCH", body }),
+  activateAcademicYear: (id: string) =>
+    request<{ data: AcademicYear }>(`/api/v1/academic-years/${id}/activate`, { method: "POST" }),
+
+  // Classes
+  classes: (params: { page?: number; per_page?: number; institution_id?: string } = {}) =>
+    requestPage<SchoolClass>(
+      `/api/v1/schools/${params.institution_id ?? ""}/classes${query({ page: params.page, per_page: params.per_page })}`),
+  createClass: (institutionId: string, body: { name: string; code: string; level?: number; is_active?: boolean }) =>
+    request<{ data: SchoolClass }>(`/api/v1/schools/${institutionId}/classes`, { method: "POST", body }),
+  schoolClass: (id: string) => request<{ data: SchoolClass }>(`/api/v1/classes/${id}`),
+  updateClass: (id: string, body: Partial<{ name: string; code: string; level: number; is_active: boolean }>) =>
+    request<{ data: SchoolClass }>(`/api/v1/classes/${id}`, { method: "PATCH", body }),
+
+  // Sections
+  sections: (params: { page?: number; per_page?: number; class_id?: string } = {}) =>
+    requestPage<Section>(
+      `/api/v1/classes/${params.class_id ?? ""}/sections${query({ page: params.page, per_page: params.per_page })}`),
+  createSection: (classId: string, body: { name: string; code: string; is_active?: boolean }) =>
+    request<{ data: Section }>(`/api/v1/classes/${classId}/sections`, { method: "POST", body }),
+  updateSection: (id: string, body: Partial<{ name: string; code: string; is_active: boolean }>) =>
+    request<{ data: Section }>(`/api/v1/sections/${id}`, { method: "PATCH", body }),
+
+  // Students
+  students: (params: { page?: number; per_page?: number; status?: string; institution_id?: string; class_id?: string; section_id?: string; academic_year_id?: string; gender?: string; search?: string } = {}) =>
+    requestPage<Student>(`/api/v1/students${query({ ...params })}`),
+  createStudent: (body: { student_id: string; first_name: string; middle_name?: string; last_name: string; date_of_birth?: string; gender?: string; admission_date?: string; institution_id?: string; class_id?: string; section_id?: string; academic_year_id?: string; guardian_primary_name?: string; guardian_primary_phone?: string; guardian_primary_email?: string; medical_alerts?: string }) =>
+    request<{ data: Student }>("/api/v1/students", { method: "POST", body }),
+  student: (id: string) => request<{ data: Student }>(`/api/v1/students/${id}`),
+  updateStudent: (id: string, body: Partial<Student>) =>
+    request<{ data: Student }>(`/api/v1/students/${id}`, { method: "PATCH", body }),
+  archiveStudent: (id: string) =>
+    request<{ data: Student }>(`/api/v1/students/${id}/archive`, { method: "POST" }),
+
+  // Enrollments
+  studentEnrollments: (studentId: string) =>
+    request<{ data: Enrollment[] }>(`/api/v1/students/${studentId}/enrollments`),
+  createEnrollment: (studentId: string, body: { academic_year_id: string; class_id?: string; section_id?: string; enrolled_from: string; enrolled_to?: string; status?: string }) =>
+    request<{ data: Enrollment }>(`/api/v1/students/${studentId}/enrollments`, { method: "POST", body }),
+
+  // Guardians
+  studentGuardians: (studentId: string) =>
+    request<{ data: Guardian[] }>(`/api/v1/students/${studentId}/guardians`),
+  createGuardian: (studentId: string, body: { name: string; relationship: string; phone?: string; email?: string; address?: string; is_primary?: boolean; can_pick_up?: boolean }) =>
+    request<{ data: Guardian }>(`/api/v1/students/${studentId}/guardians`, { method: "POST", body }),
+  updateGuardian: (studentId: string, guardianId: string, body: Partial<Guardian>) =>
+    request<{ data: Guardian }>(`/api/v1/students/${studentId}/guardians/${guardianId}`, { method: "PATCH", body }),
+
+  // Student imports
+  studentImports: () =>
+    request<{ data: ImportJob[] }>("/api/v1/students/imports"),
+  createStudentImport: (body: { file_name: string }) =>
+    request<{ data: ImportJob }>("/api/v1/students/imports", { method: "POST", body }),
+  studentImport: (id: string) => request<{ data: ImportJob }>(`/api/v1/students/imports/${id}`),
+  studentImportErrors: (id: string) =>
+    request<{ data: ImportRow[] }>(`/api/v1/students/imports/${id}/errors`),
+  confirmStudentImport: (id: string) =>
+    request<{ data: { import_job_id: string; inserted: number; status: string } }>(
+      `/api/v1/students/imports/${id}/confirm`, { method: "POST" }),
+  submitStudentImportRows: (id: string, rows: Array<Record<string, unknown>>) =>
+    request<{ data: { import_job_id: string; total_rows: number; valid_rows: number; error_rows: number } }>(
+      `/api/v1/students/imports/${id}/rows`, { method: "POST", body: { rows } }),
+  previewStudentImport: (id: string) =>
+    request<{ data: ImportRow[] }>(`/api/v1/students/imports/${id}/preview`),
+  validateStudentImport: (id: string) =>
+    request<{ data: { import_job_id: string; total_rows: number; valid_rows: number; error_rows: number } }>(
+      `/api/v1/students/imports/${id}/validate`, { method: "POST" }),
+  retryStudentImport: (id: string) =>
+    request<{ data: { import_job_id: string; inserted: number; status: string } }>(
+      `/api/v1/students/imports/${id}/retry`, { method: "POST" }),
+
+  // Health camps
+  healthCamps: (params: { page?: number; per_page?: number; status?: string; institution_id?: string } = {}) =>
+    requestPage<HealthCamp>(`/api/v1/health/camps${query(params)}`),
+  createHealthCamp: (body: { institution_id: string; name: string; code: string; camp_date: string; start_time?: string; end_time?: string; location?: string; academic_year_id?: string; class_id?: string; section_id?: string }) =>
+    request<{ data: HealthCamp }>("/api/v1/health/camps", { method: "POST", body }),
+  healthCamp: (id: string) => request<{ data: HealthCamp }>(`/api/v1/health/camps/${id}`),
+  updateHealthCamp: (id: string, body: Partial<HealthCamp>) =>
+    request<{ data: HealthCamp }>(`/api/v1/health/camps/${id}`, { method: "PATCH", body }),
+  addCampStudents: (campId: string, body: { student_ids: string[] }) =>
+    request<{ data: { added: number } }>(`/api/v1/health/camps/${campId}/students`, { method: "POST", body }),
+  completeHealthCamp: (id: string) =>
+    request<{ data: HealthCamp }>(`/api/v1/health/camps/${id}/complete`, { method: "POST" }),
+
+  // Health assessments
+  healthAssessments: (params: { page?: number; per_page?: number; status?: string; student_id_ref?: string; institution_id?: string; academic_year_id?: string; from?: string; to?: string } = {}) =>
+    requestPage<HealthAssessment>(`/api/v1/health/assessments${query(params)}`),
+  createHealthAssessment: (body: { student_id_ref: string; template_id: string; template_version: number; assessment_date?: string; assessor_name: string; results?: Record<string, unknown>; observations?: string; referral?: string; follow_up_required?: boolean; follow_up_date?: string }) =>
+    request<{ data: HealthAssessment }>("/api/v1/health/assessments", { method: "POST", body }),
+  healthAssessment: (id: string) => request<{ data: HealthAssessment }>(`/api/v1/health/assessments/${id}`),
+  updateHealthAssessment: (id: string, body: Partial<HealthAssessment>) =>
+    request<{ data: HealthAssessment }>(`/api/v1/health/assessments/${id}`, { method: "PATCH", body }),
+  publishHealthAssessment: (id: string) =>
+    request<{ data: HealthAssessment }>(`/api/v1/health/assessments/${id}/publish`, { method: "POST" }),
+
+  // Student assessments / health records
+  studentAssessments: (studentId: string) =>
+    request<{ data: HealthAssessment[] }>(`/api/v1/health/students/${studentId}/assessments`),
+  studentHealthRecord: (studentId: string) =>
+    request<{ data: StudentHealthRecord }>(`/api/v1/health/students/${studentId}/health-records`),
+  assessmentTypes: () =>
+    request<{ data: AssessmentType[] }>("/api/v1/health/assessment-types"),
+  createAssessmentType: (body: { name: string; code: string; description?: string }) =>
+    request<{ data: AssessmentType }>("/api/v1/health/assessment-types", { method: "POST", body }),
+  assessmentTemplates: (assessmentTypeId?: string) =>
+    request<{ data: AssessmentTemplate[] }>(`/api/v1/health/assessment-templates${assessmentTypeId ? `?assessment_type_id=${assessmentTypeId}` : ""}`),
+  createAssessmentTemplate: (body: { assessment_type_id: string; name: string; version?: number; fields_schema?: unknown }) =>
+    request<{ data: AssessmentTemplate }>("/api/v1/health/assessment-templates", { method: "POST", body }),
+  updateAssessmentTemplate: (id: string, body: Partial<{ name: string; fields_schema: unknown; is_active: boolean }>) =>
+    request<{ data: AssessmentTemplate }>(`/api/v1/health/assessment-templates/${id}`, { method: "PATCH", body }),
+
+  // OP cases
+  opCases: (params: { page?: number; per_page?: number; status?: string; institution_id?: string; complaint_id?: string; from?: string; to?: string; search?: string } = {}) =>
+    requestPage<OPCase>(`/api/v1/health/op-cases${query(params)}`),
+  createOPCase: (body: { case_number: string; student_id_ref: string; institution_id?: string; visit_date?: string; visit_time?: string; priority?: string; complaint_id?: string; symptoms?: string; observations?: string }) =>
+    request<{ data: OPCase }>("/api/v1/health/op-cases", { method: "POST", body }),
+  opCase: (id: string) => request<{ data: OPCase }>(`/api/v1/health/op-cases/${id}`),
+  updateOPCase: (id: string, body: Partial<OPCase>) =>
+    request<{ data: OPCase }>(`/api/v1/health/op-cases/${id}`, { method: "PATCH", body }),
+  closeOPCase: (id: string) =>
+    request<{ data: OPCase }>(`/api/v1/health/op-cases/${id}/close`, { method: "POST" }),
+
+  // Complaints
+  complaints: (params: { page?: number; per_page?: number; search?: string } = {}) =>
+    requestPage<ComplaintCategory>(`/api/v1/health/complaints${query(params)}`),
+  createComplaint: (body: { name: string; code: string; description?: string; sort_order?: number }) =>
+    request<{ data: ComplaintCategory }>("/api/v1/health/complaints", { method: "POST", body }),
+  updateComplaint: (id: string, body: Partial<ComplaintCategory>) =>
+    request<{ data: ComplaintCategory }>(`/api/v1/health/complaints/${id}`, { method: "PATCH", body }),
+
+  // Followups
+  healthFollowups: () => request<{ data: HealthFollowup[] }>("/api/v1/health/followups"),
+  createHealthFollowup: (body: { student_id_ref: string; op_case_id?: string; assessment_id?: string; follow_up_date: string; notes?: string }) =>
+    request<{ data: HealthFollowup }>("/api/v1/health/followups", { method: "POST", body }),
+
+  // Medicines
+  medicines: (params: { page?: number; per_page?: number; search?: string } = {}) =>
+    requestPage<Medicine>(`/api/v1/pharmacy/medicines${query(params)}`),
+  createMedicine: (body: { name: string; category_id?: string; generic_name?: string; brand_name?: string; strength?: string; dosage_form?: string; manufacturer?: string; supplier?: string; min_stock_threshold?: number }) =>
+    request<{ data: Medicine }>("/api/v1/pharmacy/medicines", { method: "POST", body }),
+  medicine: (id: string) => request<{ data: Medicine }>(`/api/v1/pharmacy/medicines/${id}`),
+  updateMedicine: (id: string, body: Partial<Medicine>) =>
+    request<{ data: Medicine }>(`/api/v1/pharmacy/medicines/${id}`, { method: "PATCH", body }),
+  medicineCategories: () => request<{ data: MedicineCategory[] }>("/api/v1/pharmacy/medicines/categories"),
+  createMedicineCategory: (body: { name: string; code: string; description?: string }) =>
+    request<{ data: MedicineCategory }>("/api/v1/pharmacy/medicines/categories", { method: "POST", body }),
+  medicineBatches: (medicineId: string, params: { page?: number; per_page?: number } = {}) =>
+    requestPage<MedicineBatch>(`/api/v1/pharmacy/medicines/${medicineId}/batches${query(params)}`),
+  createMedicineBatch: (medicineId: string, body: { batch_number: string; manufacturer?: string; supplier?: string; purchase_price?: string; quantity: number; received_date: string; expiry_date: string; location_id?: string }) =>
+    request<{ data: MedicineBatch }>(`/api/v1/pharmacy/medicines/${medicineId}/batches`, { method: "POST", body }),
+
+  // Inventory locations
+  inventoryLocations: () => request<{ data: InventoryLocation[] }>("/api/v1/pharmacy/inventory-locations"),
+  createInventoryLocation: (body: { name: string; code: string; institution_id?: string; description?: string }) =>
+    request<{ data: InventoryLocation }>("/api/v1/pharmacy/inventory-locations", { method: "POST", body }),
+
+  // Stock
+  stockBalances: (params: { page?: number; per_page?: number; medicine_id?: string; location_id?: string } = {}) =>
+    requestPage<StockBalance>(`/api/v1/pharmacy/stock${query(params)}`),
+  stockTransactions: (params: { page?: number; per_page?: number; medicine_id?: string } = {}) =>
+    requestPage<StockTransaction>(`/api/v1/pharmacy/stock/transactions${query(params)}`),
+  receiveStock: (body: { medicine_id: string; batch_id?: string; location_id?: string; quantity: number; unit_price?: string; invoice_ref?: string; notes?: string; idempotency_key?: string }) =>
+    request<{ data: StockReceipt }>("/api/v1/pharmacy/stock/receipts", { method: "POST", body }),
+  issueStock: (body: { medicine_id: string; batch_id?: string; location_id?: string; quantity: number; issued_to_student_id?: string; op_case_id?: string; notes?: string; idempotency_key?: string }) =>
+    request<{ data: StockIssue }>("/api/v1/pharmacy/stock/issues", { method: "POST", body }),
+  adjustStock: (body: { medicine_id: string; batch_id?: string; location_id?: string; quantity_delta: number; reason: string; notes?: string; idempotency_key?: string }) =>
+    request<{ data: StockAdjustment }>("/api/v1/pharmacy/stock/adjustments", { method: "POST", body }),
+
+  // Alerts
+  lowStock: () => request<{ data: { low_stock: Array<Record<string, unknown>> } }>("/api/v1/pharmacy/stock/low-stock"),
+  expiryAlerts: () => request<{ data: { expiring: Array<Record<string, unknown>> } }>("/api/v1/pharmacy/stock/expiry"),
+
+  // Reports
+  schoolDashboard: () => request<{ data: DashboardAggregate }>("/api/v1/reports/dashboard"),
+  reportInstitutionTypes: (params: { from?: string; to?: string; institution_id?: string; academic_year_id?: string; class_id?: string; status?: string } = {}) =>
+    request<{ data: Array<Record<string, unknown>> }>(`/api/v1/reports/institution-types${query(params)}`),
+  reportHealthRoom: (params: { from?: string; to?: string } = {}) =>
+    request<{ data: Array<Record<string, unknown>> }>(`/api/v1/reports/health-room${query(params)}`),
+  reportHealthCamps: (params: { from?: string; to?: string; institution_id?: string; academic_year_id?: string; class_id?: string; status?: string } = {}) =>
+    request<{ data: Array<Record<string, unknown>> }>(`/api/v1/reports/health-camps${query(params)}`),
+  reportMedicines: (params: { from?: string; to?: string } = {}) =>
+    request<{ data: Array<Record<string, unknown>> }>(`/api/v1/reports/medicines${query(params)}`),
+  reportExports: () => request<{ data: ExportJob[] }>("/api/v1/reports/exports"),
+  createReportExport: (body: { report_type: string; format?: string }) =>
+    request<{ data: ExportJob }>("/api/v1/reports/exports", { method: "POST", body }),
+  reportExport: (id: string) => request<{ data: ExportJob }>(`/api/v1/reports/exports/${id}`),
 };
 
 export type { AuditEntry };

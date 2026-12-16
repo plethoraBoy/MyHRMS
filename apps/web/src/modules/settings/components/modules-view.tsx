@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiApps2Line } from "@remixicon/react";
+import { RiApps2Line } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { RiAlertLine, RiCloseLine, RiMegaphoneLine } from "@remixicon/react";
+import { RiAlertLine, RiCloseLine, RiMegaphoneLine } from "@/lib/icons";
 
 import { useTenantAnnouncements } from "@workspace/api-client/hooks";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";

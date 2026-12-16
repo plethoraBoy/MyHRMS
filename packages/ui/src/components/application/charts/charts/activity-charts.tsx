@@ -663,7 +663,7 @@ export function StepsChart({
       }
     >
       <div role="img" aria-label={ariaLabel ?? `${title} bar chart`}>
-        <ResponsiveContainer width="100%" height={height}>
+        <ResponsiveContainer width="100%" height={height} debounce={120}>
           <BarChart
             data={data}
             accessibilityLayer

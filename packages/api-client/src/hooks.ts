@@ -306,16 +306,26 @@ export function useOnboardingCase(id: string | null) {
   });
 }
 
-export function useAccessUsers(enabled = true) {
+export function useAccessUsers(
+  params: { page?: number; per_page?: number; search?: string } = {},
+  enabled = true,
+) {
   return useQuery({
-    queryKey: ["access", "users"],
-    queryFn: () => api.accessUsers(),
+    queryKey: ["access", "users", params],
+    queryFn: () => api.accessUsers(params),
     enabled,
   });
 }
 
-export function useAccessRoles(enabled = true) {
-  return useQuery({ queryKey: ["access", "roles"], queryFn: () => api.accessRoles(), enabled });
+export function useAccessRoles(
+  params: { page?: number; per_page?: number; search?: string } = {},
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ["access", "roles", params],
+    queryFn: () => api.accessRoles(params),
+    enabled,
+  });
 }
 
 export function useAccessPermissions(enabled = true) {
@@ -709,5 +719,315 @@ export function useNotificationTemplates(enabled = true) {
     queryKey: ["notifications", "templates"],
     queryFn: () => api.notificationTemplates(),
     enabled,
+  });
+}
+
+/* ========================================================================
+   School Health hooks (My Work)
+   ======================================================================== */
+
+// Institutions
+export function useSchools(params: {
+  page?: number; per_page?: number; status?: string; search?: string;
+} = {}) {
+  return useQuery({
+    queryKey: ["schools", params],
+    queryFn: () => api.schools(params),
+    placeholderData: (previous) => previous,
+  });
+}
+export function useSchool(id: string | null) {
+  return useQuery({
+    queryKey: ["school", id],
+    queryFn: () => api.school(id as string),
+    enabled: id !== null,
+  });
+}
+
+// Academic years
+export function useAcademicYears(params: {
+  page?: number; per_page?: number; institution_id?: string; status?: string;
+} = {}) {
+  return useQuery({
+    queryKey: ["academic-years", params],
+    queryFn: () => api.academicYears(params),
+    placeholderData: (previous) => previous,
+  });
+}
+export function useAcademicYear(id: string | null) {
+  return useQuery({
+    queryKey: ["academic-year", id],
+    queryFn: () => api.academicYear(id as string),
+    enabled: id !== null,
+  });
+}
+
+// Classes
+export function useClasses(params: {
+  page?: number; per_page?: number; institution_id?: string;
+} = {}) {
+  return useQuery({
+    queryKey: ["classes", params],
+    queryFn: () => api.classes(params),
+    placeholderData: (previous) => previous,
+  });
+}
+
+// Sections
+export function useSections(params: {
+  page?: number; per_page?: number; class_id?: string;
+} = {}) {
+  return useQuery({
+    queryKey: ["sections", params],
+    queryFn: () => api.sections(params),
+    placeholderData: (previous) => previous,
+  });
+}
+
+// Students
+export function useStudents(params: {
+  page?: number; per_page?: number; status?: string; institution_id?: string; class_id?: string; section_id?: string; academic_year_id?: string; gender?: string; search?: string;
+} = {}) {
+  return useQuery({
+    queryKey: ["students", params],
+    queryFn: () => api.students(params),
+    placeholderData: (previous) => previous,
+  });
+}
+export function useStudent(id: string | null) {
+  return useQuery({
+    queryKey: ["student", id],
+    queryFn: () => api.student(id as string),
+    enabled: id !== null,
+  });
+}
+export function useStudentEnrollments(studentId: string | null) {
+  return useQuery({
+    queryKey: ["student-enrollments", studentId],
+    queryFn: () => api.studentEnrollments(studentId as string),
+    enabled: studentId !== null,
+  });
+}
+export function useStudentGuardians(studentId: string | null) {
+  return useQuery({
+    queryKey: ["student-guardians", studentId],
+    queryFn: () => api.studentGuardians(studentId as string),
+    enabled: studentId !== null,
+  });
+}
+
+// Student imports
+export function useStudentImports() {
+  return useQuery({
+    queryKey: ["student-imports"],
+    queryFn: () => api.studentImports(),
+  });
+}
+export function useStudentImport(id: string | null) {
+  return useQuery({
+    queryKey: ["student-import", id],
+    queryFn: () => api.studentImport(id as string),
+    enabled: id !== null,
+  });
+}
+export function useStudentImportErrors(id: string | null) {
+  return useQuery({
+    queryKey: ["student-import-errors", id],
+    queryFn: () => api.studentImportErrors(id as string),
+    enabled: id !== null,
+  });
+}
+
+// Health camps
+export function useHealthCamps(params: {
+  page?: number; per_page?: number; status?: string; institution_id?: string;
+} = {}) {
+  return useQuery({
+    queryKey: ["health-camps", params],
+    queryFn: () => api.healthCamps(params),
+    placeholderData: (previous) => previous,
+  });
+}
+export function useHealthCamp(id: string | null) {
+  return useQuery({
+    queryKey: ["health-camp", id],
+    queryFn: () => api.healthCamp(id as string),
+    enabled: id !== null,
+  });
+}
+
+// Health assessments
+export function useHealthAssessments(
+  params: { page?: number; per_page?: number; status?: string; student_id_ref?: string; institution_id?: string; academic_year_id?: string; from?: string; to?: string } = {},
+) {
+  return useQuery({
+    queryKey: ["health-assessments", params],
+    queryFn: () => api.healthAssessments(params),
+  });
+}
+export function useHealthAssessment(id: string | null) {
+  return useQuery({
+    queryKey: ["health-assessment", id],
+    queryFn: () => api.healthAssessment(id as string),
+    enabled: id !== null,
+  });
+}
+export function useStudentAssessments(studentId: string | null) {
+  return useQuery({
+    queryKey: ["student-assessments", studentId],
+    queryFn: () => api.studentAssessments(studentId as string),
+    enabled: studentId !== null,
+  });
+}
+export function useStudentHealthRecord(studentId: string | null) {
+  return useQuery({
+    queryKey: ["student-health-record", studentId],
+    queryFn: () => api.studentHealthRecord(studentId as string),
+    enabled: studentId !== null,
+  });
+}
+
+// OP cases
+export function useOPCases(
+  params: { page?: number; per_page?: number; status?: string; institution_id?: string; complaint_id?: string; from?: string; to?: string; search?: string } = {},
+) {
+  return useQuery({
+    queryKey: ["op-cases", params],
+    queryFn: () => api.opCases(params),
+  });
+}
+export function useOPCase(id: string | null) {
+  return useQuery({
+    queryKey: ["op-case", id],
+    queryFn: () => api.opCase(id as string),
+    enabled: id !== null,
+  });
+}
+
+// Complaints
+export function useComplaints(
+  params: { page?: number; per_page?: number; search?: string } = {},
+) {
+  return useQuery({
+    queryKey: ["complaints", params],
+    queryFn: () => api.complaints(params),
+  });
+}
+
+// Followups
+export function useHealthFollowups() {
+  return useQuery({
+    queryKey: ["health-followups"],
+    queryFn: () => api.healthFollowups(),
+  });
+}
+
+// Medicines
+export function useMedicines(
+  params: { page?: number; per_page?: number; search?: string } = {},
+) {
+  return useQuery({
+    queryKey: ["medicines", params],
+    queryFn: () => api.medicines(params),
+  });
+}
+export function useMedicine(id: string | null) {
+  return useQuery({
+    queryKey: ["medicine", id],
+    queryFn: () => api.medicine(id as string),
+    enabled: id !== null,
+  });
+}
+export function useMedicineCategories() {
+  return useQuery({
+    queryKey: ["medicine-categories"],
+    queryFn: () => api.medicineCategories(),
+  });
+}
+export function useMedicineBatches(medicineId: string | null) {
+  return useQuery({
+    queryKey: ["medicine-batches", medicineId],
+    queryFn: () => api.medicineBatches(medicineId as string),
+    enabled: medicineId !== null,
+  });
+}
+
+// Inventory locations
+export function useInventoryLocations() {
+  return useQuery({
+    queryKey: ["inventory-locations"],
+    queryFn: () => api.inventoryLocations(),
+  });
+}
+
+// Stock
+export function useStockBalances(
+  params: { page?: number; per_page?: number; medicine_id?: string; location_id?: string } = {},
+) {
+  return useQuery({
+    queryKey: ["stock-balances", params],
+    queryFn: () => api.stockBalances(params),
+  });
+}
+export function useStockTransactions(
+  params: { page?: number; per_page?: number; medicine_id?: string } = {},
+) {
+  return useQuery({
+    queryKey: ["stock-transactions", params],
+    queryFn: () => api.stockTransactions(params),
+  });
+}
+export function useLowStock() {
+  return useQuery({
+    queryKey: ["low-stock"],
+    queryFn: () => api.lowStock(),
+  });
+}
+export function useExpiryAlerts() {
+  return useQuery({
+    queryKey: ["expiry-alerts"],
+    queryFn: () => api.expiryAlerts(),
+  });
+}
+
+// Reports
+export function useSchoolDashboard() {
+  return useQuery({
+    queryKey: ["school-dashboard"],
+    queryFn: () => api.schoolDashboard(),
+  });
+}
+export function useReportInstitutionTypes(params: {
+  from?: string; to?: string; institution_id?: string; academic_year_id?: string; class_id?: string; status?: string;
+} = {}) {
+  return useQuery({
+    queryKey: ["report-institution-types", params],
+    queryFn: () => api.reportInstitutionTypes(params),
+  });
+}
+export function useReportHealthRoom(params: { from?: string; to?: string } = {}) {
+  return useQuery({
+    queryKey: ["report-health-room", params],
+    queryFn: () => api.reportHealthRoom(params),
+  });
+}
+export function useReportHealthCamps(params: {
+  from?: string; to?: string; institution_id?: string; academic_year_id?: string; class_id?: string; status?: string;
+} = {}) {
+  return useQuery({
+    queryKey: ["report-health-camps", params],
+    queryFn: () => api.reportHealthCamps(params),
+  });
+}
+export function useReportMedicines(params: { from?: string; to?: string } = {}) {
+  return useQuery({
+    queryKey: ["report-medicines", params],
+    queryFn: () => api.reportMedicines(params),
+  });
+}
+export function useReportExports() {
+  return useQuery({
+    queryKey: ["report-exports"],
+    queryFn: () => api.reportExports(),
   });
 }

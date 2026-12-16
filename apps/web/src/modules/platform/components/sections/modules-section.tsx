@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RiBuilding2Line } from "@remixicon/react";
+import { RiBuilding2Line } from "@/lib/icons";
+
+import { useState } from "react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
@@ -12,7 +15,11 @@ import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import type { ProductModuleRow, TenantModuleAssignmentRow } from "@workspace/shared/types";
 import { api } from "@workspace/api-client/client";
-import { usePlatformModuleAssignments, usePlatformModules } from "@workspace/api-client/hooks";
+import {
+  usePlatformModuleAssignments,
+  usePlatformModules,
+  usePlatformOrganizations,
+} from "@workspace/api-client/hooks";
 
 import { toastApiError } from "../../lib/errors";
 
@@ -126,7 +133,134 @@ export function ModulesSection() {
         )}
       </SectionCard>
       <ModuleRequestsSection />
+      <BulkAssignmentsSection moduleRows={moduleRows} />
     </>
+  );
+}
+
+type BulkResult = { tenant_id: string; ok: boolean; error: string | null };
+
+/**
+ * Explicit bulk enable/disable of one module for a selected tenant list.
+ * The selected tenants are shown before anything is applied, and the API
+ * reports each tenant's outcome independently.
+ */
+function BulkAssignmentsSection({ moduleRows }: { moduleRows: ProductModuleRow[] }) {
+  const queryClient = useQueryClient();
+  const organizations = usePlatformOrganizations({ per_page: 100 });
+  const [code, setCode] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [results, setResults] = useState<BulkResult[] | null>(null);
+
+  const orgs = organizations.data?.data ?? [];
+  const nameOf = (id: string) => orgs.find((o) => o.id === id)?.name ?? id;
+
+  const bulk = useMutation({
+    mutationFn: (enabled: boolean) => api.bulkSetPlatformModule(code, selected, enabled),
+    onSuccess: (res) => {
+      setResults(res.data.results);
+      toast.success(
+        `${res.data.module_code}: ${res.data.succeeded} applied, ${res.data.failed} failed`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: failRequest,
+  });
+
+  const confirmBulk = (enabled: boolean) => {
+    if (!code) return toast.error("Select a module first");
+    if (selected.length === 0) return toast.error("Select at least one tenant");
+    const names = selected.map(nameOf).join(", ");
+    if (
+      window.confirm(
+        `${enabled ? "Enable" : "Disable"} ${code} for ${selected.length} tenant(s)?\n${names}`,
+      )
+    ) {
+      setResults(null);
+      bulk.mutate(enabled);
+    }
+  };
+
+  return (
+    <SectionCard
+      title="Bulk module assignment"
+      description="Apply one module to several explicitly selected tenants. Each tenant is validated and reported independently; nothing is enabled globally."
+    >
+      <div className="flex flex-col gap-4 p-5">
+        <div className="max-w-sm">
+          <label className="text-caption-1-semibold text-text-tertiary block mb-1">Module</label>
+          <Select selectedKey={code} onSelectionChange={(key) => setCode(key as string)} className="w-full">
+            <SelectItem id="">Select module</SelectItem>
+            {moduleRows.map((m) => (
+              <SelectItem key={m.code} id={m.code}>
+                {m.name} ({m.code})
+              </SelectItem>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <p className="text-caption-1-semibold text-text-tertiary mb-1">
+            Tenants ({selected.length} selected)
+          </p>
+          {organizations.isLoading ? (
+            <Skeleton shape="text" className="h-10 w-full" />
+          ) : orgs.length === 0 ? (
+            <EmptyState icon={RiBuilding2Line} title="No organizations" />
+          ) : (
+            <ul className="max-h-56 space-y-1 overflow-y-auto">
+              {orgs.map((org) => (
+                <li key={org.id}>
+                  <label className="flex items-center gap-2 text-body-2-regular">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(org.id)}
+                      onChange={(e) =>
+                        setSelected((prev) =>
+                          e.target.checked
+                            ? [...prev, org.id]
+                            : prev.filter((id) => id !== org.id),
+                        )
+                      }
+                    />
+                    {org.name}
+                    <span className="text-text-tertiary">({org.slug})</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <Button
+            variant="primary"
+            size="small"
+            disabled={bulk.isPending || !code || selected.length === 0}
+            onClick={() => confirmBulk(true)}
+          >
+            Enable for selected
+          </Button>
+          <Button
+            variant="danger"
+            size="small"
+            disabled={bulk.isPending || !code || selected.length === 0}
+            onClick={() => confirmBulk(false)}
+          >
+            Disable for selected
+          </Button>
+        </div>
+        {results && (
+          <ul className="space-y-1">
+            {results.map((r) => (
+              <li key={r.tenant_id} className="flex items-center gap-2 text-body-2-regular">
+                <StatusBadge tone={r.ok ? "success" : "danger"}>{r.ok ? "applied" : "failed"}</StatusBadge>
+                <span>{nameOf(r.tenant_id)}</span>
+                {r.error && <span className="text-text-error-primary">{r.error}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </SectionCard>
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { RiAddLine } from "@remixicon/react";
+import { RiAddLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";

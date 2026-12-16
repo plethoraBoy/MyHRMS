@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { RiAddLine, RiBold, RiItalic, RiUnderline, RiMailLine } from "@remixicon/react";
+import { RiAddLine, RiBold, RiItalic, RiUnderline, RiMailLine } from "@/lib/icons";
 import { Time } from "@internationalized/date";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";

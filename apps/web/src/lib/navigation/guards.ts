@@ -13,7 +13,17 @@ export function requiresTenantWorkspace(pathname: string): boolean {
 export function requiredPermission(pathname: string): string | undefined {
   if (pathname.startsWith("/users")) return PERMISSIONS.accessManage;
   if (pathname.startsWith("/platform") || pathname.startsWith("/theme")) return undefined;
+  if (pathname.startsWith("/my-work")) return undefined; // permissions checked per-item below
   // Longest matching href wins: "/settings" must not shadow "/settings/modules".
+  const matches = NAV.filter(
+    (item) => item.href !== "/" && (pathname === item.href || pathname.startsWith(`${item.href}/`)),
+  ).sort((a, b) => b.href.length - a.href.length);
+  return matches[0]?.permission;
+}
+
+/** Permission required for a /my-work/* page, resolved by longest matching nav href. */
+export function requiredMyWorkPermission(pathname: string): string | undefined {
+  if (!pathname.startsWith("/my-work")) return undefined;
   const matches = NAV.filter(
     (item) => item.href !== "/" && (pathname === item.href || pathname.startsWith(`${item.href}/`)),
   ).sort((a, b) => b.href.length - a.href.length);

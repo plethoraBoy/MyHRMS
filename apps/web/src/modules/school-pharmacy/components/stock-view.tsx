@@ -1,0 +1,538 @@
+"use client";
+import { useAuth } from "@/stores/auth-store";
+
+import { useMemo, useState } from "react";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+
+import {
+  RiAddLine,
+  RiAlertLine,
+  RiEditLine,
+  RiFilter3Line,
+  RiHourglassLine,
+  RiStackLine,
+} from "@/lib/icons";
+
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
+import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Input } from "@workspace/ui/components/base/input/input";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
+import { formatDate } from "@workspace/shared/format";
+import { PERMISSIONS } from "@workspace/shared/permissions";
+import {
+  useInventoryLocations,
+  useMedicines,
+  useSchools,
+  useStockBalances,
+} from "@workspace/api-client/hooks";
+import { api } from "@workspace/api-client/client";
+import { toast } from "@workspace/ui/components/base/toast/toast";
+import { cx } from "@workspace/ui/utils/cx";
+
+type StockTab = "receive" | "issue" | "adjust";
+
+export function StockView() {
+  const queryClient = useQueryClient();
+  const user = useAuth((state) => state.user);
+  const { data: medicinesData, isLoading: medicinesLoading } = useMedicines({ per_page: 100 });
+  const { data: balancesData } = useStockBalances({ per_page: 200 });
+  const { data: locationsData } = useInventoryLocations();
+  const { data: schoolsData } = useSchools({ per_page: 100 });
+
+  const medicines = medicinesData?.data ?? [];
+  const balances = balancesData?.data ?? [];
+  const locations = locationsData?.data ?? [];
+  const schools = schoolsData?.data ?? [];
+
+  const batchQueries = useQueries({
+    queries: medicines.map((medicine) => ({
+      queryKey: ["medicine-batches", medicine.id],
+      queryFn: () => api.medicineBatches(medicine.id, { per_page: 100 }),
+    })),
+  });
+  const batchesLoading = batchQueries.some((query) => query.isLoading);
+  const batchDataKey = batchQueries.map((query) => query.dataUpdatedAt).join(",");
+
+  const schoolNameById = useMemo(
+    () => new Map(schools.map((school) => [school.id, school.name])),
+    [schools],
+  );
+  const locationById = useMemo(
+    () => new Map(locations.map((location) => [location.id, location])),
+    [locations],
+  );
+  const balanceByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const balance of balances) {
+      map.set(`${balance.medicine_id}|${balance.location_id ?? ""}`, Number(balance.quantity));
+    }
+    return map;
+  }, [balances]);
+
+  const [draftSchoolId, setDraftSchoolId] = useState<string | undefined>(undefined);
+  const [draftMedicineId, setDraftMedicineId] = useState<string | undefined>(undefined);
+  const [appliedSchoolId, setAppliedSchoolId] = useState<string | undefined>(undefined);
+  const [appliedMedicineId, setAppliedMedicineId] = useState<string | undefined>(undefined);
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [expiringOnly, setExpiringOnly] = useState(false);
+
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
+  const [search, setSearch] = useState("");
+
+  const todayISO = new Date().toISOString().slice(0, 10);
+  const expiryCutoff = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+
+  const allRows = useMemo(() => {
+    const rows: any[] = [];
+    medicines.forEach((medicine, index) => {
+      const batches = batchQueries[index]?.data?.data ?? [];
+      for (const batch of batches) {
+        const location = batch.location_id ? locationById.get(batch.location_id) : undefined;
+        rows.push({
+          id: batch.id,
+          medicineId: medicine.id,
+          medicineName: medicine.name,
+          schoolId: location?.institution_id ?? null,
+          schoolName: location?.institution_id
+            ? (schoolNameById.get(location.institution_id) ?? "-")
+            : "-",
+          batchNumber: batch.batch_number,
+          totalQty: Number(batch.quantity),
+          available:
+            balanceByKey.get(`${medicine.id}|${batch.location_id ?? ""}`) ??
+            Number(batch.quantity),
+          unit: medicine.dosage_form ?? "-",
+          expiry: batch.expiry_date,
+          purchased: batch.received_date,
+          locationId: batch.location_id ?? null,
+          threshold: Number(medicine.min_stock_threshold ?? 0),
+        });
+      }
+    });
+    return rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [medicines, batchDataKey, balanceByKey, locationById, schoolNameById]);
+
+  const filtered = allRows.filter((row) => {
+    if (appliedSchoolId && row.schoolId !== appliedSchoolId) return false;
+    if (appliedMedicineId && row.medicineId !== appliedMedicineId) return false;
+    if (lowStockOnly && row.available > row.threshold) return false;
+    if (expiringOnly && (row.expiry < todayISO || row.expiry > expiryCutoff)) return false;
+    return true;
+  });
+  const needle = search.trim().toLowerCase();
+  const searched = needle
+    ? filtered.filter(
+        (row) =>
+          row.medicineName.toLowerCase().includes(needle) ||
+          row.batchNumber.toLowerCase().includes(needle) ||
+          row.schoolName.toLowerCase().includes(needle),
+      )
+    : filtered;
+  const total = searched.length;
+  const totalPages = Math.max(Math.ceil(total / perPage), 1);
+  const rows = searched.slice((page - 1) * perPage, page * perPage);
+
+  const applyFilters = () => {
+    setAppliedSchoolId(draftSchoolId);
+    setAppliedMedicineId(draftMedicineId);
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setDraftSchoolId(undefined);
+    setDraftMedicineId(undefined);
+    setAppliedSchoolId(undefined);
+    setAppliedMedicineId(undefined);
+    setLowStockOnly(false);
+    setExpiringOnly(false);
+    setSearch("");
+    setPage(1);
+  };
+
+  // Add / adjust modal
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<StockTab>("receive");
+  const [medicineId, setMedicineId] = useState("");
+  const [locationId, setLocationId] = useState("");
+  const [batchId, setBatchId] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [reason, setReason] = useState("");
+  const [invoiceRef, setInvoiceRef] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const formBatches =
+    batchQueries[medicines.findIndex((medicine) => medicine.id === medicineId)]?.data?.data ?? [];
+
+  const openAdd = (
+    mode: StockTab = "receive",
+    preset?: { medicineId: string; locationId: string | null },
+  ) => {
+    setTab(mode);
+    setMedicineId(preset?.medicineId ?? "");
+    setLocationId(preset?.locationId ?? "");
+    setBatchId("");
+    setQuantity("");
+    setReason("");
+    setInvoiceRef("");
+    setNotes("");
+    setOpen(true);
+  };
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ["stock-balances"] });
+    queryClient.invalidateQueries({ queryKey: ["medicine-batches"] });
+  };
+
+  const saveMutate = useMutation({
+    mutationFn: async (): Promise<void> => {
+      const qty = parseInt(quantity) || 0;
+      if (tab === "receive") {
+        await api.receiveStock({
+          medicine_id: medicineId,
+          batch_id: batchId || undefined,
+          location_id: locationId || undefined,
+          quantity: qty,
+          invoice_ref: invoiceRef.trim() || undefined,
+          notes: notes.trim() || undefined,
+        });
+        return;
+      }
+      if (tab === "issue") {
+        await api.issueStock({
+          medicine_id: medicineId,
+          batch_id: batchId || undefined,
+          location_id: locationId || undefined,
+          quantity: qty,
+          notes: notes.trim() || undefined,
+        });
+        return;
+      }
+      await api.adjustStock({
+        medicine_id: medicineId,
+        location_id: locationId || undefined,
+        quantity_delta: qty,
+        reason: reason.trim() || "Adjustment",
+        notes: notes.trim() || undefined,
+      });
+    },
+    onSuccess: () => {
+      invalidate();
+      setOpen(false);
+      toast.success(
+        tab === "receive" ? "Stock received" : tab === "issue" ? "Stock issued" : "Stock adjusted",
+      );
+    },
+    onError: (err: any) => toast.error(err.message ?? "Failed to update stock"),
+  });
+
+  const columns: DataTableColumn<any>[] = [
+    {
+      id: "medicine", isRowHeader: true,
+      header: "Medicine",
+      cell: (row: any) => <span className="font-medium text-text-primary">{row.medicineName}</span>,
+    },
+    { id: "school", header: "School", cell: (row: any) => row.schoolName },
+    { id: "batch", header: "Batch", cell: (row: any) => row.batchNumber },
+    { id: "total_qty", header: "Total Qty", cell: (row: any) => Number(row.totalQty).toFixed(2) },
+    {
+      id: "available",
+      header: "Available",
+      cell: (row: any) => (
+        <span className="font-medium text-text-primary">{Number(row.available).toFixed(2)}</span>
+      ),
+    },
+    { id: "unit", header: "Unit", cell: (row: any) => row.unit },
+    { id: "expiry", header: "Expiry", cell: (row: any) => formatDate(row.expiry) },
+    { id: "purchased", header: "Purchased", cell: (row: any) => formatDate(row.purchased) },
+    {
+      id: "actions",
+      header: "Actions",
+      cell: (row: any) => (
+        <div className="flex items-center justify-end gap-1">
+          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolStockManage} fallback={null}>
+            <Button
+              variant="ghost"
+              size="xs"
+              iconOnly
+              leadingIcon={RiEditLine}
+              aria-label={`Adjust ${row.medicineName}`}
+              title={`Adjust ${row.medicineName}`}
+              onClick={() =>
+                openAdd("adjust", { medicineId: row.medicineId, locationId: row.locationId })
+              }
+            />
+          </PermissionGate>
+        </div>
+      ),
+    },
+  ];
+
+  const pageButtonClass = (active: boolean, disabled: boolean) =>
+    cx(
+      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
+      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+      active
+        ? "border-accent-600 bg-accent-600 text-text-white"
+        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
+      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
+    );
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
+          <RiStackLine className="size-6 text-accent-600" aria-hidden />
+          Medicine Stock
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant={lowStockOnly ? "primary" : "secondary"}
+            size="small"
+            leadingIcon={RiAlertLine}
+            aria-pressed={lowStockOnly}
+            onClick={() => {
+              setLowStockOnly((current) => !current);
+              setPage(1);
+            }}
+          >
+            Low Stock
+          </Button>
+          <Button
+            variant={expiringOnly ? "primary" : "secondary"}
+            size="small"
+            leadingIcon={RiHourglassLine}
+            aria-pressed={expiringOnly}
+            onClick={() => {
+              setExpiringOnly((current) => !current);
+              setPage(1);
+            }}
+          >
+            Expiry
+          </Button>
+          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolStockManage} fallback={null}>
+            <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={() => openAdd("receive")}>
+              Add Stock
+            </Button>
+          </PermissionGate>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <SectionCard className="p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto]">
+          <div>
+            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">School</label>
+            <Select
+              aria-label="School"
+              selectedKey={draftSchoolId ?? "all"}
+              onSelectionChange={(key) =>
+                setDraftSchoolId(key && String(key) !== "all" ? String(key) : undefined)
+              }
+              className="w-full"
+            >
+              <SelectItem id="all">All Schools</SelectItem>
+              {schools.map((school) => (
+                <SelectItem key={school.id} id={school.id}>{school.name}</SelectItem>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Medicine</label>
+            <Select
+              aria-label="Medicine"
+              selectedKey={draftMedicineId ?? "all"}
+              onSelectionChange={(key) =>
+                setDraftMedicineId(key && String(key) !== "all" ? String(key) : undefined)
+              }
+              className="w-full"
+            >
+              <SelectItem id="all">All Medicines</SelectItem>
+              {medicines.map((medicine) => (
+                <SelectItem key={medicine.id} id={medicine.id}>{medicine.name}</SelectItem>
+              ))}
+            </Select>
+          </div>
+          <div className="flex items-end gap-2">
+            <Button variant="primary" size="small" leadingIcon={RiFilter3Line} onClick={applyFilters}>
+              Filter
+            </Button>
+            <Button variant="secondary" size="small" onClick={clearFilters}>
+              Clear
+            </Button>
+          </div>
+        </div>
+      </SectionCard>
+
+      {/* Table */}
+      <SectionCard className="p-5">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Select
+                aria-label="Entries per page"
+                selectedKey={String(perPage)}
+                onSelectionChange={(key) => {
+                  setPerPage(Number(key));
+                  setPage(1);
+                }}
+                className="w-20"
+              >
+                {[5, 10, 25, 50, 100].map((count) => (
+                  <SelectItem key={count} id={String(count)}>{count}</SelectItem>
+                ))}
+              </Select>
+              <span className="text-body-2-regular text-text-secondary">entries per page</span>
+            </div>
+            <div className="w-full sm:w-64">
+              <Input
+                value={search}
+                onChange={(value: string) => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+                placeholder="Search stock..."
+                aria-label="Search stock"
+              />
+            </div>
+          </div>
+
+          {medicinesLoading || batchesLoading ? (
+            <div className="flex h-64 items-center justify-center text-body-regular text-text-tertiary">
+              Loading…
+            </div>
+          ) : (
+            <DataTable flush
+              aria-label="Medicine Stock"
+              columns={columns}
+              rows={rows}
+              rowId={(row: any) => row.id}
+              empty={<EmptyState title="No stock batches" body="Receive stock to begin tracking inventory." />}
+            />
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-body-2-regular text-text-secondary">
+              {total === 0
+                ? "Showing 0 of 0 entries"
+                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
+            </p>
+            <nav aria-label="Medicine stock pages" className="flex items-center gap-1.5">
+              <button type="button" aria-label="First page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage(1)}>«</button>
+              <button type="button" aria-label="Previous page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage((c) => Math.max(c - 1, 1))}>‹</button>
+              <span aria-current="page" className={pageButtonClass(true, false)}>{page}</span>
+              <button type="button" aria-label="Next page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage((c) => Math.min(c + 1, totalPages))}>›</button>
+              <button type="button" aria-label="Last page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage(totalPages)}>»</button>
+            </nav>
+          </div>
+        </div>
+      </SectionCard>
+
+      {/* Receive / issue / adjust modal */}
+      <Modal isOpen={open} onOpenChange={setOpen}>
+        <ModalHeader title={tab === "receive" ? "Add Stock (Receive)" : tab === "issue" ? "Issue Stock" : "Adjust Stock"}>
+          <div className="space-y-4">
+            <div className="flex gap-2" role="tablist" aria-label="Stock operation">
+              {(["receive", "issue", "adjust"] as StockTab[]).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === mode}
+                  onClick={() => setTab(mode)}
+                  className={cx(
+                    "rounded-lg px-3 py-1.5 text-body-2-medium capitalize outline-none transition-colors",
+                    "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                    tab === mode
+                      ? "bg-accent-600 text-text-white"
+                      : "border border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
+                  )}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+            <div>
+              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Medicine *</label>
+              <Select
+                selectedKey={medicineId}
+                onSelectionChange={(key) => {
+                  setMedicineId(key ? String(key) : "");
+                  setBatchId("");
+                }}
+                className="w-full"
+              >
+                <SelectItem id="">Select medicine</SelectItem>
+                {medicines.map((medicine) => (
+                  <SelectItem key={medicine.id} id={medicine.id}>{medicine.name}</SelectItem>
+                ))}
+              </Select>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Location</label>
+                <Select selectedKey={locationId} onSelectionChange={(key) => setLocationId(key ? String(key) : "")} className="w-full">
+                  <SelectItem id="">—</SelectItem>
+                  {locations.map((location) => (
+                    <SelectItem key={location.id} id={location.id}>{location.name}</SelectItem>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Batch</label>
+                <Select selectedKey={batchId} onSelectionChange={(key) => setBatchId(key ? String(key) : "")} className="w-full">
+                  <SelectItem id="">—</SelectItem>
+                  {formBatches.map((batch) => (
+                    <SelectItem key={batch.id} id={batch.id}>
+                      {batch.batch_number} (exp {batch.expiry_date})
+                    </SelectItem>
+                  ))}
+                </Select>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">
+                {tab === "adjust" ? "Quantity Delta (+/-) *" : "Quantity *"}
+              </label>
+              <Input value={quantity} onChange={(v: string) => setQuantity(v)} type="number" />
+            </div>
+            {tab === "adjust" && (
+              <div>
+                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Reason *</label>
+                <Input value={reason} onChange={(v: string) => setReason(v)} placeholder="e.g. Damaged stock" />
+              </div>
+            )}
+            {tab === "receive" && (
+              <div>
+                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Invoice Ref</label>
+                <Input value={invoiceRef} onChange={(v: string) => setInvoiceRef(v)} />
+              </div>
+            )}
+            <div>
+              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Notes</label>
+              <Input value={notes} onChange={(v: string) => setNotes(v)} />
+            </div>
+          </div>
+        </ModalHeader>
+        <ModalFooter>
+          <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={!medicineId || !quantity || saveMutate.isPending}
+            onClick={() => saveMutate.mutate()}
+          >
+            {tab === "receive" ? "Receive Stock" : tab === "issue" ? "Issue Stock" : "Adjust Stock"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+    </div>
+  );
+}

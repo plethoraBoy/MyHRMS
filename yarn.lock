@@ -251,6 +251,22 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@hugeicons/core-free-icons@npm:^4.5.0":
+  version: 4.5.0
+  resolution: "@hugeicons/core-free-icons@npm:4.5.0"
+  checksum: 10c0/4eb6d781e71fe8579c4d7d8867ef82c20b29063dec19fb498e1e819612bad69ff0fdc284a4db79389580911f7290e40cfac21794b2c8230689ca049e521930d1
+  languageName: node
+  linkType: hard
+
+"@hugeicons/react@npm:^1.1.11":
+  version: 1.1.11
+  resolution: "@hugeicons/react@npm:1.1.11"
+  peerDependencies:
+    react: ">=16.0.0"
+  checksum: 10c0/7638738536a1717c23568342604dc982779a9544cc21bdda58dadb6549c4153254682e912d507fd72eccb0829837baf864a6cf43764b5f311474651833707cd0
+  languageName: node
+  linkType: hard
+
 "@img/colour@npm:^1.1.0":
   version: 1.1.0
   resolution: "@img/colour@npm:1.1.0"
@@ -2320,6 +2336,8 @@ __metadata:
   resolution: "web@workspace:apps/web"
   dependencies:
     "@hookform/resolvers": "npm:^5.0.0"
+    "@hugeicons/core-free-icons": "npm:^4.5.0"
+    "@hugeicons/react": "npm:^1.1.11"
     "@internationalized/date": "npm:^3.12.1"
     "@playwright/test": "npm:^1.49.0"
     "@remixicon/react": "npm:^4.9.0"
@@ -2334,6 +2352,7 @@ __metadata:
     motion: "npm:^12.42.2"
     next: "npm:^16.0.0"
     react: "npm:^19.0.0"
+    react-aria-components: "npm:^1.23.0"
     react-dom: "npm:^19.0.0"
     react-hook-form: "npm:^7.54.0"
     react-qr-code: "npm:^2.2.0"

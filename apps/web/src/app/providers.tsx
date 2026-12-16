@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { useAuth } from "@/stores/auth-store";
+import { apiBaseUrl } from "@/lib/api-base";
 import { activePreviewGrant } from "@/stores/preview-store";
 
 let inFlightRefresh: Promise<string | null> | null = null;
@@ -15,7 +16,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     configureApiClient({
       // `||` not `??`: an inherited empty value must not turn API calls into
       // same-origin requests against the Next.js server.
-      baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080",
+      baseUrl: apiBaseUrl(),
       getToken: () => useAuth.getState().accessToken,
       getSupportGrant: () => activePreviewGrant(),
       onUnauthorized: () => useAuth.getState().clear(),

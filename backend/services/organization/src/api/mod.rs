@@ -21,6 +21,7 @@ use platform_organizations::*;
 mod ai;
 mod billing;
 mod builders;
+mod module_management;
 mod modules;
 mod search;
 mod settings;
@@ -77,6 +78,14 @@ fn platform_permission_for(method: &axum::http::Method, path: &str) -> &'static 
     let rest = path.strip_prefix("/api/v1/platform").unwrap_or(path);
     let seg = rest.trim_start_matches('/').split('/').next().unwrap_or("");
     let read = *method == axum::http::Method::GET || *method == axum::http::Method::HEAD;
+    // Per-tenant module management lives under /platform/tenants/{id}/modules.
+    if rest.contains("/modules") {
+        return if read {
+            "platform.modules.view"
+        } else {
+            "platform.modules.manage"
+        };
+    }
     match seg {
         "organizations" | "tenants" => {
             if read {
@@ -454,6 +463,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/platform/module-assignments/{tenant_id}/{code}",
             axum::routing::put(set_tenant_module_assignment),
         )
+        .merge(module_management::routes())
         .route(
             "/api/v1/platform/support/tickets",
             get(list_support_tickets).post(create_support_ticket),
@@ -1012,18 +1022,19 @@ pub async fn subscription_lifecycle_tick(db: &Db) {
         // Per-employee plans bill by the live billable headcount (active +
         // probation, the seat-cap definition). If the tenant database cannot
         // be counted, skip this tick entirely rather than invoicing wrong.
-        let (amount_cents, billable_employees): (i64, Option<i64>) =
-            if billing_model == "per_employee" {
-                match count_billable_employees(db, tenant_id).await {
-                    Ok(count) => (i64::from(price_cents) * count, Some(count)),
-                    Err(error) => {
-                        tracing::warn!(%tenant_id, %error, "skipping renewal: cannot count billable employees");
-                        continue;
-                    }
+        let (amount_cents, billable_employees): (i64, Option<i64>) = if billing_model
+            == "per_employee"
+        {
+            match count_billable_employees(db, tenant_id).await {
+                Ok(count) => (i64::from(price_cents) * count, Some(count)),
+                Err(error) => {
+                    tracing::warn!(%tenant_id, %error, "skipping renewal: cannot count billable employees");
+                    continue;
                 }
-            } else {
-                (i64::from(price_cents), None)
-            };
+            }
+        } else {
+            (i64::from(price_cents), None)
+        };
         let next_end = match interval.as_str() {
             "year" => period_end + chrono::Duration::days(365),
             "week" => period_end + chrono::Duration::days(7),
