@@ -44,6 +44,10 @@ what existed before, what changed, and how it was verified.
 17. **`0072_cross_tenant_and_duplicate_guards.sql`** - trigger refusing a role from another tenant (platform default roles still allowed), partial unique on open asset assignments, partial unique on active device fingerprints. Verified in a rolled-back transaction: the trigger rejects a cross-tenant insert; the affected suites re-run green.
 18. **school-pharmacy stock tests** (`backend/services/school-pharmacy/tests/stock_api.rs`) - first test for the service. It found two real bugs in the receipt path: a batch-less receipt created its batch with quantity 0 while crediting the balance and ledger (the three quantity stores diverged), and a second batch-less receipt for the same medicine violated the `(tenant, medicine, batch_number)` unique. Both fixed: the auto batch now carries the receipt quantity and is reused/top-upped.
 19. **school-student tests** (`backend/services/school-student/tests/students_api.rs`) - first test for the service: student lifecycle, duplicate conflict, validation, guardian create/update, archive, tenant isolation and scoped search.
+20. **school-health tests** (`backend/services/school-health/tests/health_api.rs`) - first integration test: health camp lifecycle, assessment types, complaint categories, OP case create/close with a seeded student, permission denial and tenant isolation.
+21. **school-reporting tests** (`backend/services/school-reporting/tests/reports_api.rs`) - first test: dashboard/report reads, export job lifecycle and validation, tenant isolation, and the legacy proxy's authentication requirement.
+
+Every school service now has at least one integration test (school-core, student, health, pharmacy, reporting).
 
 ### Frontend (`apps/web`)
 
