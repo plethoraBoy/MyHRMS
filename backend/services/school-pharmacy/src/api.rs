@@ -1311,6 +1311,28 @@ async fn create_stock_adjustment(
         ));
     }
 
+    // An adjustment attributed to a batch must move that batch too, or the
+    // batch and balance quantities silently diverge.
+    if let Some(batch_id) = body.batch_id {
+        let updated = sqlx::query(
+            "UPDATE school.medicine_batches SET quantity = quantity + $1 \
+             WHERE id = $2 AND tenant_id = $3 AND medicine_id = $4 AND quantity + $1 >= 0",
+        )
+        .bind(body.quantity_delta)
+        .bind(batch_id)
+        .bind(user.tenant_id())
+        .bind(medicine_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?
+        .rows_affected();
+        if updated != 1 {
+            return Err(ApiError::Validation(
+                "batch not found or adjustment would make it negative".into(),
+            ));
+        }
+    }
+
     match current {
         Some(_) => {
             sqlx::query(
@@ -1483,8 +1505,70 @@ fn non_empty_valid_quantity(q: i32) -> ApiResult<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------- router
+/// One reconciliation row: medicine id, location, name, balance quantity,
+/// active batch sum and latest ledger balance.
+type ReconciliationRow = (Uuid, Option<Uuid>, String, i32, i64, Option<i32>);
 
+/// Read-only data-quality report: rows where the stock balance, the sum of
+/// active batches and the latest ledger balance disagree. An adjustment made
+/// without a batch legitimately leaves a batch/balance delta; anything else
+/// is drift worth investigating.
+async fn stock_reconciliation(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require(&user, "school.stock.view")?;
+    let rows: Vec<ReconciliationRow> = sqlx::query_as(
+        r#"WITH batch AS (
+               SELECT medicine_id, location_id, sum(quantity)::bigint AS qty
+               FROM school.medicine_batches
+               WHERE tenant_id = $1 AND is_active
+               GROUP BY medicine_id, location_id
+           ), ledger AS (
+               SELECT DISTINCT ON (medicine_id, location_id)
+                      medicine_id, location_id, balance_after
+               FROM school.stock_transactions
+               WHERE tenant_id = $1
+               ORDER BY medicine_id, location_id, performed_at DESC
+           )
+           SELECT sb.medicine_id, sb.location_id, m.name, sb.quantity,
+                  COALESCE(b.qty, 0), l.balance_after
+           FROM school.stock_balances sb
+           JOIN school.medicines m ON m.id = sb.medicine_id
+           LEFT JOIN batch b
+             ON b.medicine_id = sb.medicine_id
+            AND b.location_id IS NOT DISTINCT FROM sb.location_id
+           LEFT JOIN ledger l
+             ON l.medicine_id = sb.medicine_id
+            AND l.location_id IS NOT DISTINCT FROM sb.location_id
+           WHERE sb.tenant_id = $1
+             AND (sb.quantity <> COALESCE(b.qty, 0)
+                  OR (l.balance_after IS NOT NULL AND sb.quantity <> l.balance_after))
+           ORDER BY m.name"#,
+    )
+    .bind(user.tenant_id())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "mismatch_count": rows.len(),
+        "rows": rows
+            .into_iter()
+            .map(|(medicine_id, location_id, medicine_name, balance_quantity, batch_quantity, ledger_balance)| {
+                serde_json::json!({
+                    "medicine_id": medicine_id,
+                    "medicine_name": medicine_name,
+                    "location_id": location_id,
+                    "balance_quantity": balance_quantity,
+                    "batch_quantity": batch_quantity,
+                    "ledger_balance": ledger_balance,
+                })
+            })
+            .collect::<Vec<_>>(),
+    }))))
+}
+
+// ---------------------------------------------------------------------- router
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     let _ = internal_token;
 
@@ -1537,6 +1621,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route(
             "/api/v1/pharmacy/stock/adjustments",
             post(create_stock_adjustment),
+        )
+        .route(
+            "/api/v1/pharmacy/stock/reconciliation",
+            get(stock_reconciliation),
         )
         // Alerts
         .route("/api/v1/pharmacy/stock/low-stock", get(list_low_stock))

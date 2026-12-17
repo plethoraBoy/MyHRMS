@@ -265,4 +265,64 @@ async fn stock_receipt_and_issue_keep_batch_balance_and_ledger_in_sync(db: PgPoo
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(list["data"]["data"].as_array().unwrap().len(), 0);
+
+    // Reconciliation after the receipt/issue flow: all three stores agree.
+    let (status, report) = send(
+        app(db.clone()),
+        "GET",
+        "/api/v1/pharmacy/stock/reconciliation",
+        &admin,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    assert_eq!(report["data"]["mismatch_count"], 0, "{report}");
+
+    // A batch-attributed adjustment moves the batch and the balance together.
+    let (status, _) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/adjustments",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "batch_id": batch_id,
+            "quantity_delta": 1, "reason": "Physical count correction"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, report) = send(
+        app(db.clone()),
+        "GET",
+        "/api/v1/pharmacy/stock/reconciliation",
+        &admin,
+        None,
+    )
+    .await;
+    assert_eq!(report["data"]["mismatch_count"], 0, "{report}");
+
+    // An unattached adjustment changes only the balance and the ledger; the
+    // report surfaces the batch/balance delta instead of hiding it.
+    let (status, _) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/adjustments",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "quantity_delta": 2, "reason": "Shrinkage"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, report) = send(
+        app(db.clone()),
+        "GET",
+        "/api/v1/pharmacy/stock/reconciliation",
+        &admin,
+        None,
+    )
+    .await;
+    assert_eq!(report["data"]["mismatch_count"], 1, "{report}");
+    assert_eq!(report["data"]["rows"][0]["balance_quantity"], 11);
+    assert_eq!(report["data"]["rows"][0]["batch_quantity"], 9);
 }

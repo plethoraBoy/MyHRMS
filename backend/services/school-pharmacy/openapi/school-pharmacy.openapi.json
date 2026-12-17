@@ -1174,6 +1174,57 @@
         ]
       }
     },
+    "/api/v1/pharmacy/stock/reconciliation": {
+      "get": {
+        "summary": "Stock reconciliation",
+        "operationId": "stock_reconciliation_get_api_v1_pharmacy_stock_reconciliation",
+        "responses": {
+          "200": {
+            "description": "Success envelope: { data, meta? }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "school.stock.view"
+        ]
+      }
+    },
     "/api/v1/pharmacy/stock/transactions": {
       "get": {
         "summary": "List stock transactions",
