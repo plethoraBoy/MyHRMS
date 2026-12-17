@@ -42,7 +42,19 @@ pub(super) async fn apply(
     .await
     .map_err(map_db_error)?;
     let holidays: std::collections::HashSet<chrono::NaiveDate> = holiday_rows.into_iter().collect();
-    let days = policy::working_days_on(body.start_date, body.end_date, &holidays)?;
+    let working_days = policy::working_days_on(body.start_date, body.end_date, &holidays)?;
+    // A half day covers half of one working day only.
+    let half_day = body.half_day.unwrap_or(false);
+    let days = if half_day {
+        if body.start_date != body.end_date {
+            return Err(ApiError::Validation(
+                "half-day leave must be a single day".into(),
+            ));
+        }
+        Decimal::new(5, 1)
+    } else {
+        working_days
+    };
 
     let type_row: Option<(Decimal, Option<Decimal>, Option<Decimal>)> = sqlx::query_as(
         r#"SELECT accrual_per_year, carry_forward_max_days, accrual_days_per_month FROM leave.leave_types
@@ -129,10 +141,10 @@ pub(super) async fn apply(
 
     let request = sqlx::query_as::<_, LeaveApplication>(
         r#"INSERT INTO leave.leave_requests
-           (tenant_id, employee_id, leave_type_id, start_date, end_date, days, reason, requested_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           (tenant_id, employee_id, leave_type_id, start_date, end_date, days, half_day, reason, requested_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
            RETURNING id, tenant_id, employee_id, leave_type_id, start_date, end_date, days,
-                     reason, status, requested_by, decided_by, decided_at, created_at"#,
+                     half_day, reason, status, requested_by, decided_by, decided_at, created_at"#,
     )
     .bind(tenant)
     .bind(employee.id)
@@ -140,6 +152,7 @@ pub(super) async fn apply(
     .bind(body.start_date)
     .bind(body.end_date)
     .bind(days)
+    .bind(half_day)
     .bind(reason)
     .bind(user.user_id())
     .fetch_one(&mut *tx)
@@ -186,6 +199,7 @@ pub(super) async fn apply(
         "id": request.id,
         "status": request.status,
         "days": request.days,
+        "half_day": request.half_day,
         "start_date": request.start_date,
         "end_date": request.end_date,
     });
@@ -218,7 +232,7 @@ pub(super) async fn decide(
     }
     let request = sqlx::query_as::<_, LeaveApplication>(
         r#"SELECT id, tenant_id, employee_id, leave_type_id, start_date, end_date, days,
-                  reason, status, requested_by, decided_by, decided_at, created_at
+                  half_day, reason, status, requested_by, decided_by, decided_at, created_at
            FROM leave.leave_requests WHERE id = $1 AND tenant_id = $2 FOR UPDATE"#,
     )
     .bind(id)
@@ -304,7 +318,7 @@ pub(super) async fn decide(
            SET status = $3, decided_by = $4, decided_at = now(), decision_note = $5
            WHERE id = $1 AND tenant_id = $2
            RETURNING id, tenant_id, employee_id, leave_type_id, start_date, end_date, days,
-                     reason, status, requested_by, decided_by, decided_at, created_at"#,
+                     half_day, reason, status, requested_by, decided_by, decided_at, created_at"#,
     )
     .bind(id)
     .bind(tenant)
@@ -424,7 +438,7 @@ pub(super) async fn list_applications(
     }
     let rows = sqlx::query_as::<_, LeaveApplication>(
         r#"SELECT id, tenant_id, employee_id, leave_type_id, start_date, end_date, days,
-                  reason, status, requested_by, decided_by, decided_at, created_at
+                  half_day, reason, status, requested_by, decided_by, decided_at, created_at
            FROM leave.leave_requests
            WHERE tenant_id = $1
              AND ($2::text IS NULL OR status = $2)
@@ -465,7 +479,7 @@ pub(super) async fn get_application(
     }
     let row = sqlx::query_as::<_, LeaveApplication>(
         r#"SELECT id, tenant_id, employee_id, leave_type_id, start_date, end_date, days,
-                  reason, status, requested_by, decided_by, decided_at, created_at
+                  half_day, reason, status, requested_by, decided_by, decided_at, created_at
            FROM leave.leave_requests
            WHERE tenant_id = $1 AND id = $2
              AND ($3::boolean = false OR employee_id = ANY($4))"#,

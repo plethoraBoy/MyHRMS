@@ -46,6 +46,7 @@ what existed before, what changed, and how it was verified.
 19. **school-student tests** (`backend/services/school-student/tests/students_api.rs`) - first test for the service: student lifecycle, duplicate conflict, validation, guardian create/update, archive, tenant isolation and scoped search.
 20. **school-health tests** (`backend/services/school-health/tests/health_api.rs`) - first integration test: health camp lifecycle, assessment types, complaint categories, OP case create/close with a seeded student, permission denial and tenant isolation.
 21. **school-reporting tests** (`backend/services/school-reporting/tests/reports_api.rs`) - first test: dashboard/report reads, export job lifecycle and validation, tenant isolation, and the legacy proxy's authentication requirement.
+22. **Leave half-day** - migration `0073_leave_half_day.sql` (`half_day` column, single-day CHECK); the apply handler validates a one-day range and counts 0.5 working day; `half_day` is returned by every application query; UI switch in the apply dialog (enabled only for a single day); shared type and API client updated. Covered by `leave/tests/half_day_api.rs` (created 0.5, range refused, full-day unchanged) plus policy unit tests.
 
 Every school service now has at least one integration test (school-core, student, health, pharmacy, reporting).
 

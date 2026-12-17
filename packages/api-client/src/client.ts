@@ -526,7 +526,13 @@ export const api = {
     request<{ data: LeaveApplication[] }>(`/api/v1/leave/applications${query(params)}`),
 
   applyLeave: (
-    body: { leave_type_id: string; start_date: string; end_date: string; reason: string },
+    body: {
+      leave_type_id: string;
+      start_date: string;
+      end_date: string;
+      reason: string;
+      half_day?: boolean;
+    },
     idempotencyKey: string,
   ) =>
     request<{ data: { id: string; status: string; days: string } }>("/api/v1/leave/applications", {

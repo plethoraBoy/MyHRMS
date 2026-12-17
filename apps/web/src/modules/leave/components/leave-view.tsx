@@ -11,6 +11,7 @@ import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picke
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
+import { Switch } from "@workspace/ui/components/base/switch/switch";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -48,6 +49,7 @@ export function LeaveView() {
   const [start, setStart] = useState<CalendarDate | null>(null);
   const [end, setEnd] = useState<CalendarDate | null>(null);
   const [reason, setReason] = useState("");
+  const [halfDay, setHalfDay] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Idempotency keys survive retries but are discarded after success, so a
@@ -68,6 +70,7 @@ export function LeaveView() {
           start_date: start?.toString() ?? "",
           end_date: end?.toString() ?? "",
           reason,
+          half_day: halfDay || undefined,
         },
         applyKey.current,
       );
@@ -78,6 +81,7 @@ export function LeaveView() {
       setStart(null);
       setEnd(null);
       setReason("");
+      setHalfDay(false);
       setError(null);
       setApplyOpen(false);
       toast.success("Leave request submitted successfully.");
@@ -153,6 +157,21 @@ export function LeaveView() {
                       <DatePicker aria-label="End date" value={end} minValue={start ?? undefined} onChange={setEnd} />
                     </div>
                   </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-body-2-medium text-text-secondary">Half day</p>
+                      <p className="text-caption-1-regular text-text-tertiary">
+                        Only for a single day; counts 0.5 working day.
+                      </p>
+                    </div>
+                    <Switch
+                      size="sm"
+                      aria-label="Half day"
+                      isSelected={halfDay}
+                      isDisabled={!start || !end || start.toString() !== end.toString()}
+                      onChange={setHalfDay}
+                    />
+                  </div>
                   <Textarea
                     label="Reason"
                     isRequired
@@ -166,7 +185,14 @@ export function LeaveView() {
                 <ModalFooter>
                   <Button
                     variant="primary"
-                    disabled={!typeId || !start || !end || !reason.trim() || applyLeave.isPending}
+                    disabled={
+                      !typeId ||
+                      !start ||
+                      !end ||
+                      !reason.trim() ||
+                      (halfDay && start.toString() !== end.toString()) ||
+                      applyLeave.isPending
+                    }
                     onClick={() => applyLeave.mutate()}
                   >
                     {applyLeave.isPending ? "Submitting…" : "Submit request"}

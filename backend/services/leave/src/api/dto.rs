@@ -11,6 +11,9 @@ pub(super) struct ApplyRequest {
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,
     pub reason: String,
+    /// Half day: only valid for a single calendar day; counts 0.5 working day.
+    #[serde(default)]
+    pub half_day: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,6 +108,7 @@ pub(super) struct LeaveApplication {
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,
     pub days: Decimal,
+    pub half_day: bool,
     pub reason: String,
     pub status: String,
     pub requested_by: Uuid,

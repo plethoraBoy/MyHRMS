@@ -108,6 +108,7 @@ export interface LeaveApplication {
   start_date: string;
   end_date: string;
   days: string;
+  half_day?: boolean;
   reason: string;
   status: "pending" | "approved" | "rejected" | "cancelled";
   requested_by: string;

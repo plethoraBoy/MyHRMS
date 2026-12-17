@@ -29,7 +29,7 @@ IMPROVEMENT = works but below standard.
 | RBAC, extra permissions, grant guard | COMPLETE | |
 | Organization masters: companies, departments, locations, designations, positions | COMPLETE | locations/designations gateway route was BROKEN → fixed |
 | Employee lifecycle, history, transfer, separation, import/export, custom fields, bulk ops | COMPLETE | 3 integration suites |
-| Leave: apply/approve/cancel, balances, holidays, working days, carry-forward, HR adjustments, delegation | PARTIAL | daily operations complete; **monthly accrual added 2026-12-17** (idempotent ledger, per-type cap, worker + API). Still missing: expiry, half-day/partial-day, encashment, multi-level chains |
+| Leave: apply/approve/cancel, balances, holidays, working days, carry-forward, HR adjustments, delegation | PARTIAL | daily operations complete; **monthly accrual and half-day leave added 2026-12-17/18** (idempotent ledger, per-type cap, worker + API; single-day half-day counts 0.5 with UI). Still missing: expiry, partial-day on multi-day ranges, encashment, multi-level chains |
 | Attendance: check-in/out, policy, corrections, summaries | PARTIAL | no shifts/rosters, timesheets, overtime calculation |
 | Payroll: components, salaries, runs (process/approve/finalize/reverse), payslips, benefits, statutory config | PARTIAL | no country statutory engines, no bank/accounting exports, no reconciliation; maker-checker present via separate permissions. Payslip generation was broken at runtime (period year bound to employee_id) and is fixed in this pass. |
 | Recruitment: requisitions, candidates, stages, interviews, offers | COMPLETE | no external job-board publishing |
