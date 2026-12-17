@@ -53,7 +53,11 @@ pub fn shift_minutes(policy: &Policy) -> i64 {
         .shift_end
         .signed_duration_since(policy.shift_start)
         .num_minutes();
-    if minutes < 0 { minutes + 24 * 60 } else { minutes }
+    if minutes < 0 {
+        minutes + 24 * 60
+    } else {
+        minutes
+    }
 }
 
 /// Minutes worked beyond the scheduled shift; 0 while within it.

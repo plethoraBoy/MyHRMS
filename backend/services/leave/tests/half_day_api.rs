@@ -164,11 +164,7 @@ async fn half_day_leave_is_single_day_only_and_counts_half(db: PgPool) {
         std::env::set_var("EMPLOYEE_URL", &url);
     }
     let app = || api::router(db.clone(), jwt_config(), INTERNAL.into());
-    let applicant = token(
-        tenant,
-        employee_user,
-        &["leave.apply", "leave.view"],
-    );
+    let applicant = token(tenant, employee_user, &["leave.apply", "leave.view"]);
     let day = next_working_day();
 
     // Half day: 0.5 working day, persisted and returned.

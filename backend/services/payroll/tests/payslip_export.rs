@@ -56,7 +56,11 @@ async fn get(app: Router, uri: &str, token: &str) -> (StatusCode, String, String
         .unwrap_or_default()
         .to_string();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (status, format!("{content_type}|{disposition}"), String::from_utf8_lossy(&bytes).to_string())
+    (
+        status,
+        format!("{content_type}|{disposition}"),
+        String::from_utf8_lossy(&bytes).to_string(),
+    )
 }
 
 #[sqlx::test(migrations = "../../migrations")]
