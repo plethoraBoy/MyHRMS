@@ -885,20 +885,52 @@ async fn create_stock_receipt(
     let batch_id = match body.batch_id {
         Some(bid) => Some(bid),
         None => {
-            // Create a default batch
-            let bid: Uuid = sqlx::query_scalar(
-                r#"INSERT INTO school.medicine_batches
-                   (tenant_id, medicine_id, batch_number, quantity, received_date, expiry_date, location_id, is_active, created_at)
-                   VALUES ($1,$2,'auto-batch',0,CURRENT_DATE,CURRENT_DATE + interval '1 year',$3,true,now())
-                   RETURNING id"#,
+            // A batch-less receipt tops up the medicine's auto batch (created
+            // on the first receipt) - (tenant, medicine, batch_number) is
+            // unique, and all three quantity stores must stay in agreement.
+            let existing: Option<Uuid> = sqlx::query_scalar(
+                r#"SELECT id FROM school.medicine_batches
+                   WHERE tenant_id = $1 AND medicine_id = $2 AND batch_number = 'auto-batch'
+                     AND location_id IS NOT DISTINCT FROM $3
+                   ORDER BY created_at LIMIT 1
+                   FOR UPDATE"#,
             )
             .bind(user.tenant_id())
             .bind(medicine_id)
             .bind(location_id)
-            .fetch_one(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(map_db_error)?;
-            Some(bid)
+            match existing {
+                Some(bid) => {
+                    sqlx::query(
+                        "UPDATE school.medicine_batches SET quantity = quantity + $1 WHERE id = $2 AND tenant_id = $3",
+                    )
+                    .bind(body.quantity)
+                    .bind(bid)
+                    .bind(user.tenant_id())
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_db_error)?;
+                    Some(bid)
+                }
+                None => {
+                    let bid: Uuid = sqlx::query_scalar(
+                        r#"INSERT INTO school.medicine_batches
+                           (tenant_id, medicine_id, batch_number, quantity, received_date, expiry_date, location_id, is_active, created_at)
+                           VALUES ($1,$2,'auto-batch',$4,CURRENT_DATE,CURRENT_DATE + interval '1 year',$3,true,now())
+                           RETURNING id"#,
+                    )
+                    .bind(user.tenant_id())
+                    .bind(medicine_id)
+                    .bind(location_id)
+                    .bind(body.quantity)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(map_db_error)?;
+                    Some(bid)
+                }
+            }
         }
     };
 

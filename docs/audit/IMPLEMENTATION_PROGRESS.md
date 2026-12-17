@@ -42,6 +42,8 @@ what existed before, what changed, and how it was verified.
 15. **New migrations** - `0066_fk_supporting_indexes.sql` (FK-only lookups, hot-path tenant indexes) and `0067_dead_letter_tenant_hardening.sql` (backfill, NOT VALID FK, guarded NOT NULL). Both verified against the live schema in a rolled-back transaction.
 16. **Tenant role connection limit** - provisioning now sets `CONNECTION LIMIT 50` on tenant roles (isolation requirement).
 17. **`0072_cross_tenant_and_duplicate_guards.sql`** - trigger refusing a role from another tenant (platform default roles still allowed), partial unique on open asset assignments, partial unique on active device fingerprints. Verified in a rolled-back transaction: the trigger rejects a cross-tenant insert; the affected suites re-run green.
+18. **school-pharmacy stock tests** (`backend/services/school-pharmacy/tests/stock_api.rs`) - first test for the service. It found two real bugs in the receipt path: a batch-less receipt created its batch with quantity 0 while crediting the balance and ledger (the three quantity stores diverged), and a second batch-less receipt for the same medicine violated the `(tenant, medicine, batch_number)` unique. Both fixed: the auto batch now carries the receipt quantity and is reused/top-upped.
+19. **school-student tests** (`backend/services/school-student/tests/students_api.rs`) - first test for the service: student lifecycle, duplicate conflict, validation, guardian create/update, archive, tenant isolation and scoped search.
 
 ### Frontend (`apps/web`)
 
