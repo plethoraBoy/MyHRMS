@@ -27,7 +27,7 @@
 | U10 | Medium | School views (all `school-*` modules) have zero query error states - failures render as empty states | **Open**: add `isError` → ErrorState consistently |
 | U11 | Medium | 75 raw `<button>` + 23 raw `<input>`, concentrated in school modules and Studio; hand-rolled pagination repeated in 14 views | **Open**: extract a BoardUI pagination component and migrate |
 | U12 | Low | `LinkButton` duplicated between `apps/web` and `packages/ui`; theme toggle duplicated; settings suite reimplemented | **Open**: consolidate
-| U13 | Low | No per-route loading/error boundaries (only root) | **Open** |
+| U13 | Low | No per-route loading/error boundaries (only root) | **Fixed**: the (app) group now has its own loading skeleton and error boundary, so a failing page keeps the shell usable |
 | U14 | Low | Only 1 Playwright spec; not run in CI | **Spec hardened and passing locally**; CI wiring still open |
 | U15 | Low | Platform organisations error state always says "requires the super admin role" regardless of cause | **Open** |
 | U16 | Low | No unsaved-changes protection on long forms (verified absent in form views sampled) | **Open** |
