@@ -25,6 +25,7 @@ import { useMedicines, useMedicineCategories } from "@workspace/api-client/hooks
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 const emptyForm = {
   name: "",
@@ -47,11 +48,12 @@ export function MedicinesView() {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
 
   const { data, isLoading } = useMedicines({
     page,
     per_page: perPage,
-    search: search.trim() || undefined,
+    search: debouncedSearch.trim() || undefined,
   });
 
   const [open, setOpen] = useState(false);

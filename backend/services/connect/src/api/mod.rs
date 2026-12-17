@@ -758,6 +758,16 @@ async fn meeting_status(
     }))))
 }
 
+/// Full standalone router (health + domain), used by this service's own binary.
+pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    domain_router(db, jwt, internal_token)
+        .route("/healthz", get(health::healthz))
+        .route("/health/live", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/health/ready", get(health::readyz))
+        .route("/metrics", get(health::metrics))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -828,14 +838,4 @@ mod tests {
         env["nonce_b64"] = serde_json::json!("AAAA");
         assert!(validate_envelope(&env, 1000, false, &members, &devices).is_err());
     }
-}
-
-/// Full standalone router (health + domain), used by this service's own binary.
-pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
-    domain_router(db, jwt, internal_token)
-        .route("/healthz", get(health::healthz))
-        .route("/health/live", get(health::healthz))
-        .route("/readyz", get(health::readyz))
-        .route("/health/ready", get(health::readyz))
-        .route("/metrics", get(health::metrics))
 }

@@ -16,7 +16,7 @@ use crate::policy::is_manager_only;
 
 /// Best-effort compensation: remove a login account provisioned for an
 /// employee create that ultimately failed. Failures are logged, never hidden.
-async fn compensate_login(clients: &Clients, user_id: Option<Uuid>, tenant_id: Uuid) {
+pub(super) async fn compensate_login(clients: &Clients, user_id: Option<Uuid>, tenant_id: Uuid) {
     let Some(uid) = user_id else { return };
     let result = reqwest::Client::new()
         .delete(format!(
@@ -35,16 +35,19 @@ async fn compensate_login(clients: &Clients, user_id: Option<Uuid>, tenant_id: U
     }
 }
 
-pub(super) async fn create_employee(
-    user: AuthUser,
-    Extension(db): Extension<Db>,
-    Extension(clients): Extension<Clients>,
-    Json(body): Json<CreateEmployeeRequest>,
-) -> ApiResult<(StatusCode, Json<ApiResponse<Employee>>)> {
-    require(&user, "employee.create")?;
-    let number = non_empty(&body.employee_number, "employee_number")?;
-    let first = non_empty(&body.first_name, "first_name")?;
-    let last = non_empty(&body.last_name, "last_name")?;
+pub(super) struct ValidatedEmployee {
+    pub employee_number: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub designation: String,
+}
+
+pub(super) fn validate_employee_input(
+    body: &CreateEmployeeRequest,
+) -> ApiResult<ValidatedEmployee> {
+    let employee_number = non_empty(&body.employee_number, "employee_number")?;
+    let first_name = non_empty(&body.first_name, "first_name")?;
+    let last_name = non_empty(&body.last_name, "last_name")?;
     let designation = non_empty(&body.designation, "designation")?;
     if body.joining_date > chrono::Utc::now().date_naive() {
         return Err(ApiError::Validation(
@@ -58,15 +61,24 @@ pub(super) async fn create_employee(
             "date_of_birth must precede joining_date".into(),
         ));
     }
+    Ok(ValidatedEmployee {
+        employee_number,
+        first_name,
+        last_name,
+        designation,
+    })
+}
 
-    // Validate the company across the organization service boundary.
-    let client = reqwest::Client::new();
+pub(super) async fn ensure_company_in_tenant(
+    client: &reqwest::Client,
+    clients: &Clients,
+    tenant_id: Uuid,
+    company_id: Uuid,
+) -> ApiResult<()> {
     let company = client
         .get(format!(
             "{}/internal/companies/{}?tenant_id={}",
-            clients.org_url,
-            body.company_id,
-            user.tenant_id()
+            clients.org_url, company_id, tenant_id
         ))
         .header("x-internal-token", &clients.internal_token)
         .send()
@@ -77,12 +89,18 @@ pub(super) async fn create_employee(
             "company not found in your tenant".into(),
         ));
     }
-    // Plan seat limit (limits.max_employees from the control plane), when set.
+    Ok(())
+}
+
+pub(super) async fn fetch_max_employees(
+    client: &reqwest::Client,
+    clients: &Clients,
+    tenant_id: Uuid,
+) -> ApiResult<Option<i64>> {
     let limits_response = client
         .get(format!(
             "{}/internal/tenant-limits?tenant_id={}",
-            clients.org_url,
-            user.tenant_id()
+            clients.org_url, tenant_id
         ))
         .header("x-internal-token", &clients.internal_token)
         .send()
@@ -92,17 +110,82 @@ pub(super) async fn create_employee(
     // lock + conditional insert in one transaction); here we only read the
     // configured cap. A separate count-then-insert check would race under
     // concurrent creates.
-    let max_employees: Option<i64> = if limits_response.status().is_success() {
+    if limits_response.status().is_success() {
         match limits_response
             .json::<ApiResponse<serde_json::Value>>()
             .await
         {
-            Ok(payload) => payload.data["limits"]["max_employees"].as_i64(),
-            Err(_) => None,
+            Ok(payload) => Ok(payload.data["limits"]["max_employees"].as_i64()),
+            Err(_) => Ok(None),
         }
     } else {
-        None
+        Ok(None)
+    }
+}
+
+pub(super) async fn provision_login(
+    client: &reqwest::Client,
+    clients: &Clients,
+    tenant_id: Uuid,
+    body: &CreateEmployeeRequest,
+    first_name: &str,
+    last_name: &str,
+) -> ApiResult<Option<Uuid>> {
+    let Some(email) = body.account_email.as_deref() else {
+        return Ok(None);
     };
+    let password = body.account_password.as_deref().ok_or_else(|| {
+        ApiError::Validation("account_password is required with account_email".into())
+    })?;
+    let roles = body
+        .account_roles
+        .clone()
+        .unwrap_or_else(|| vec!["employee".into()]);
+    let created = client
+        .post(format!("{}/internal/users", clients.auth_url))
+        .header("x-internal-token", &clients.internal_token)
+        .json(&serde_json::json!({
+            "tenant_id": tenant_id,
+            "email": email,
+            "full_name": format!("{first_name} {last_name}"),
+            "password": password,
+            "roles": roles,
+        }))
+        .send()
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    if !created.status().is_success() {
+        return Err(if created.status() == StatusCode::CONFLICT {
+            ApiError::Conflict("account email already exists".into())
+        } else {
+            ApiError::Validation("account creation failed: check email and password length".into())
+        });
+    }
+    let payload: ApiResponse<serde_json::Value> =
+        created.json().await.map_err(|_| ApiError::Internal)?;
+    let user_id = Uuid::parse_str(payload.data["user_id"].as_str().unwrap_or(""))
+        .map_err(|_| ApiError::Internal)?;
+    Ok(Some(user_id))
+}
+
+pub(super) async fn create_employee(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
+    Json(body): Json<CreateEmployeeRequest>,
+) -> ApiResult<(StatusCode, Json<ApiResponse<Employee>>)> {
+    require(&user, "employee.create")?;
+    let validated = validate_employee_input(&body)?;
+    let number = validated.employee_number;
+    let first = validated.first_name;
+    let last = validated.last_name;
+    let designation = validated.designation;
+
+    // Validate the company across the organization service boundary.
+    let client = reqwest::Client::new();
+    ensure_company_in_tenant(&client, &clients, user.tenant_id(), body.company_id).await?;
+    let max_employees: Option<i64> =
+        fetch_max_employees(&client, &clients, user.tenant_id()).await?;
     if let Some(manager) = body.manager_id {
         let found: Option<Uuid> =
             sqlx::query_scalar("SELECT id FROM emp.employees WHERE id = $1 AND tenant_id = $2")
@@ -137,41 +220,10 @@ pub(super) async fn create_employee(
     // The login account is provisioned before the employee row (two databases,
     // no shared transaction), so every failure below compensates by deleting it.
     let mut user_id = None;
-    if let Some(email) = body.account_email {
-        let password = body.account_password.ok_or_else(|| {
-            ApiError::Validation("account_password is required with account_email".into())
-        })?;
-        let roles = body
-            .account_roles
-            .unwrap_or_else(|| vec!["employee".into()]);
-        let created = client
-            .post(format!("{}/internal/users", clients.auth_url))
-            .header("x-internal-token", &clients.internal_token)
-            .json(&serde_json::json!({
-                "tenant_id": user.tenant_id(),
-                "email": email,
-                "full_name": format!("{} {}", first, last),
-                "password": password,
-                "roles": roles,
-            }))
-            .send()
-            .await
-            .map_err(|_| ApiError::Internal)?;
-        if !created.status().is_success() {
-            return Err(if created.status() == StatusCode::CONFLICT {
-                ApiError::Conflict("account email already exists".into())
-            } else {
-                ApiError::Validation(
-                    "account creation failed: check email and password length".into(),
-                )
-            });
-        }
-        let payload: ApiResponse<serde_json::Value> =
-            created.json().await.map_err(|_| ApiError::Internal)?;
-        user_id = Some(
-            Uuid::parse_str(payload.data["user_id"].as_str().unwrap_or(""))
-                .map_err(|_| ApiError::Internal)?,
-        );
+    if let Some(uid) =
+        provision_login(&client, &clients, user.tenant_id(), &body, &first, &last).await?
+    {
+        user_id = Some(uid);
     }
 
     // One transaction for the row, its history and the domain event. The

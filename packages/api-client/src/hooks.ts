@@ -337,6 +337,9 @@ export function usePlatformOrganizations(
     | boolean
     | { status?: string; plan?: string; db_status?: string; search?: string; page?: number; per_page?: number } = {},
   enabledArg = true,
+  // Opt-in: only live ops screens should poll; dropdowns and the sidebar
+  // switcher share this hook and must not refetch every 5 seconds.
+  refetchInterval?: number,
 ) {
   const params = typeof paramsOrEnabled === "boolean" ? {} : paramsOrEnabled;
   const enabled = typeof paramsOrEnabled === "boolean" ? paramsOrEnabled : enabledArg;
@@ -344,7 +347,7 @@ export function usePlatformOrganizations(
     queryKey: ["platform", "organizations", params],
     queryFn: () => api.platformOrganizations(params),
     enabled,
-    refetchInterval: 5000,
+    refetchInterval,
   });
 }
 
@@ -369,7 +372,7 @@ export function usePlatformProvisioningJobs(enabled = true) {
     queryKey: ["platform", "provisioning-jobs"],
     queryFn: () => api.platformProvisioningJobs(),
     enabled,
-    refetchInterval: 5000,
+    refetchInterval: 15000,
   });
 }
 
@@ -606,8 +609,8 @@ export function useRecognitions(params: { page?: number; per_page?: number } = {
   return useQuery({ queryKey: ["engagement", "recognitions", params], queryFn: () => api.recognitions(params) });
 }
 
-export function useEngagementSurveys() {
-  return useQuery({ queryKey: ["engagement", "surveys"], queryFn: () => api.engagementSurveys() });
+export function useEngagementSurveys(enabled = true) {
+  return useQuery({ queryKey: ["engagement", "surveys"], queryFn: () => api.engagementSurveys(), enabled });
 }
 
 export function useEmployeeSkills(employeeId: string | null) {
@@ -787,11 +790,12 @@ export function useSections(params: {
 // Students
 export function useStudents(params: {
   page?: number; per_page?: number; status?: string; institution_id?: string; class_id?: string; section_id?: string; academic_year_id?: string; gender?: string; search?: string;
-} = {}) {
+} = {}, enabled = true) {
   return useQuery({
     queryKey: ["students", params],
     queryFn: () => api.students(params),
     placeholderData: (previous) => previous,
+    enabled,
   });
 }
 export function useStudent(id: string | null) {
@@ -841,11 +845,12 @@ export function useStudentImportErrors(id: string | null) {
 // Health camps
 export function useHealthCamps(params: {
   page?: number; per_page?: number; status?: string; institution_id?: string;
-} = {}) {
+} = {}, enabled = true) {
   return useQuery({
     queryKey: ["health-camps", params],
     queryFn: () => api.healthCamps(params),
     placeholderData: (previous) => previous,
+    enabled,
   });
 }
 export function useHealthCamp(id: string | null) {
@@ -890,10 +895,12 @@ export function useStudentHealthRecord(studentId: string | null) {
 // OP cases
 export function useOPCases(
   params: { page?: number; per_page?: number; status?: string; institution_id?: string; complaint_id?: string; from?: string; to?: string; search?: string } = {},
+  enabled = true,
 ) {
   return useQuery({
     queryKey: ["op-cases", params],
     queryFn: () => api.opCases(params),
+    enabled,
   });
 }
 export function useOPCase(id: string | null) {
@@ -907,10 +914,12 @@ export function useOPCase(id: string | null) {
 // Complaints
 export function useComplaints(
   params: { page?: number; per_page?: number; search?: string } = {},
+  enabled = true,
 ) {
   return useQuery({
     queryKey: ["complaints", params],
     queryFn: () => api.complaints(params),
+    enabled,
   });
 }
 
@@ -1013,16 +1022,18 @@ export function useReportHealthRoom(params: { from?: string; to?: string } = {})
 }
 export function useReportHealthCamps(params: {
   from?: string; to?: string; institution_id?: string; academic_year_id?: string; class_id?: string; status?: string;
-} = {}) {
+} = {}, enabled = true) {
   return useQuery({
     queryKey: ["report-health-camps", params],
     queryFn: () => api.reportHealthCamps(params),
+    enabled,
   });
 }
-export function useReportMedicines(params: { from?: string; to?: string } = {}) {
+export function useReportMedicines(params: { from?: string; to?: string } = {}, enabled = true) {
   return useQuery({
     queryKey: ["report-medicines", params],
     queryFn: () => api.reportMedicines(params),
+    enabled,
   });
 }
 export function useReportExports() {

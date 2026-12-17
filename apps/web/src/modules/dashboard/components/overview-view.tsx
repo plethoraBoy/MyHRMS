@@ -134,7 +134,9 @@ function TenantOverview() {
       items.push({ icon: RiBuilding2Line, label: "Departments", value: String(departmentList.length), delta: `${companyList.length} companies`, deltaColor: "neutral" });
     }
     return items;
-  }, [employeeList, leaveList, companyList, departmentList, canViewWorkforce, canViewLeave, canApplyLeave, canViewAttendance, canViewPayroll, canManageOrg, leaveBalances.data, leaveBalances.isError, attendanceSummary.data, payslips.data]);
+    // Depend on the query results, not the `?? []` fallbacks: those are fresh
+    // arrays on every render while loading and would defeat the memo.
+  }, [employees.data, leave.data, companies.data, departments.data, canViewWorkforce, canViewLeave, canApplyLeave, canViewAttendance, canViewPayroll, canManageOrg, leaveBalances.data, leaveBalances.isError, attendanceSummary.data, payslips.data]);
 
   const ownEmployee = employeeList.find((e) => e.user_id === user?.userId) ?? null;
   const ownDepartment = departmentList.find((d) => d.id === ownEmployee?.department_id);

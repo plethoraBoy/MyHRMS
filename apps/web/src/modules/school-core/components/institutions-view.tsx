@@ -30,6 +30,7 @@ import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cx } from "@workspace/ui/utils/cx";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "info" | "neutral"> = {
   active: "success",
@@ -81,10 +82,11 @@ export function InstitutionsView() {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const { data, isLoading } = useSchools({
     page,
     per_page: perPage,
-    search: search.trim() || undefined,
+    search: debouncedSearch.trim() || undefined,
   });
   const total = data?.meta?.total ?? 0;
   const totalPages = Math.max(Math.ceil(total / perPage), 1);

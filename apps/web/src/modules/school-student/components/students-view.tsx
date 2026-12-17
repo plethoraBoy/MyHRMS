@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+
 import {
   RiAddLine,
   RiCloseLine,
@@ -98,6 +100,7 @@ export function StudentsView() {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
 
   const { data, isLoading } = useStudents({
     page,
@@ -108,7 +111,7 @@ export function StudentsView() {
     academic_year_id: appliedYearId,
     gender: appliedGender === "all" ? undefined : appliedGender,
     status: draftStatus === "all" ? undefined : draftStatus,
-    search: search.trim() || undefined,
+    search: debouncedSearch.trim() || undefined,
   });
   const { data: allStudentsData } = useStudents({ per_page: 1 });
   const registeredTotal = allStudentsData?.meta?.total ?? data?.meta?.total ?? 0;

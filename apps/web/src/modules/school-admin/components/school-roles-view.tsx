@@ -20,6 +20,7 @@ import { useAccessPermissions, useAccessRoles, useAccessUsers } from "@workspace
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 export function SchoolRolesView() {
   const router = useRouter();
@@ -30,11 +31,12 @@ export function SchoolRolesView() {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
 
   const { data, isLoading } = useAccessRoles({
     page,
     per_page: perPage,
-    search: search.trim() || undefined,
+    search: debouncedSearch.trim() || undefined,
   });
   const rows = data?.data ?? [];
   const total = data?.meta?.total ?? rows.length;

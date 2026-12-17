@@ -219,9 +219,12 @@ export function DocumentsView() {
     onError: (err) => fail(err, "Workflow suggestion failed"),
   });
 
-  // AI settings + insights (expansion pass)
-  const aiSettingsQuery = useAiSettings(canAi);
-  const surveys = useEngagementSurveys();
+  // AI settings + insights (expansion pass). Only fetched once the AI tab is
+  // opened instead of on every visit to the documents page.
+  const [docTab, setDocTab] = useState("documents");
+  const aiTabOpen = docTab === "ai";
+  const aiSettingsQuery = useAiSettings(canAi && aiTabOpen);
+  const surveys = useEngagementSurveys(aiTabOpen);
   const [aiEnabled, setAiEnabled] = useState("true");
   const [aiProvider, setAiProvider] = useState("none");
   const [aiModel, setAiModel] = useState("");
@@ -361,7 +364,11 @@ export function DocumentsView() {
         <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>
       )}
 
-      <Tabs aria-label="Document views">
+      <Tabs
+        aria-label="Document views"
+        selectedKey={docTab}
+        onSelectionChange={(key) => setDocTab(String(key))}
+      >
         <TabList>
           <Tab id="documents">Documents</Tab>
           <Tab id="signatures">Awaiting my signature{pendingMine.length > 0 ? ` (${pendingMine.length})` : ""}</Tab>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiUserHeartLine } from "@/lib/icons";
 
@@ -31,7 +31,10 @@ export function EngagementView() {
   const queryClient = useQueryClient();
 
   const employees = useEmployees({ page: 1, per_page: 100 });
-  const employeeName = new Map((employees.data?.data ?? []).map((e) => [e.id, `${e.first_name} ${e.last_name}`]));
+  const employeeName = useMemo(
+    () => new Map((employees.data?.data ?? []).map((e) => [e.id, `${e.first_name} ${e.last_name}`])),
+    [employees.data],
+  );
   const recognitions = useRecognitions({ page: 1, per_page: 100 });
   const surveys = useEngagementSurveys();
   const succession = useSuccessionPlans();

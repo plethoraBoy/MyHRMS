@@ -139,6 +139,10 @@ export function ThemeDesigner() {
   const [copied, setCopied] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Clear the "copied" flash timer when the designer unmounts mid-flash.
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+  }, []);
 
   const visibleGroups = useMemo(() => {
     const filter = TAB_TOKENS[tab];

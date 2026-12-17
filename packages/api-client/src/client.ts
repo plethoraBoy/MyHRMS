@@ -141,6 +141,9 @@ export interface ApiClientConfig {
 
 let config: ApiClientConfig = { baseUrl: "", getToken: () => null };
 
+/** Cap on a single HTTP request so a hung connection cannot spin forever. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 /**
  * The client never imports the host app's store. The app injects token access
  * at startup, keeping this package reusable across apps and testable in isolation.
@@ -183,11 +186,24 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     headers["x-support-tenant-id"] = grant.tenantId;
   }
 
-  const response = await fetch(`${config.baseUrl}${path}`, {
-    method: options.method ?? "GET",
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${config.baseUrl}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new ApiError(408, "TIMEOUT", "Request timed out");
+    }
+    throw new ApiError(
+      0,
+      "NETWORK_ERROR",
+      error instanceof Error ? error.message : "Network request failed",
+    );
+  }
 
   if (response.status === 204) return undefined as T;
 
@@ -2178,6 +2194,10 @@ export const api = {
     request<{ data: MedicineCategory }>("/api/v1/pharmacy/medicines/categories", { method: "POST", body }),
   medicineBatches: (medicineId: string, params: { page?: number; per_page?: number } = {}) =>
     requestPage<MedicineBatch>(`/api/v1/pharmacy/medicines/${medicineId}/batches${query(params)}`),
+  medicineBatchesBulk: (medicineIds: string[]) =>
+    request<{ data: MedicineBatch[] }>(
+      `/api/v1/pharmacy/medicine-batches?medicine_ids=${medicineIds.map(encodeURIComponent).join(",")}`,
+    ),
   createMedicineBatch: (medicineId: string, body: { batch_number: string; manufacturer?: string; supplier?: string; purchase_price?: string; quantity: number; received_date: string; expiry_date: string; location_id?: string }) =>
     request<{ data: MedicineBatch }>(`/api/v1/pharmacy/medicines/${medicineId}/batches`, { method: "POST", body }),
 

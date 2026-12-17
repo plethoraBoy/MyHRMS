@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use axum::Json;
 use axum::extract::Extension;
 use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
@@ -52,6 +54,29 @@ pub(super) async fn list_tenant_modules(
     .await
     .map_err(map_db_error)?;
 
+    // Loaded once instead of two queries per module.
+    let assignments: HashMap<String, bool> = sqlx::query_as::<_, (String, bool)>(
+        "SELECT module_code, enabled FROM shared.tenant_module_assignments WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_all(&master)
+    .await
+    .map_err(map_db_error)?
+    .into_iter()
+    .collect();
+    let plan_modules: HashSet<String> = match &plan {
+        Some(plan) => sqlx::query_scalar::<_, String>(
+            "SELECT module_code FROM shared.plan_modules WHERE plan = $1 AND enabled",
+        )
+        .bind(plan)
+        .fetch_all(&master)
+        .await
+        .map_err(map_db_error)?
+        .into_iter()
+        .collect(),
+        None => HashSet::new(),
+    };
+
     let mut out = Vec::new();
     for row in modules {
         let code = row.code;
@@ -63,27 +88,8 @@ pub(super) async fn list_tenant_modules(
         let lifecycle = row.lifecycle;
         let dependencies = row.dependencies;
         let route = row.frontend_route;
-        let assignment: Option<bool> = sqlx::query_scalar(
-            "SELECT enabled FROM shared.tenant_module_assignments \
-             WHERE tenant_id = $1 AND module_code = $2",
-        )
-        .bind(tenant_id)
-        .bind(&code)
-        .fetch_optional(&master)
-        .await
-        .map_err(map_db_error)?;
-        let in_plan: bool = match &plan {
-            Some(plan) => sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM shared.plan_modules \
-                     WHERE plan = $1 AND module_code = $2 AND enabled)",
-            )
-            .bind(plan)
-            .bind(&code)
-            .fetch_one(&master)
-            .await
-            .map_err(map_db_error)?,
-            None => false,
-        };
+        let assignment = assignments.get(&code).copied();
+        let in_plan = plan_modules.contains(&code);
         let effective = evaluate_module_entitlement(&master, tenant_id, &code).await?;
         out.push(serde_json::json!({
             "code": code,
@@ -107,18 +113,19 @@ pub(super) async fn list_tenant_modules(
     .fetch_all(&master)
     .await
     .map_err(map_db_error)?;
+    let feature_overrides: HashMap<String, bool> = sqlx::query_as::<_, (String, bool)>(
+        "SELECT feature_code, enabled FROM shared.tenant_features WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_all(&master)
+    .await
+    .map_err(map_db_error)?
+    .into_iter()
+    .collect();
     let mut feature_out = Vec::new();
     for (code, module_code, name, status) in features {
         let effective = evaluate_feature_entitlement(&master, tenant_id, &code).await?;
-        let override_enabled: Option<bool> = sqlx::query_scalar(
-            "SELECT enabled FROM shared.tenant_features \
-             WHERE tenant_id = $1 AND feature_code = $2",
-        )
-        .bind(tenant_id)
-        .bind(&code)
-        .fetch_optional(&master)
-        .await
-        .map_err(map_db_error)?;
+        let override_enabled = feature_overrides.get(&code).copied();
         feature_out.push(serde_json::json!({
             "code": code,
             "module_code": module_code,

@@ -20,6 +20,7 @@ import { api } from "@workspace/api-client/client";
 import { useAuth } from "@/stores/auth-store";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 function roleLabel(role: string): string {
   return role
@@ -38,11 +39,12 @@ export function SchoolUsersView() {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
 
   const { data, isLoading } = useAccessUsers({
     page,
     per_page: perPage,
-    search: search.trim() || undefined,
+    search: debouncedSearch.trim() || undefined,
   });
   const rows = data?.data ?? [];
   const total = data?.meta?.total ?? rows.length;

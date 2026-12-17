@@ -34,6 +34,7 @@ import {
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 function csvEscape(value: unknown): string {
   const text = String(value ?? "");
@@ -73,6 +74,7 @@ export function OPCasesView() {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
 
   const { data: appliedClassesData } = useQuery({
     queryKey: ["classes", appliedInstitutionId],
@@ -87,7 +89,7 @@ export function OPCasesView() {
     institution_id: appliedInstitutionId,
     from: appliedFrom || undefined,
     to: appliedTo || undefined,
-    search: search.trim() || undefined,
+    search: debouncedSearch.trim() || undefined,
   });
 
   const schoolNameById = useMemo(

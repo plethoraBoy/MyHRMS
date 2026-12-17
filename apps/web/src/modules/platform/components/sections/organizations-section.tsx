@@ -20,6 +20,7 @@ import { usePlatformOrganizations } from "@workspace/api-client/hooks";
 
 import { toastApiError } from "../../lib/errors";
 import { PLATFORM_TENANT_SLUG } from "@/lib/navigation/items";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
@@ -34,16 +35,22 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
   const [planFilter, setPlanFilter] = useState("");
   const [dbStatusFilter, setDbStatusFilter] = useState(() => searchParams.get("db_status") ?? "");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [page, setPage] = useState(1);
   const perPage = 25;
-  const organizations = usePlatformOrganizations({
-    status: statusFilter || undefined,
-    plan: planFilter || undefined,
-    db_status: dbStatusFilter || undefined,
-    search: search.trim() || undefined,
-    page,
-    per_page: perPage,
-  });
+  const organizations = usePlatformOrganizations(
+    {
+      status: statusFilter || undefined,
+      plan: planFilter || undefined,
+      db_status: dbStatusFilter || undefined,
+      search: debouncedSearch.trim() || undefined,
+      page,
+      per_page: perPage,
+    },
+    true,
+    // This admin table is a live ops screen; the 500-row copy below is not.
+    5000,
+  );
   const allOrganizations = usePlatformOrganizations({ per_page: 500 });
   const rows = organizations.data?.data ?? [];
   const total = organizations.data?.meta?.total ?? rows.length;

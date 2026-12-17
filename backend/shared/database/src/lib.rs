@@ -351,6 +351,16 @@ fn legacy_tenant_routing_allowed() -> bool {
 /// login, which runs before any token exists). Active mapping => tenant database;
 /// the platform tenant => control-plane database; any other unmapped tenant
 /// fails closed unless legacy routing is explicitly enabled.
+/// Per-statement cap on tenant request queries (ms); 0 disables. Protects the
+/// database from a runaway query holding a connection forever. The master pool
+/// is intentionally left uncapped so migrations and control-plane jobs can run long.
+fn statement_timeout_ms() -> u64 {
+    std::env::var("DB_STATEMENT_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(60_000)
+}
+
 pub async fn pool_for_tenant(
     master: &Db,
     tenant_id: Uuid,
@@ -427,9 +437,22 @@ pub async fn pool_for_tenant(
         }
     };
 
+    let statement_timeout = statement_timeout_ms();
     sqlx::postgres::PgPoolOptions::new()
         .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(5))
+        .after_connect(move |conn, _meta| {
+            Box::pin(async move {
+                if statement_timeout > 0 {
+                    // Parameterized: SET itself cannot take a bind, set_config can.
+                    sqlx::query("SELECT set_config('statement_timeout', $1, false)")
+                        .bind(format!("{statement_timeout}ms"))
+                        .execute(conn)
+                        .await?;
+                }
+                Ok(())
+            })
+        })
         .connect_with(options)
         .await
         .map_err(|e| {
@@ -499,6 +522,29 @@ const MAPPING_TTL: Duration = Duration::from_secs(5);
 struct CachedPool {
     pool: Db,
     checked_at: std::time::Instant,
+    /// Registry row the pool was built from. Revalidation compares this so an
+    /// unchanged mapping reuses the pool instead of reconnecting.
+    mapping: String,
+}
+
+/// Fingerprint of the tenant's registry row, in memory only. `db_url` may
+/// carry credentials, so this is never logged.
+async fn tenant_mapping_fingerprint(master: &Db, tenant_id: Uuid) -> Result<String, ApiError> {
+    let row: Option<(String, Option<String>, String, Option<String>)> = sqlx::query_as(
+        "SELECT status, db_url, db_name, secret_ref FROM shared.tenant_databases WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(master)
+    .await
+    .map_err(map_db_error)?;
+    Ok(match row {
+        Some((status, url, name, secret)) => format!(
+            "mapped:{status}:{}:{name}:{}",
+            url.unwrap_or_default(),
+            secret.unwrap_or_default()
+        ),
+        None => "unmapped".to_string(),
+    })
 }
 
 /// Default cap on cached tenant pools per service process. Each cached pool
@@ -560,6 +606,21 @@ impl TenantPools {
         if let Some(pool) = cached {
             return Ok(pool);
         }
+
+        // TTL expired: re-check the registry, but reuse the pool when the
+        // mapping is unchanged. Rebuilding it every window would close and
+        // reopen every connection for every active tenant.
+        let mapping = tenant_mapping_fingerprint(&self.master, tenant_id).await?;
+        {
+            let mut guard = self.pools.write().await;
+            if let Some(entry) = guard.get_mut(&tenant_id)
+                && entry.mapping == mapping
+            {
+                entry.checked_at = std::time::Instant::now();
+                return Ok(entry.pool.clone());
+            }
+        }
+
         let pool = match pool_for_tenant(&self.master, tenant_id, self.max_connections).await {
             Ok(pool) => pool,
             Err(error) => {
@@ -587,6 +648,7 @@ impl TenantPools {
                 CachedPool {
                     pool: pool.clone(),
                     checked_at: std::time::Instant::now(),
+                    mapping,
                 },
             );
             pool.clone()
@@ -624,6 +686,7 @@ mod pool_registry_tests {
                 .connect_lazy("postgres://hrms:pw@localhost:5432/hrms")
                 .expect("lazy pool"),
             checked_at: std::time::Instant::now() - Duration::from_secs(secs_ago),
+            mapping: String::new(),
         }
     }
 
@@ -995,6 +1058,45 @@ fn lifecycle_allows(lifecycle: &str) -> bool {
     matches!(lifecycle, "published" | "active" | "deployed")
 }
 
+/// Entitlement rows change rarely but are read on every authenticated
+/// request; a short TTL keeps that cost near zero while bounding how long a
+/// revoke can lag (the tenant pool mapping uses the same 5s window).
+const ENTITLEMENT_TTL: Duration = Duration::from_secs(5);
+const ENTITLEMENT_CACHE_MAX: usize = 4096;
+
+struct CachedEntitlement {
+    value: bool,
+    checked_at: std::time::Instant,
+}
+
+fn entitlement_cache() -> &'static RwLock<HashMap<(Uuid, String), CachedEntitlement>> {
+    static CACHE: std::sync::OnceLock<RwLock<HashMap<(Uuid, String), CachedEntitlement>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+async fn cached_entitlement(key: &(Uuid, String)) -> Option<bool> {
+    let cache = entitlement_cache().read().await;
+    cache
+        .get(key)
+        .filter(|entry| entry.checked_at.elapsed() < ENTITLEMENT_TTL)
+        .map(|entry| entry.value)
+}
+
+async fn store_entitlement(key: (Uuid, String), value: bool) {
+    let mut cache = entitlement_cache().write().await;
+    if cache.len() >= ENTITLEMENT_CACHE_MAX {
+        cache.retain(|_, entry| entry.checked_at.elapsed() < ENTITLEMENT_TTL);
+    }
+    cache.insert(
+        key,
+        CachedEntitlement {
+            value,
+            checked_at: std::time::Instant::now(),
+        },
+    );
+}
+
 /// Centralized effective-module evaluation. Fail-closed: database errors
 /// propagate as Err; unknown tenant/module and every unmet condition are
 /// Ok(false). Global disablement (enabled=false or non-published lifecycle)
@@ -1004,13 +1106,20 @@ fn lifecycle_allows(lifecycle: &str) -> bool {
 /// tenants predating plan provisioning) are treated as unconfigured after
 /// the global/dependency/assignment checks pass; provisioned tenants always
 /// have a plan row, and a present-but-inactive subscription denies.
+/// Results are cached for `ENTITLEMENT_TTL`.
 pub async fn evaluate_module_entitlement(
     master: &Db,
     tenant_id: Uuid,
     module: &str,
 ) -> Result<bool, ApiError> {
+    let key = (tenant_id, module.to_string());
+    if let Some(value) = cached_entitlement(&key).await {
+        return Ok(value);
+    }
     let mut visited = std::collections::HashSet::new();
-    evaluate_module_inner(master, tenant_id, module, 0, &mut visited).await
+    let value = evaluate_module_inner(master, tenant_id, module, 0, &mut visited).await?;
+    store_entitlement(key, value).await;
+    Ok(value)
 }
 
 /// Plan row for a tenant's subscription. Named so clippy::type_complexity does
@@ -1117,8 +1226,23 @@ fn evaluate_module_inner<'a>(
 }
 
 /// Effective-feature evaluation: parent module entitled + feature globally
-/// active + tenant override (when present) permits.
+/// active + tenant override (when present) permits. Cached for
+/// `ENTITLEMENT_TTL` like the module evaluation.
 pub async fn evaluate_feature_entitlement(
+    master: &Db,
+    tenant_id: Uuid,
+    feature_code: &str,
+) -> Result<bool, ApiError> {
+    let key = (tenant_id, format!("feature:{feature_code}"));
+    if let Some(value) = cached_entitlement(&key).await {
+        return Ok(value);
+    }
+    let value = evaluate_feature_inner(master, tenant_id, feature_code).await?;
+    store_entitlement(key, value).await;
+    Ok(value)
+}
+
+async fn evaluate_feature_inner(
     master: &Db,
     tenant_id: Uuid,
     feature_code: &str,

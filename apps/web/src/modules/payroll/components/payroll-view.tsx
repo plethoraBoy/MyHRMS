@@ -70,10 +70,13 @@ export function PayrollView() {
   const canProcess = permissions.includes(PERMISSIONS.payrollProcess) || permissions.includes("*");
   const canApprove = permissions.includes(PERMISSIONS.payrollApprove) || permissions.includes("*");
 
+  // Only load a tab's data once that tab is opened: the payroll page mounts
+  // runs, configuration and payslips queries together otherwise.
+  const [payrollTab, setPayrollTab] = useState("runs");
   const runs = usePayrollRuns();
-  const components = usePayrollComponents(canManage);
-  const salaries = usePayrollSalaries(canManage);
-  const payslips = usePayslips({ page: 1, per_page: 50 });
+  const components = usePayrollComponents(canManage && payrollTab === "configuration");
+  const salaries = usePayrollSalaries(canManage && payrollTab === "configuration");
+  const payslips = usePayslips({ page: 1, per_page: 50 }, payrollTab === "payslips");
   const employees = useEmployees({ page: 1, per_page: 200 });
 
   const [viewRunId, setViewRunId] = useState<string | null>(null);
@@ -278,7 +281,11 @@ export function PayrollView() {
         </p>
       )}
 
-      <Tabs aria-label="Payroll views">
+      <Tabs
+        aria-label="Payroll views"
+        selectedKey={payrollTab}
+        onSelectionChange={(key) => setPayrollTab(String(key))}
+      >
         <TabList>
           <Tab id="runs">Runs</Tab>
           {canManage && <Tab id="configuration">Configuration</Tab>}

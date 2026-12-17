@@ -201,40 +201,66 @@ impl PayrollRepository for PgPayrollRepository {
             .execute(&mut *tx)
             .await?;
 
+        let mut item_employee_ids: Vec<Uuid> = Vec::new();
+        let mut item_codes: Vec<String> = Vec::new();
+        let mut item_names: Vec<String> = Vec::new();
+        let mut item_kinds: Vec<String> = Vec::new();
+        let mut item_amounts: Vec<Decimal> = Vec::new();
+        let mut slip_employee_ids: Vec<Uuid> = Vec::new();
+        let mut slip_gross: Vec<Decimal> = Vec::new();
+        let mut slip_deductions: Vec<Decimal> = Vec::new();
+        let mut slip_net: Vec<Decimal> = Vec::new();
+        let mut slip_currencies: Vec<String> = Vec::new();
         for (salary, slip) in payslips {
             for line in &slip.lines {
-                sqlx::query(
-                    r#"INSERT INTO payroll.items
-                       (tenant_id, run_id, employee_id, component_code, component_name, kind, amount)
-                       VALUES ($1, $2, $3, $4, $5, $6, $7)"#,
-                )
-                .bind(tenant)
-                .bind(run.id)
-                .bind(salary.employee_id)
-                .bind(&line.component_code)
-                .bind(&line.component_name)
-                .bind(line.kind.as_str())
-                .bind(line.amount.decimal())
-                .execute(&mut *tx)
-                .await?;
+                item_employee_ids.push(salary.employee_id);
+                item_codes.push(line.component_code.clone());
+                item_names.push(line.component_name.clone());
+                item_kinds.push(line.kind.as_str().to_string());
+                item_amounts.push(line.amount.decimal());
             }
-            sqlx::query(
-                r#"INSERT INTO payroll.payslips
-                   (tenant_id, run_id, employee_id, period_year, period_month, gross, deductions, net, currency)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"#,
-            )
-            .bind(tenant)
-            .bind(run.id)
-            .bind(salary.employee_id)
-            .bind(run.year)
-            .bind(run.month as i32)
-            .bind(slip.gross.decimal())
-            .bind(slip.deductions.decimal())
-            .bind(slip.net.decimal())
-            .bind(&salary.currency)
-            .execute(&mut *tx)
-            .await?;
+            slip_employee_ids.push(salary.employee_id);
+            slip_gross.push(slip.gross.decimal());
+            slip_deductions.push(slip.deductions.decimal());
+            slip_net.push(slip.net.decimal());
+            slip_currencies.push(salary.currency.clone());
         }
+
+        // One round trip per table instead of one per row: UNNEST turns the
+        // collected arrays into a row set inside the same transaction.
+        sqlx::query(
+            r#"INSERT INTO payroll.items
+               (tenant_id, run_id, employee_id, component_code, component_name, kind, amount)
+               SELECT $1, $2, * FROM UNNEST($3::uuid[], $4::text[], $5::text[], $6::text[], $7::numeric[])
+                 AS t(employee_id, component_code, component_name, kind, amount)"#,
+        )
+        .bind(tenant)
+        .bind(run.id)
+        .bind(&item_employee_ids)
+        .bind(&item_codes)
+        .bind(&item_names)
+        .bind(&item_kinds)
+        .bind(&item_amounts)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            r#"INSERT INTO payroll.payslips
+               (tenant_id, run_id, employee_id, period_year, period_month, gross, deductions, net, currency)
+               SELECT $1, $2, $3, $4, * FROM UNNEST($5::uuid[], $6::numeric[], $7::numeric[], $8::numeric[], $9::text[])
+                 AS t(employee_id, gross, deductions, net, currency)"#,
+        )
+        .bind(tenant)
+        .bind(run.id)
+        .bind(run.year)
+        .bind(run.month as i32)
+        .bind(&slip_employee_ids)
+        .bind(&slip_gross)
+        .bind(&slip_deductions)
+        .bind(&slip_net)
+        .bind(&slip_currencies)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiComputerLine } from "@/lib/icons";
 
@@ -39,7 +39,10 @@ export function AssetsView() {
   const [statusFilter, setStatusFilter] = useState("all");
   const assets = useAssets(statusFilter === "all" ? { page: 1, per_page: 100 } : { status: statusFilter, page: 1, per_page: 100 });
   const employees = useEmployees({ page: 1, per_page: 100 });
-  const employeeName = new Map((employees.data?.data ?? []).map((e) => [e.id, `${e.first_name} ${e.last_name}`]));
+  const employeeName = useMemo(
+    () => new Map((employees.data?.data ?? []).map((e) => [e.id, `${e.first_name} ${e.last_name}`])),
+    [employees.data],
+  );
 
   const [tag, setTag] = useState("");
   const [name, setName] = useState("");

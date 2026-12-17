@@ -7,6 +7,8 @@ import { SearchField } from "@workspace/ui/components/base/search-field/search-f
 import { useGlobalSearch } from "@workspace/api-client/hooks";
 import type { GlobalSearchHit } from "@workspace/api-client/client";
 
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+
 /**
  * Header global search over employees, departments and companies. Results
  * come from the tenant-scoped organization endpoint (row scope enforced
@@ -15,7 +17,8 @@ import type { GlobalSearchHit } from "@workspace/api-client/client";
 export function GlobalSearch() {
   const [value, setValue] = useState("");
   const [focused, setFocused] = useState(false);
-  const query = useGlobalSearch(value.trim());
+  const debouncedValue = useDebouncedValue(value);
+  const query = useGlobalSearch(debouncedValue.trim());
   const data = query.data?.data;
   const hasResults =
     data &&

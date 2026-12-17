@@ -600,6 +600,45 @@ async fn list_medicine_batches(
     Ok(Json(ApiResponse::new(paginated(rows, total, &params.page))))
 }
 
+#[derive(Deserialize)]
+pub struct BulkBatchesQuery {
+    /// Comma-separated medicine ids.
+    pub medicine_ids: String,
+}
+
+/// Batches for many medicines in one request: the stock screen used to fan
+/// out one HTTP request per medicine.
+async fn list_batches_bulk(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Query(params): Query<BulkBatchesQuery>,
+) -> ApiResult<Json<ApiResponse<Vec<MedicineBatch>>>> {
+    require(&user, "school.medicines.view")?;
+    let ids: Vec<Uuid> = params
+        .medicine_ids
+        .split(',')
+        .filter_map(|part| Uuid::parse_str(part.trim()).ok())
+        .collect();
+    if ids.is_empty() {
+        return Err(ApiError::Validation("medicine_ids is required".into()));
+    }
+    if ids.len() > 200 {
+        return Err(ApiError::Validation("at most 200 medicine ids".into()));
+    }
+    let rows: Vec<MedicineBatch> = sqlx::query_as::<_, MedicineBatch>(
+        r#"SELECT id, tenant_id, medicine_id, batch_number, manufacturer, supplier, purchase_price, quantity, received_date, expiry_date, location_id, is_active, created_at
+           FROM school.medicine_batches
+           WHERE tenant_id = $1 AND medicine_id = ANY($2)
+           ORDER BY medicine_id, expiry_date"#,
+    )
+    .bind(user.tenant_id())
+    .bind(&ids)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
 async fn create_medicine_batch(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -1440,6 +1479,8 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/pharmacy/medicines/{id}/batches",
             get(list_medicine_batches).post(create_medicine_batch),
         )
+        // Bulk batch listing for the stock screen (one request, many medicines).
+        .route("/api/v1/pharmacy/medicine-batches", get(list_batches_bulk))
         // Medicine categories
         .route(
             "/api/v1/pharmacy/medicines/categories",

@@ -16,6 +16,7 @@ import {
   RiHourglassLine,
   RiUserHeartLine,
 } from "@/lib/icons";
+import { useInView } from "@/lib/use-in-view";
 
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
@@ -192,11 +193,13 @@ function ComplaintDonut({
 export function SchoolHealthDashboardView() {
   const { data: dashboardRes } = useSchoolDashboard();
   const dashboard = dashboardRes?.data;
+  // Everything below the charts only loads once the user scrolls near it.
+  const belowFold = useInView<HTMLDivElement>();
   const { data: schoolsData } = useSchools({ per_page: 100 });
   const schools = schoolsData?.data ?? [];
-  const { data: complaintsData } = useComplaints({ per_page: 200 });
-  const { data: studentsData } = useStudents({ per_page: 100 });
-  const { data: campsData } = useHealthCamps({ per_page: 100 });
+  const { data: complaintsData } = useComplaints({ per_page: 200 }, belowFold.inView);
+  const { data: studentsData } = useStudents({ per_page: 100 }, belowFold.inView);
+  const { data: campsData } = useHealthCamps({ per_page: 100 }, belowFold.inView);
 
   // Filters: draft selection in the card, committed on Apply. Reports that
   // accept institution_id refetch with it; OP-derived lists filter locally.
@@ -207,10 +210,13 @@ export function SchoolHealthDashboardView() {
 
   // Aggregates (complaints, frequent visitors, recent) use a bounded
   // 200-case server fetch; today/month KPIs come from the trend report.
-  const { data: opCasesData, isLoading: opLoading } = useOPCases({
-    per_page: 200,
-    institution_id: appliedInstitutionId,
-  });
+  const { data: opCasesData, isLoading: opLoading } = useOPCases(
+    {
+      per_page: 200,
+      institution_id: appliedInstitutionId,
+    },
+    belowFold.inView,
+  );
 
   const { data: yearsData } = useQuery({
     queryKey: ["academic-years", draftInstitutionId],
@@ -236,8 +242,8 @@ export function SchoolHealthDashboardView() {
   const { data: institutionData, isLoading: institutionLoading } =
     useReportInstitutionTypes({ institution_id: appliedInstitutionId });
   const { data: campReportData, isLoading: campReportLoading } =
-    useReportHealthCamps({ institution_id: appliedInstitutionId });
-  const { data: medicineData, isLoading: medicineLoading } = useReportMedicines();
+    useReportHealthCamps({ institution_id: appliedInstitutionId }, belowFold.inView);
+  const { data: medicineData, isLoading: medicineLoading } = useReportMedicines({}, belowFold.inView);
 
   const schoolNameById = useMemo(
     () => new Map(schools.map((school) => [school.id, school.name])),
@@ -440,6 +446,9 @@ export function SchoolHealthDashboardView() {
           loading={institutionLoading}
         />
       </div>
+
+      {/* Sentinel: the sections below load their data when this scrolls near. */}
+      <div ref={belowFold.ref} aria-hidden className="h-0" />
 
       {/* Recent OP cases + low stock */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">

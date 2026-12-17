@@ -2,18 +2,43 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RiAttachment2, RiInboxLine, RiLockLine, RiSendPlane2Line } from "@/lib/icons";
+import {
+  RiAddLine,
+  RiAttachment2,
+  RiDownloadLine,
+  RiFileTextLine,
+  RiGroupLine,
+  RiInboxLine,
+  RiInformationLine,
+  RiKey2Line,
+  RiLockLine,
+  RiMailLine,
+  RiMessage3Line,
+  RiSendPlane2Line,
+  RiShieldKeyholeLine,
+  RiUserLine,
+} from "@/lib/icons";
 
+import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
+import { Counter } from "@workspace/ui/components/base/badges/counter";
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Input } from "@workspace/ui/components/base/input/input";
+import { Modal, ModalBody, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
+import { SegmentedControl, SegmentedControlItem } from "@workspace/ui/components/base/segmented-control/segmented-control";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
+import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { toast } from "@workspace/ui/components/base/toast/toast";
+import { ScrollFade, useScrollFade } from "@workspace/ui/components/foundations/scroll-fade/scroll-fade";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
-import { formatDate } from "@workspace/shared/format";
+import { formatDate, initials } from "@workspace/shared/format";
 import { api, ApiError, type ConnectConversationRow } from "@workspace/api-client/client";
+import { cx } from "@workspace/ui/utils/cx";
 
 import { useAuth } from "@/stores/auth-store";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -30,6 +55,15 @@ import {
 } from "../crypto";
 
 const MAX_ATTACHMENT_BYTES = 512 * 1024;
+
+const AVATAR_TINTS = ["blue", "lime", "pink", "neutral"] as const;
+type AvatarTint = (typeof AVATAR_TINTS)[number];
+
+function avatarTint(name: string): AvatarTint {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % 9973;
+  return AVATAR_TINTS[hash % AVATAR_TINTS.length];
+}
 
 function fail(err: unknown, fallback: string) {
   toast.error(err instanceof ApiError ? err.message : err instanceof Error ? err.message : fallback);
@@ -53,6 +87,43 @@ function parsePayload(text: string): { subject?: string; body: string } {
   return { body: text };
 }
 
+function dayKey(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toDateString();
+}
+
+function messageTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+function ConversationAvatar({
+  conversation,
+  myUserId,
+  size = "md",
+}: {
+  conversation: ConnectConversationRow;
+  myUserId: string;
+  size?: "md" | "lg";
+}) {
+  const title = conversationTitle(conversation, myUserId);
+  if (conversation.kind === "group") {
+    return (
+      <span
+        aria-hidden
+        className={cx(
+          "flex shrink-0 items-center justify-center rounded-full bg-avatar-neutral-background text-text-secondary",
+          size === "lg" ? "size-9" : "size-8",
+        )}
+      >
+        <RiGroupLine className="size-4" />
+      </span>
+    );
+  }
+  return <Avatar size={size} color={avatarTint(title)} initials={initials(title)} />;
+}
+
 export function ConnectView() {
   const user = useAuth((state) => state.user);
   const myUserId = user?.userId ?? "";
@@ -62,6 +133,8 @@ export function ConnectView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [newConversationOpen, setNewConversationOpen] = useState(false);
+  const conversationFade = useScrollFade();
 
   useEffect(() => {
     setDevice(storedDevice());
@@ -101,107 +174,173 @@ export function ConnectView() {
     onError: (err) => fail(err, "Unable to revoke device"),
   });
 
+  const openNewConversation = () => setNewConversationOpen(true);
+
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
+        eyebrow="Encrypted workspace"
         title="Connect"
-        description="End-to-end encrypted mail and chat. The server stores ciphertext only — message content is encrypted on your device before sending."
+        description="End-to-end encrypted mail and chat. The server stores ciphertext only — content is encrypted on your device before sending."
+        actions={
+          <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openNewConversation}>
+            New conversation
+          </Button>
+        }
       />
 
-      {meeting.data && !meeting.data.data.available && (
-        <p className="text-body-2-regular text-text-tertiary">
-          Meetings are unavailable on this deployment: {meeting.data.data.reason}
-        </p>
-      )}
-
       {deviceChecked && !device && (
-        <SectionCard
-          title="Set up encryption on this device"
-          description="Connect creates a device key pair in this browser. The private key never leaves the device; only the public key is registered with the server."
-        >
-          <div className="flex flex-col gap-3 p-5">
-            <p className="text-body-2-regular text-text-secondary">
-              Without a device key you cannot send or read encrypted messages. Clearing this
-              browser&apos;s storage removes the private key and access to past messages on this
-              device — there is no server-side recovery.
-            </p>
-            <div>
-              <Button variant="primary" size="small" disabled={setup.isPending} onClick={() => setup.mutate()}>
-                {setup.isPending ? "Setting up…" : "Set up this device"}
-              </Button>
+        <SectionCard>
+          <div className="flex flex-wrap items-center gap-4 p-5">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-background-secondary-default text-foreground-icon-secondary">
+              <RiShieldKeyholeLine className="size-5" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-title-3-semibold text-text-primary">Set up encryption on this device</h2>
+              <p className="mt-0.5 max-w-2xl text-body-2-regular text-text-secondary">
+                Connect creates a device key pair in this browser. The private key never leaves the
+                device; only the public key is registered with the server. Clearing this
+                browser&apos;s storage removes access to past messages on this device — there is no
+                server-side recovery.
+              </p>
             </div>
+            <Button variant="primary" size="small" disabled={setup.isPending} onClick={() => setup.mutate()}>
+              {setup.isPending ? "Setting up…" : "Set up this device"}
+            </Button>
           </div>
         </SectionCard>
       )}
 
       {device && (
-        <p className="flex flex-wrap items-center gap-2 text-body-2-regular text-text-tertiary">
-          <RiLockLine className="size-4" aria-hidden />
-          <span>
-            This device fingerprint{" "}
-            <code className="text-text-secondary">{device.fingerprint.slice(0, 16)}…</code> — share it
-            with contacts to verify you out-of-band.
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border-button-default bg-background-primary-default px-4 py-3 shadow-card">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-background-secondary-default text-foreground-icon-secondary">
+            <RiLockLine className="size-4" aria-hidden />
+          </span>
+          <p className="min-w-0 flex-1 text-body-2-regular text-text-secondary">
+            <span className="text-body-2-medium text-text-primary">End-to-end encrypted.</span>{" "}
+            The server stores ciphertext only.
+          </p>
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1 text-caption-1-regular text-text-secondary">
+            <RiKey2Line className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate font-mono">{device.fingerprint.slice(0, 16)}…</span>
           </span>
           <Button variant="ghost" size="xs" onClick={() => setConfirmRevoke(true)}>
-            Revoke this device
+            Revoke device
           </Button>
+        </div>
+      )}
+
+      {meeting.data && !meeting.data.data.available && (
+        <p className="flex items-start gap-2 text-caption-1-regular text-text-tertiary">
+          <RiInformationLine className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>Meetings are unavailable on this deployment: {meeting.data.data.reason}</span>
         </p>
       )}
 
-      <NewConversation deviceReady={device !== null} onCreated={(id) => {
-        setSelectedId(id);
-        void queryClient.invalidateQueries({ queryKey: ["connect/conversations"] });
-      }} />
-
-      <div className="grid items-start gap-4 xl:grid-cols-[320px_minmax(0,1fr)_300px]">
-        <SectionCard title="Conversations" description="Your encrypted conversations.">
-          <div className="p-5 pb-3">
-            <Input label="Search conversations" value={search} onChange={setSearch} placeholder="Name" />
-          </div>
-          {conversations.isError ? (
-            <ErrorState
-              title="Unable to load conversations"
-              retry={<Button variant="secondary" size="small" onClick={() => void conversations.refetch()}>Retry</Button>}
-            />
-          ) : conversations.isPending ? (
-            <div className="flex flex-col gap-3 p-5">
-              <Skeleton shape="text" className="w-2/3" />
-              <Skeleton shape="text" className="w-1/2" />
+      <div className="grid min-h-0 overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card lg:h-[calc(100dvh-18rem)] lg:min-h-[32rem] lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px]">
+        {/* Conversation rail */}
+        <aside className="flex max-h-[22rem] min-h-0 flex-col border-b border-separator-border lg:max-h-none lg:border-b-0 lg:border-e">
+          <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="text-title-3-semibold text-text-primary">Conversations</h2>
+              {rows.length > 0 && <Counter>{rows.length}</Counter>}
             </div>
-          ) : filtered.length === 0 ? (
-            <EmptyState
-              icon={RiInboxLine}
-              title="No conversations yet"
-              body={device ? "Start a direct conversation or create a group above." : "Set up encryption on this device first."}
+            <Button
+              variant="ghost"
+              size="xs"
+              iconOnly
+              leadingIcon={RiAddLine}
+              aria-label="New conversation"
+              onClick={openNewConversation}
             />
-          ) : (
-            <ul className="divide-y divide-separator-border">
-              {filtered.map((conv) => (
-                <li key={conv.id}>
-                  <button
-                    type="button"
-                    aria-current={selected?.id === conv.id || undefined}
-                    className="flex w-full flex-wrap items-center gap-2 px-5 py-3 text-start outline-none hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                    onClick={() => setSelectedId(conv.id)}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-body-2-medium text-text-primary">
-                        {conversationTitle(conv, myUserId)}
-                      </span>
-                      <span className="block text-caption-1-regular text-text-tertiary">
-                        {conv.kind === "group"
-                          ? `${conv.members.length} members`
-                          : "Direct conversation"}
-                        {` · ${formatDate(conv.updated_at.slice(0, 10))}`}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SectionCard>
+          </div>
+          <div className="px-4 pb-3">
+            <SearchField
+              aria-label="Search conversations"
+              placeholder="Search conversations"
+              value={search}
+              onChange={setSearch}
+              size="small"
+              shape="rounded"
+            />
+          </div>
+          <div className="relative min-h-0 flex-1">
+            <div onScroll={conversationFade.onScroll} className="h-full overflow-y-auto overscroll-contain">
+              {conversations.isError ? (
+                <ErrorState
+                  title="Unable to load conversations"
+                  retry={
+                    <Button variant="secondary" size="small" onClick={() => void conversations.refetch()}>
+                      Retry
+                    </Button>
+                  }
+                />
+              ) : conversations.isPending ? (
+                <div className="flex flex-col gap-3 p-4">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="flex items-center gap-3">
+                      <Skeleton className="size-8 shrink-0 rounded-full" />
+                      <div className="flex flex-1 flex-col gap-1.5">
+                        <Skeleton shape="text" className="w-2/3" />
+                        <Skeleton shape="text" className="w-1/3" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : filtered.length === 0 ? (
+                <EmptyState
+                  className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center"
+                  icon={RiInboxLine}
+                  title={rows.length === 0 ? "No conversations yet" : "No matches"}
+                  body={
+                    rows.length === 0
+                      ? device
+                        ? "Start a direct conversation or create a group."
+                        : "Set up encryption on this device first."
+                      : "Try a different name."
+                  }
+                />
+              ) : (
+                <ul className="flex flex-col gap-0.5 p-2">
+                  {filtered.map((conv) => {
+                    const active = selected?.id === conv.id;
+                    return (
+                      <li key={conv.id}>
+                        <button
+                          type="button"
+                          aria-current={active || undefined}
+                          className={cx(
+                            "relative flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 text-start outline-none transition-colors",
+                            active ? "bg-background-secondary-default" : "hover:bg-background-secondary-hover",
+                            "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                          )}
+                          onClick={() => setSelectedId(conv.id)}
+                        >
+                          {active && (
+                            <span aria-hidden className="absolute inset-y-2.5 start-0 w-0.5 rounded-full bg-accent-500" />
+                          )}
+                          <ConversationAvatar conversation={conv} myUserId={myUserId} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-body-2-medium text-text-primary">
+                              {conversationTitle(conv, myUserId)}
+                            </span>
+                            <span className="block truncate text-caption-1-regular text-text-tertiary">
+                              {conv.kind === "group" ? `${conv.members.length} members` : "Direct chat"}
+                              {` · ${formatDate(conv.updated_at)}`}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+            <ScrollFade progress={conversationFade.progress} />
+          </div>
+        </aside>
 
+        {/* Thread */}
         {selected ? (
           <Thread
             conversation={selected}
@@ -210,19 +349,66 @@ export function ConnectView() {
             onSent={() => void queryClient.invalidateQueries({ queryKey: ["connect/conversations"] })}
           />
         ) : (
-          <SectionCard title="Messages" description="Select or start a conversation to read your encrypted messages.">
-            <EmptyState icon={RiInboxLine} title="Nothing selected" body="Choose a conversation on the left." />
-          </SectionCard>
+          <section className="flex min-h-0 flex-col">
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-14 text-center">
+              <span className="flex size-14 items-center justify-center rounded-2xl bg-background-secondary-default">
+                <RiLockLine className="size-6 text-foreground-icon-tertiary" aria-hidden />
+              </span>
+              <div>
+                <p className="text-title-3-semibold text-text-primary">Your secure inbox</p>
+                <p className="mt-1 max-w-sm text-body-2-regular text-text-secondary">
+                  Choose a conversation to read encrypted messages, or start a new one.
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openNewConversation}>
+                  New conversation
+                </Button>
+                {deviceChecked && !device && (
+                  <Button variant="secondary" size="small" disabled={setup.isPending} onClick={() => setup.mutate()}>
+                    {setup.isPending ? "Setting up…" : "Set up this device"}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </section>
         )}
 
+        {/* Details */}
         {selected ? (
           <Details conversation={selected} myUserId={myUserId} device={device} />
         ) : (
-          <SectionCard title="Details" description="Members and shared encrypted files appear here.">
-            <EmptyState icon={RiInboxLine} title="No conversation" body="Details will appear once a conversation is selected." />
-          </SectionCard>
+          <aside className="hidden min-h-0 flex-col border-separator-border xl:flex xl:border-s">
+            <div className="border-b border-separator-border px-4 py-3">
+              <h2 className="text-title-3-semibold text-text-primary">Details</h2>
+              <p className="text-caption-1-regular text-text-tertiary">Members and shared files.</p>
+            </div>
+            <div className="flex flex-1 flex-col justify-center">
+              <EmptyState
+                icon={RiLockLine}
+                title="No conversation selected"
+                body="Pick a conversation to see its members and shared encrypted files."
+              />
+            </div>
+          </aside>
         )}
       </div>
+
+      <Modal isOpen={newConversationOpen} onOpenChange={setNewConversationOpen} size="lg">
+        <ModalHeader
+          icon={RiMessage3Line}
+          title="New conversation"
+          description="Start a direct chat, or bring several people into one encrypted group."
+        />
+        <NewConversation
+          deviceReady={device !== null}
+          onCreated={(id) => {
+            setSelectedId(id);
+            setNewConversationOpen(false);
+            void queryClient.invalidateQueries({ queryKey: ["connect/conversations"] });
+          }}
+        />
+      </Modal>
 
       <ConfirmDialog
         open={confirmRevoke}
@@ -260,13 +446,19 @@ async function recipientsFor(conversation: ConnectConversationRow, device: Store
   );
 }
 
-function NewConversation({ deviceReady, onCreated }: { deviceReady: boolean; onCreated: (id: string) => void }) {
-  const queryClient = useQueryClient();
+function NewConversation({
+  deviceReady,
+  onCreated,
+}: {
+  deviceReady: boolean;
+  onCreated: (id: string) => void;
+}) {
   const directory = useQuery({ queryKey: ["connect/directory"], queryFn: () => api.connectDirectory() });
   const people = directory.data?.data ?? [];
   const [directId, setDirectId] = useState<string | null>(null);
   const [groupName, setGroupName] = useState("");
   const [groupMembers, setGroupMembers] = useState<string[]>([]);
+  const memberFade = useScrollFade();
 
   const create = useMutation({
     mutationFn: (body: Parameters<typeof api.createConnectConversation>[0]) =>
@@ -274,7 +466,6 @@ function NewConversation({ deviceReady, onCreated }: { deviceReady: boolean; onC
     onSuccess: (conv) => {
       toast.success("Conversation created.");
       onCreated(conv.id);
-      void queryClient.invalidateQueries({ queryKey: ["connect/conversations"] });
     },
     onError: (err) => fail(err, "Unable to create conversation"),
   });
@@ -285,11 +476,30 @@ function NewConversation({ deviceReady, onCreated }: { deviceReady: boolean; onC
     setGroupMembers((prev) => (prev.includes(userId) ? prev.filter((u) => u !== userId) : [...prev, userId]));
 
   return (
-    <SectionCard title="New conversation" description="Direct chats are one-to-one; groups add several people at once.">
-      <div className="flex flex-col gap-4 p-5">
-        <div className="flex flex-wrap items-end gap-3">
+    <ModalBody className="flex flex-col gap-4">
+      {!deviceReady && (
+        <p className="rounded-xl bg-background-secondary-default px-3 py-2 text-caption-1-regular text-text-secondary">
+          Set up encryption on this device before starting a conversation.
+        </p>
+      )}
+
+      <section className="flex flex-col gap-3 rounded-2xl border border-border-button-default p-4">
+        <div className="flex items-start gap-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background-secondary-default text-foreground-icon-secondary">
+            <RiUserLine className="size-4" aria-hidden />
+          </span>
+          <div>
+            <h3 className="text-body-medium text-text-primary">Direct chat</h3>
+            <p className="text-caption-1-regular text-text-tertiary">
+              One-to-one, encrypted for both of your devices.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
           <Select
-            label="Person"
+            className="min-w-48 flex-1"
+            aria-label="Person"
+            placeholder="Choose a person"
             selectedKey={directId ?? undefined}
             onSelectionChange={(key) => setDirectId(key ? String(key) : null)}
           >
@@ -305,46 +515,93 @@ function NewConversation({ deviceReady, onCreated }: { deviceReady: boolean; onC
             disabled={!deviceReady || !directPerson || create.isPending}
             onClick={() => directPerson && create.mutate({ kind: "direct", other_user_id: directPerson.user_id })}
           >
-            Start direct chat
+            Start chat
           </Button>
-          {directPerson && !directPerson.has_device && (
-            <span className="text-body-2-regular text-text-tertiary">
-              {directPerson.name} hasn&apos;t set up Connect yet, so messages can&apos;t be encrypted for them.
-            </span>
+        </div>
+        {directPerson && !directPerson.has_device && (
+          <p className="text-caption-1-regular text-text-tertiary">
+            {directPerson.name} hasn&apos;t set up Connect yet, so messages can&apos;t be encrypted for
+            them.
+          </p>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-2xl border border-border-button-default p-4">
+        <div className="flex items-start gap-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background-secondary-default text-foreground-icon-secondary">
+            <RiGroupLine className="size-4" aria-hidden />
+          </span>
+          <div>
+            <h3 className="text-body-medium text-text-primary">Group conversation</h3>
+            <p className="text-caption-1-regular text-text-tertiary">
+              One thread for several people; every member needs a device.
+            </p>
+          </div>
+        </div>
+        <Input
+          label="Group name (optional)"
+          value={groupName}
+          onChange={setGroupName}
+          placeholder="e.g. March release"
+        />
+        <div className="flex flex-col gap-2">
+          <p className="text-body-2-medium text-text-secondary">Members</p>
+          {directory.isPending ? (
+            <Skeleton shape="text" className="w-2/3" />
+          ) : people.length === 0 ? (
+            <p className="text-caption-1-regular text-text-tertiary">No people to add yet.</p>
+          ) : (
+            <div className="relative overflow-hidden rounded-xl border border-separator-border">
+              <div onScroll={memberFade.onScroll} className="flex max-h-44 flex-col overflow-y-auto overscroll-contain p-1">
+                {people.map((p) => (
+                  <Checkbox
+                    key={p.user_id}
+                    isSelected={groupMembers.includes(p.user_id)}
+                    onChange={() => toggleMember(p.user_id)}
+                    className="w-full rounded-lg px-2 py-1.5 hover:bg-background-secondary-hover"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Avatar size="sm" color={avatarTint(p.name)} initials={initials(p.name)} />
+                      <span className="truncate">{p.name}</span>
+                      {!p.has_device && (
+                        <Chip variant="caption" color="neutral">
+                          Not set up
+                        </Chip>
+                      )}
+                    </span>
+                  </Checkbox>
+                ))}
+              </div>
+              <ScrollFade progress={memberFade.progress} />
+            </div>
+          )}
+          {groupMembers.length > 0 && (
+            <p className="text-caption-1-regular text-text-tertiary">
+              {groupMembers.length} selected
+            </p>
           )}
         </div>
-        <div className="flex flex-col gap-2">
-          <Input label="Group name (optional)" value={groupName} onChange={setGroupName} placeholder="e.g. March release" />
-          <div className="flex max-h-40 flex-wrap gap-3 overflow-auto" role="group" aria-label="Group members">
-            {people.map((p) => (
-              <label key={p.user_id} className="flex items-center gap-2 text-body-2-regular text-text-secondary">
-                <input
-                  type="checkbox"
-                  checked={groupMembers.includes(p.user_id)}
-                  onChange={() => toggleMember(p.user_id)}
-                />
-                {p.name}
-                {!p.has_device && <span className="text-text-tertiary">(not set up)</span>}
-              </label>
-            ))}
-          </div>
-          <div>
-            <Button
-              variant="secondary"
-              size="small"
-              disabled={!deviceReady || groupMembers.length === 0 || create.isPending}
-              onClick={() =>
-                create.mutate({ kind: "group", member_user_ids: groupMembers, name: groupName.trim() || null })
-              }
-            >
-              Create group
-            </Button>
-          </div>
+        {directory.isError && (
+          <p className="text-caption-1-regular text-text-error-primary">Unable to load the people directory.</p>
+        )}
+        <div className="flex justify-end">
+          <Button
+            variant="secondary"
+            size="small"
+            disabled={!deviceReady || groupMembers.length === 0 || create.isPending}
+            onClick={() =>
+              create.mutate({ kind: "group", member_user_ids: groupMembers, name: groupName.trim() || null })
+            }
+          >
+            Create group
+          </Button>
         </div>
-      </div>
-    </SectionCard>
+      </section>
+    </ModalBody>
   );
 }
+
+type DecryptedPayload = { subject?: string; body: string } | null;
 
 function Thread({
   conversation,
@@ -363,31 +620,41 @@ function Thread({
     queryKey: ["connect/messages", conversation.id],
     queryFn: () => api.connectMessages(conversation.id),
   });
-  const [plaintexts, setPlaintexts] = useState<Record<string, string>>({});
+  const [decrypted, setDecrypted] = useState<Record<string, DecryptedPayload>>({});
   const [kind, setKind] = useState<"chat" | "mail">("chat");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const messageViewportRef = useRef<HTMLDivElement>(null);
+  const messageFade = useScrollFade();
 
-  const rows = messages.data?.data ?? [];
+  // Stable identity: a fresh [] fallback each render would re-run the
+  // decrypt effect (which sets state) forever while the query is pending.
+  const rows = useMemo(() => messages.data?.data ?? [], [messages.data]);
+
+  // Open a conversation at its latest message, and follow a freshly sent one.
+  useEffect(() => {
+    const viewport = messageViewportRef.current;
+    if (viewport) viewport.scrollTop = viewport.scrollHeight;
+  }, [rows.length, conversation.id]);
 
   useEffect(() => {
     let cancelled = false;
     if (!device) {
-      setPlaintexts({});
+      setDecrypted({});
       return;
     }
     void (async () => {
-      const out: Record<string, string> = {};
-      for (const msg of rows) {
-        try {
-          const parsed = parsePayload(await decryptText(msg.envelope, device));
-          out[msg.id] = parsed.subject ? `${parsed.subject}\n${parsed.body}` : parsed.body;
-        } catch {
-          out[msg.id] = "";
-        }
-      }
-      if (!cancelled) setPlaintexts(out);
+      const entries = await Promise.all(
+        rows.map(async (msg) => {
+          try {
+            return [msg.id, parsePayload(await decryptText(msg.envelope, device))] as const;
+          } catch {
+            return [msg.id, null] as const;
+          }
+        }),
+      );
+      if (!cancelled) setDecrypted(Object.fromEntries(entries));
     })();
     return () => {
       cancelled = true;
@@ -403,7 +670,10 @@ function Thread({
   const send = useMutation({
     mutationFn: async () => {
       const recipients = await recipientsFor(conversation, device);
-      const payload = kind === "mail" ? JSON.stringify({ subject: subject.trim(), body: body.trim() }) : JSON.stringify({ body: body.trim() });
+      const payload =
+        kind === "mail"
+          ? JSON.stringify({ subject: subject.trim(), body: body.trim() })
+          : JSON.stringify({ body: body.trim() });
       const envelope = await encryptText(payload, recipients);
       return api.sendConnectMessage(conversation.id, { kind, envelope });
     },
@@ -441,79 +711,138 @@ function Thread({
   }, [conversation]);
 
   return (
-    <SectionCard
-      title={title}
-      description={
-        conversation.kind === "group"
-          ? `${conversation.members.length} members · end-to-end encrypted`
-          : "Direct conversation · end-to-end encrypted"
-      }
-    >
-      <div className="flex max-h-[28rem] flex-col gap-3 overflow-auto p-5">
-        {messages.isError ? (
-          <ErrorState
-            title="Unable to load messages"
-            retry={<Button variant="secondary" size="small" onClick={() => void messages.refetch()}>Retry</Button>}
-          />
-        ) : messages.isPending ? (
-          <Skeleton shape="text" className="w-2/3" />
-        ) : rows.length === 0 ? (
-          <EmptyState icon={RiInboxLine} title="No messages yet" body="Messages you send will appear here, encrypted at rest." />
-        ) : (
-          rows.map((msg) => {
-            const mine = msg.sender_user_id === myUserId;
-            const text = plaintexts[msg.id];
-            return (
-              <div key={msg.id} className={mine ? "flex flex-col items-end" : "flex flex-col items-start"}>
-                <span className="text-caption-1-regular text-text-tertiary">
-                  {mine ? "You" : (nameById.get(msg.sender_user_id) ?? "Team member")} · {formatDate(msg.created_at.slice(0, 10))}
-                  {msg.kind === "mail" ? " · mail" : ""}
-                </span>
-                <p
-                  className={
-                    mine
-                      ? "whitespace-pre-wrap rounded-lg bg-background-button-primary px-3 py-2 text-body-2-regular text-text-button-primary"
-                      : "whitespace-pre-wrap rounded-lg bg-background-secondary px-3 py-2 text-body-2-regular text-text-primary"
-                  }
-                >
-                  {!device
-                    ? "Set up encryption on this device to read this message."
-                    : text === undefined
-                      ? "Decrypting…"
-                      : text === ""
-                        ? "Unable to decrypt on this device (not encrypted for this device key)."
-                        : text}
-                </p>
-              </div>
-            );
-          })
-        )}
-      </div>
-      <div className="flex flex-col gap-3 border-t border-separator-border p-5">
-        <div className="flex gap-2" role="group" aria-label="Message type">
-          <Button variant={kind === "chat" ? "primary" : "secondary"} size="xs" onClick={() => setKind("chat")}>
-            Chat
-          </Button>
-          <Button variant={kind === "mail" ? "primary" : "secondary"} size="xs" onClick={() => setKind("mail")}>
-            Mail
-          </Button>
+    <section className="flex min-h-0 flex-col">
+      <header className="flex flex-wrap items-center gap-3 border-b border-separator-border px-4 py-3">
+        <ConversationAvatar conversation={conversation} myUserId={myUserId} size="lg" />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-title-3-semibold text-text-primary">{title}</h2>
+          <p className="truncate text-caption-1-regular text-text-tertiary">
+            {conversation.kind === "group"
+              ? `${conversation.members.length} members`
+              : "Direct conversation"}{" "}
+            · End-to-end encrypted
+          </p>
         </div>
-        {kind === "mail" && (
-          <Input label="Subject" value={subject} onChange={setSubject} placeholder="Subject (encrypted with the message)" />
-        )}
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex min-w-52 flex-1 flex-col gap-1">
-            <label htmlFor="connect-message-body" className="text-body-2-medium text-text-secondary">
-              {kind === "mail" ? "Message" : `Message ${title}`}
-            </label>
-            <textarea
-              id="connect-message-body"
-              className="min-h-16 rounded-lg border border-border-button-default bg-background-primary-default px-2 py-1 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Write a message (encrypted before it leaves this device)…"
+        <span className="inline-flex items-center gap-1 rounded-full bg-background-secondary-default px-2 py-1 text-caption-1-medium text-text-secondary">
+          <RiLockLine className="size-3.5" aria-hidden />
+          Encrypted
+        </span>
+      </header>
+
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={messageViewportRef}
+          onScroll={messageFade.onScroll}
+          className="flex h-full max-h-[26rem] flex-col gap-4 overflow-y-auto overscroll-contain p-4 lg:max-h-none"
+        >
+          {messages.isError ? (
+            <ErrorState
+              title="Unable to load messages"
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void messages.refetch()}>
+                  Retry
+                </Button>
+              }
             />
-          </div>
+          ) : messages.isPending ? (
+            <div className="flex flex-col gap-3">
+              <Skeleton className="h-12 w-2/3 rounded-2xl" />
+              <Skeleton className="ms-auto h-12 w-1/2 rounded-2xl" />
+            </div>
+          ) : rows.length === 0 ? (
+            <EmptyState
+              className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center"
+              icon={RiInboxLine}
+              title="No messages yet"
+              body="Say hello — everything you send is encrypted before it leaves this device."
+            />
+          ) : (
+            rows.map((msg, index) => {
+              const mine = msg.sender_user_id === myUserId;
+              const entry = decrypted[msg.id];
+              const previous = rows[index - 1];
+              const newDay = !previous || dayKey(previous.created_at) !== dayKey(msg.created_at);
+              const sender = mine ? "You" : (nameById.get(msg.sender_user_id) ?? "Team member");
+              return (
+                <div key={msg.id} className="flex flex-col gap-3">
+                  {newDay && (
+                    <div className="flex items-center gap-3">
+                      <span className="h-px flex-1 bg-separator-border" />
+                      <span className="rounded-full bg-background-secondary-default px-2.5 py-0.5 text-caption-1-medium text-text-tertiary">
+                        {formatDate(msg.created_at)}
+                      </span>
+                      <span className="h-px flex-1 bg-separator-border" />
+                    </div>
+                  )}
+                  <div className={mine ? "flex flex-col items-end gap-1" : "flex flex-col items-start gap-1"}>
+                    <span className="flex items-center gap-1.5 text-caption-1-regular text-text-tertiary">
+                      <span className="text-text-secondary">{sender}</span>
+                      <span aria-hidden>·</span>
+                      <span>{messageTime(msg.created_at)}</span>
+                    </span>
+                    <div
+                      className={cx(
+                        "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-body-2-regular",
+                        mine
+                          ? "rounded-ee-md bg-button-primary text-text-white"
+                          : "rounded-es-md bg-background-secondary-default text-text-primary",
+                      )}
+                    >
+                      {msg.kind === "mail" && (
+                        <p className="mb-1 flex items-center gap-1 text-caption-1-semibold opacity-80">
+                          <RiMailLine className="size-3.5" aria-hidden />
+                          {entry?.subject || "Mail"}
+                        </p>
+                      )}
+                      <p className="whitespace-pre-wrap break-words">
+                        {!device
+                          ? "Set up encryption on this device to read this message."
+                          : entry === undefined
+                            ? "Decrypting…"
+                            : entry === null
+                              ? "Unable to decrypt on this device (not encrypted for this device key)."
+                              : entry.body}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+        <ScrollFade progress={messageFade.progress} />
+      </div>
+
+      <div className="flex flex-col gap-2 border-t border-separator-border p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            aria-label="Message type"
+            selectedKeys={[kind]}
+            onSelectionChange={(keys) => setKind(String([...keys][0]) === "mail" ? "mail" : "chat")}
+          >
+            <SegmentedControlItem id="chat">Chat</SegmentedControlItem>
+            <SegmentedControlItem id="mail">Mail</SegmentedControlItem>
+          </SegmentedControl>
+          {kind === "mail" && (
+            <Input
+              className="min-w-40 flex-1"
+              aria-label="Subject"
+              placeholder="Subject (encrypted too)"
+              value={subject}
+              onChange={setSubject}
+            />
+          )}
+        </div>
+        <Textarea
+          aria-label="Message"
+          value={body}
+          onChange={setBody}
+          rows={2}
+          autoResize
+          maxRows={6}
+          placeholder="Write a message — it is encrypted before it leaves this device."
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <input
             ref={fileRef}
             type="file"
@@ -525,8 +854,14 @@ function Thread({
               e.target.value = "";
             }}
           />
-          <Button variant="secondary" size="small" leadingIcon={RiAttachment2} disabled={!device || attach.isPending} onClick={() => fileRef.current?.click()}>
-            {attach.isPending ? "Encrypting…" : "Attach (encrypted)"}
+          <Button
+            variant="ghost"
+            size="small"
+            leadingIcon={RiAttachment2}
+            disabled={!device || attach.isPending}
+            onClick={() => fileRef.current?.click()}
+          >
+            {attach.isPending ? "Encrypting…" : "Attach file"}
           </Button>
           <Button
             variant="primary"
@@ -539,12 +874,13 @@ function Thread({
           </Button>
         </div>
       </div>
-    </SectionCard>
+    </section>
   );
 }
 
 function Details({
   conversation,
+  myUserId,
   device,
 }: {
   conversation: ConnectConversationRow;
@@ -556,7 +892,9 @@ function Details({
     queryFn: () => api.connectAttachments(conversation.id),
   });
   const [metas, setMetas] = useState<Record<string, { name: string; mime: string }>>({});
-  const rows = attachments.data?.data ?? [];
+  // See the messages effect: keep the fallback array stable across renders.
+  const rows = useMemo(() => attachments.data?.data ?? [], [attachments.data]);
+  const detailsFade = useScrollFade();
 
   useEffect(() => {
     let cancelled = false;
@@ -565,19 +903,23 @@ function Details({
       return;
     }
     void (async () => {
-      const out: Record<string, { name: string; mime: string }> = {};
-      for (const att of rows) {
-        try {
-          const parsed = JSON.parse(await decryptMeta(att.envelope, device)) as { name?: unknown; mime?: unknown };
-          out[att.id] = {
-            name: typeof parsed.name === "string" ? parsed.name : "Encrypted file",
-            mime: typeof parsed.mime === "string" ? parsed.mime : "application/octet-stream",
-          };
-        } catch {
-          out[att.id] = { name: "Encrypted file", mime: "application/octet-stream" };
-        }
-      }
-      if (!cancelled) setMetas(out);
+      const entries = await Promise.all(
+        rows.map(async (att) => {
+          try {
+            const parsed = JSON.parse(await decryptMeta(att.envelope, device)) as { name?: unknown; mime?: unknown };
+            return [
+              att.id,
+              {
+                name: typeof parsed.name === "string" ? parsed.name : "Encrypted file",
+                mime: typeof parsed.mime === "string" ? parsed.mime : "application/octet-stream",
+              },
+            ] as const;
+          } catch {
+            return [att.id, { name: "Encrypted file", mime: "application/octet-stream" }] as const;
+          }
+        }),
+      );
+      if (!cancelled) setMetas(Object.fromEntries(entries));
     })();
     return () => {
       cancelled = true;
@@ -603,53 +945,98 @@ function Details({
   });
 
   return (
-    <SectionCard title="Details" description="Members and shared encrypted files.">
-      <div className="flex flex-col gap-4 p-5">
-        <div>
-          <h3 className="text-body-2-medium text-text-primary">Members</h3>
-          <ul className="mt-2 flex flex-col gap-1">
-            {conversation.members.map((m) => (
-              <li key={m.user_id} className="flex items-center justify-between text-body-2-regular text-text-secondary">
-                <span>{m.name}</span>
-                <span className="text-caption-1-regular text-text-tertiary">{m.role}</span>
-              </li>
-            ))}
-          </ul>
+    <aside className="hidden min-h-0 flex-col border-separator-border xl:flex xl:border-s">
+      <header className="border-b border-separator-border px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-title-3-semibold text-text-primary">Details</h2>
+          <Chip variant="caption" color="neutral">
+            {conversation.kind === "group" ? "Group" : "Direct"}
+          </Chip>
         </div>
-        <div>
-          <h3 className="text-body-2-medium text-text-primary">Shared encrypted files</h3>
-          {attachments.isPending ? (
-            <Skeleton shape="text" className="w-2/3" />
-          ) : attachments.isError ? (
-            <p className="text-body-2-regular text-text-tertiary">Unable to load files.</p>
-          ) : rows.length === 0 ? (
-            <p className="text-body-2-regular text-text-tertiary">No encrypted attachments yet.</p>
-          ) : (
+        <p className="text-caption-1-regular text-text-tertiary">Members and shared encrypted files.</p>
+      </header>
+      <div className="relative min-h-0 flex-1">
+        <div onScroll={detailsFade.onScroll} className="flex h-full flex-col gap-5 overflow-y-auto overscroll-contain p-4">
+          <section>
+            <h3 className="text-caption-1-semibold tracking-wide text-text-tertiary uppercase">About</h3>
+            <dl className="mt-2 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-caption-1-regular text-text-tertiary">Created</dt>
+                <dd className="text-body-2-medium text-text-primary">{formatDate(conversation.created_at)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-caption-1-regular text-text-tertiary">Last activity</dt>
+                <dd className="text-body-2-medium text-text-primary">{formatDate(conversation.updated_at)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-caption-1-regular text-text-tertiary">Members</dt>
+                <dd className="text-body-2-medium text-text-primary">{conversation.members.length}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section>
+            <h3 className="text-caption-1-semibold tracking-wide text-text-tertiary uppercase">Members</h3>
             <ul className="mt-2 flex flex-col gap-2">
-              {rows.map((att) => (
-                <li key={att.id} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0">
-                    <span className="block truncate text-body-2-regular text-text-primary">
-                      {metas[att.id]?.name ?? "Encrypted file"}
-                    </span>
-                    <span className="block text-caption-1-regular text-text-tertiary">
-                      {formatDate(att.created_at.slice(0, 10))} · {(att.size_bytes / 1024).toFixed(1)} KiB
-                    </span>
+              {conversation.members.map((m) => (
+                <li key={m.user_id} className="flex items-center gap-2.5">
+                  <Avatar size="sm" color={avatarTint(m.name)} initials={initials(m.name)} />
+                  <span className="min-w-0 flex-1 truncate text-body-2-regular text-text-primary">
+                    {m.name}
+                    {m.user_id === myUserId ? " (you)" : ""}
                   </span>
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    disabled={!device || download.isPending}
-                    onClick={() => download.mutate(att.id)}
-                  >
-                    Download
-                  </Button>
+                  <span className="text-caption-1-regular text-text-tertiary">{m.role}</span>
                 </li>
               ))}
             </ul>
-          )}
+          </section>
+
+          <section>
+            <h3 className="text-caption-1-semibold tracking-wide text-text-tertiary uppercase">
+              Shared encrypted files
+            </h3>
+            {attachments.isPending ? (
+              <Skeleton shape="text" className="mt-2 w-2/3" />
+            ) : attachments.isError ? (
+              <p className="mt-2 text-caption-1-regular text-text-tertiary">Unable to load files.</p>
+            ) : rows.length === 0 ? (
+              <p className="mt-2 text-caption-1-regular text-text-tertiary">No encrypted attachments yet.</p>
+            ) : (
+              <ul className="mt-2 flex flex-col gap-2">
+                {rows.map((att) => {
+                  const name = metas[att.id]?.name ?? "Encrypted file";
+                  return (
+                    <li
+                      key={att.id}
+                      className="flex items-center gap-2.5 rounded-xl border border-separator-border px-2.5 py-2"
+                    >
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background-secondary-default text-foreground-icon-secondary">
+                        <RiFileTextLine className="size-4" aria-hidden />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-body-2-medium text-text-primary">{name}</span>
+                        <span className="block text-caption-1-regular text-text-tertiary">
+                          {formatDate(att.created_at)} · {(att.size_bytes / 1024).toFixed(1)} KiB
+                        </span>
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        iconOnly
+                        leadingIcon={RiDownloadLine}
+                        aria-label={`Download ${name}`}
+                        disabled={!device || download.isPending}
+                        onClick={() => download.mutate(att.id)}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
+        <ScrollFade progress={detailsFade.progress} />
       </div>
-    </SectionCard>
+    </aside>
   );
 }

@@ -22,6 +22,8 @@ import { useDynamicForms } from "@workspace/api-client/hooks";
 import { useAuth } from "@/stores/auth-store";
 
 interface FieldDraft {
+  /** Stable list identity (the `key` below is the form field's own key). */
+  id: string;
   key: string;
   label: string;
   type: string;
@@ -31,7 +33,7 @@ interface FieldDraft {
 
 const FIELD_TYPES = ["text", "number", "date", "textarea", "select"];
 
-const emptyField = (): FieldDraft => ({ key: "", label: "", type: "text", required: false, options: "" });
+const emptyField = (): FieldDraft => ({ id: crypto.randomUUID(), key: "", label: "", type: "text", required: false, options: "" });
 
 export function FormsView() {
   const user = useAuth((state) => state.user);
@@ -44,8 +46,8 @@ export function FormsView() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [fieldDrafts, setFieldDrafts] = useState<FieldDraft[]>([
-    { key: "asset_tag", label: "Asset tag", type: "text", required: true, options: "" },
-    { key: "quantity", label: "Quantity", type: "number", required: true, options: "" },
+    { id: crypto.randomUUID(), key: "asset_tag", label: "Asset tag", type: "text", required: true, options: "" },
+    { id: crypto.randomUUID(), key: "quantity", label: "Quantity", type: "number", required: true, options: "" },
   ]);
   const [fillTarget, setFillTarget] = useState<DynamicFormRow | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -131,7 +133,7 @@ export function FormsView() {
                   <Input label="Description" value={description} onChange={setDescription} />
                   <div className="flex flex-col gap-3">
                     {fieldDrafts.map((field, index) => (
-                      <div key={index} className="flex flex-col gap-2 rounded-2xl border border-border-button-default bg-background-secondary-default p-3">
+                      <div key={field.id} className="flex flex-col gap-2 rounded-2xl border border-border-button-default bg-background-secondary-default p-3">
                         <div className="grid grid-cols-2 gap-2">
                           <Input label="Key" value={field.key} onChange={(v) => updateField(index, { key: v })} placeholder="asset_tag" />
                           <Input label="Label" value={field.label} onChange={(v) => updateField(index, { label: v })} placeholder="Asset tag" />

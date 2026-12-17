@@ -33,7 +33,7 @@ pub(super) async fn audit(
     .fetch_one(&db)
     .await
     .map_err(map_db_error)?;
-    let rows: Vec<(
+    type AuditRow = (
         Option<Uuid>,
         String,
         String,
@@ -42,7 +42,8 @@ pub(super) async fn audit(
         Option<String>,
         Option<String>,
         serde_json::Value,
-    )> = sqlx::query_as(
+    );
+    let rows: Vec<AuditRow> = sqlx::query_as(
         r#"SELECT a.entity_id, a.action, a.entity_type, a.created_at, a.actor_id,
                   u.full_name AS actor_name,
                   (SELECT string_agg(r.name, ', ')

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   RiArrowDownSLine,
   RiEyeLine,
@@ -294,13 +294,18 @@ function TenantPreviewSwitcher({ collapsed = false }: { collapsed?: boolean }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
-  const preview = useTenantPreview();
+  // Field selectors, not the whole store: a role pick must not re-render the
+  // shell for state this switcher does not show.
+  const previewGrantId = useTenantPreview((state) => state.grantId);
+  const previewTenantName = useTenantPreview((state) => state.tenantName);
+  const previewExpiresAt = useTenantPreview((state) => state.expiresAt);
+  const previewRoleId = useTenantPreview((state) => state.roleId);
   const isOperator = Boolean(user && isPlatformWorkspace(user.tenantSlug) && user.roles.includes("super_admin"));
-  const organizations = usePlatformOrganizations(isOperator && !preview.grantId);
+  const organizations = usePlatformOrganizations(isOperator && !previewGrantId);
   const [tenantId, setTenantId] = useState<string | null>(null);
 
   const active =
-    Boolean(preview.grantId && preview.expiresAt) && new Date(preview.expiresAt ?? 0).getTime() > Date.now();
+    Boolean(previewGrantId && previewExpiresAt) && new Date(previewExpiresAt ?? 0).getTime() > Date.now();
 
   const start = useMutation({
     mutationFn: (id: string) =>
@@ -311,7 +316,7 @@ function TenantPreviewSwitcher({ collapsed = false }: { collapsed?: boolean }) {
         expires_in_minutes: 480,
       }),
     onSuccess: ({ data }) => {
-      preview.start({ id: data.id, tenantId: data.tenant_id, tenantName: data.organisation, expiresAt: data.expires_at });
+      useTenantPreview.getState().start({ id: data.id, tenantId: data.tenant_id, tenantName: data.organisation, expiresAt: data.expires_at });
       queryClient.clear();
       toast.success(`Previewing ${data.organisation}. You are using your admin credentials.`);
       router.push("/");
@@ -320,8 +325,8 @@ function TenantPreviewSwitcher({ collapsed = false }: { collapsed?: boolean }) {
   });
 
   const exit = () => {
-    if (preview.grantId) api.revokeSupportAccessGrant(preview.grantId).catch(() => undefined);
-    preview.exit();
+    if (previewGrantId) api.revokeSupportAccessGrant(previewGrantId).catch(() => undefined);
+    useTenantPreview.getState().exit();
     queryClient.clear();
     router.push("/platform");
   };
@@ -332,13 +337,13 @@ function TenantPreviewSwitcher({ collapsed = false }: { collapsed?: boolean }) {
     return (
       <div className="mx-1.5 mt-3 mb-3 flex flex-col gap-2 rounded-xl border border-border-button-default bg-background-secondary-default p-3">
         <p className="text-caption-1-semibold text-text-tertiary">Tenant preview</p>
-        <p className="truncate text-body-2-medium text-text-primary" title={preview.tenantName ?? undefined}>
-          {preview.tenantName}
+        <p className="truncate text-body-2-medium text-text-primary" title={previewTenantName ?? undefined}>
+          {previewTenantName}
         </p>
         <Select
           label="View as role"
-          selectedKey={preview.roleId}
-          onSelectionChange={(key) => preview.setRole(String(key ?? "tenant_admin"))}
+          selectedKey={previewRoleId}
+          onSelectionChange={(key) => useTenantPreview.getState().setRole(String(key ?? "tenant_admin"))}
         >
           {PREVIEW_ROLES.map((role) => (
             <SelectItem key={role.id} id={role.id}>
@@ -347,7 +352,7 @@ function TenantPreviewSwitcher({ collapsed = false }: { collapsed?: boolean }) {
           ))}
         </Select>
         <p className="text-caption-1-regular text-text-tertiary">
-          Until {preview.expiresAt ? new Date(preview.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "-"}
+          Until {previewExpiresAt ? new Date(previewExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "-"}
         </p>
         <Button variant="secondary" size="small" onClick={exit}>
           Exit preview
@@ -396,12 +401,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const queryClient = useQueryClient();
   const platformWorkspace = isPlatformWorkspace(user?.tenantSlug);
   const workspace = workspaceName(user?.tenantSlug);
   const navFade = useScrollFade();
-  const preview = useTenantPreview();
+  const previewGrantId = useTenantPreview((state) => state.grantId);
+  const previewExpiresAt = useTenantPreview((state) => state.expiresAt);
+  const previewRoleId = useTenantPreview((state) => state.roleId);
   const previewActive =
-    Boolean(preview.grantId && preview.expiresAt) && new Date(preview.expiresAt ?? 0).getTime() > Date.now();
+    Boolean(previewGrantId && previewExpiresAt) && new Date(previewExpiresAt ?? 0).getTime() > Date.now();
   // Module discovery: only modules the platform control plane reports as
   // effectively enabled for this tenant may appear in navigation. The API
   // middleware enforces the same rule, so this is UX, not the boundary.
@@ -411,17 +419,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     enabled: Boolean(user) && !platformWorkspace,
     staleTime: 60_000,
   });
-  const enabledModules = tenantModulesData
-    ? tenantModulesData.data.modules
-        .filter((m) => m.effective === true)
-        .map((m) => String(m.code))
-    : undefined;
-  const sections = visibleSectionsForWorkspace(
-    user?.permissions ?? [],
-    user?.roles ?? [],
-    user?.tenantSlug,
-    previewActive ? previewRolePermissions(preview.roleId) : undefined,
-    enabledModules,
+  const enabledModules = useMemo(
+    () =>
+      tenantModulesData
+        ? tenantModulesData.data.modules
+            .filter((m) => m.effective === true)
+            .map((m) => String(m.code))
+        : undefined,
+    [tenantModulesData],
+  );
+  const sections = useMemo(
+    () =>
+      visibleSectionsForWorkspace(
+        user?.permissions ?? [],
+        user?.roles ?? [],
+        user?.tenantSlug,
+        previewActive ? previewRolePermissions(previewRoleId) : undefined,
+        enabledModules,
+      ),
+    [user?.permissions, user?.roles, user?.tenantSlug, previewActive, previewRoleId, enabledModules],
   );
   const allItems = sections.flatMap((section) => section.items);
   // Segregated sidebar areas (BoardUI dashboard-sidebar pattern): the tab
@@ -525,8 +541,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     const { accessToken, refreshToken, user: current } = useAuth.getState();
     if (!accessToken || !current) return;
-    api
-      .me()
+    // Shared cache entry: the settings view reads the same ["auth","me"]
+    // query, so this does not refetch it a second time.
+    queryClient
+      .fetchQuery({ queryKey: ["auth", "me"], queryFn: () => api.me() })
       .then((res) => {
         if (cancelled) return;
         const me = res.data;

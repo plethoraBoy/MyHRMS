@@ -219,6 +219,31 @@ pub(super) async fn summary(
     .pred_opt()
     .ok_or(ApiError::Internal)?;
 
+    // Totals over the whole month computed in SQL: the previous version
+    // fetched every raw row into Rust just to sum it.
+    let totals: (i64, i64, i64, i64) = sqlx::query_as(
+        r#"SELECT COALESCE(sum(worked_minutes), 0)::bigint,
+                  count(*) FILTER (WHERE status = 'present'),
+                  count(*) FILTER (WHERE status = 'half_day'),
+                  count(*) FILTER (WHERE status = 'absent')
+           FROM att.attendance_records
+           WHERE tenant_id = $1
+             AND ($2::boolean = true OR employee_id = ANY($3))
+             AND ($4::uuid IS NULL OR employee_id = $4)
+             AND work_date BETWEEN $5 AND $6"#,
+    )
+    .bind(user.tenant_id())
+    .bind(all)
+    .bind(&ids)
+    .bind(query.employee_id)
+    .bind(start)
+    .bind(end)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    // Bounded copy of the rows for callers that display them; the totals
+    // above still cover the full month.
     let rows = sqlx::query_as::<_, AttendanceRecord>(
         r#"SELECT id, employee_id, work_date, check_in_at, check_out_at, status, source,
                   worked_minutes, notes, created_at, updated_at
@@ -227,7 +252,8 @@ pub(super) async fn summary(
              AND ($2::boolean = true OR employee_id = ANY($3))
              AND ($4::uuid IS NULL OR employee_id = $4)
              AND work_date BETWEEN $5 AND $6
-           ORDER BY work_date"#,
+           ORDER BY work_date
+           LIMIT 1000"#,
     )
     .bind(user.tenant_id())
     .bind(all)
@@ -239,20 +265,15 @@ pub(super) async fn summary(
     .await
     .map_err(map_db_error)?;
 
-    let total_minutes: i64 = rows
-        .iter()
-        .filter_map(|r| r.worked_minutes)
-        .map(|m| m as i64)
-        .sum();
-    let count = |status: &str| rows.iter().filter(|r| r.status == status).count();
+    let (total_minutes, present_days, half_days, absent_days) = totals;
     Ok(Json(ApiResponse::new(serde_json::json!({
         "month": month,
         "records": rows,
         "totals": {
             "worked_minutes": total_minutes,
-            "present_days": count("present"),
-            "half_days": count("half_day"),
-            "absent_days": count("absent"),
+            "present_days": present_days,
+            "half_days": half_days,
+            "absent_days": absent_days,
         }
     }))))
 }

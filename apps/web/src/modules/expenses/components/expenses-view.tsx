@@ -31,18 +31,21 @@ const CLAIM_TONE: Record<ExpenseClaimRow["status"], StatusTone> = {
 };
 
 interface DraftItem {
+  /** Stable list identity: removing a row must not shift the others' state. */
+  key: string;
   category_id: string;
   expense_date: string;
   amount: string;
   description: string;
 }
 
-const EMPTY_ITEM: DraftItem = {
+const emptyItem = (): DraftItem => ({
+  key: crypto.randomUUID(),
   category_id: "",
   expense_date: new Date().toISOString().slice(0, 10),
   amount: "",
   description: "",
-};
+});
 
 export function ExpensesView() {
   const user = useAuth((state) => state.user);
@@ -57,7 +60,7 @@ export function ExpensesView() {
   const claimDetail = useExpenseClaim(viewClaimId);
 
   const [title, setTitle] = useState("");
-  const [items, setItems] = useState<DraftItem[]>([{ ...EMPTY_ITEM }]);
+  const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
   const [categoryName, setCategoryName] = useState("");
   const [categoryCap, setCategoryCap] = useState("");
   const [statusClaim, setStatusClaim] = useState<ExpenseClaimRow | null>(null);
@@ -80,7 +83,7 @@ export function ExpensesView() {
       }),
     onSuccess: () => {
       setTitle("");
-      setItems([{ ...EMPTY_ITEM }]);
+      setItems([emptyItem()]);
       setError(null);
       refresh();
     },
@@ -170,7 +173,7 @@ export function ExpensesView() {
     setItems((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   };
 
-  const addItem = () => setItems((current) => [...current, { ...EMPTY_ITEM }]);
+  const addItem = () => setItems((current) => [...current, emptyItem()]);
   const removeItem = (index: number) =>
     setItems((current) => (current.length === 1 ? current : current.filter((_, i) => i !== index)));
 
@@ -190,7 +193,7 @@ export function ExpensesView() {
                 <Input label="Title" value={title} onChange={setTitle} placeholder="Client visit" />
                 <div className="flex flex-col gap-3">
                   {items.map((item, index) => (
-                    <div key={index} className="flex flex-col gap-2 rounded-2xl border border-separator-border p-3">
+                    <div key={item.key} className="flex flex-col gap-2 rounded-2xl border border-separator-border p-3">
                       <div className="flex items-center justify-between">
                         <p className="text-caption-1-semibold text-text-tertiary">Item {index + 1}</p>
                         <Button variant="danger" size="xs" iconOnly aria-label="Remove item" leadingIcon={RiDeleteBinLine} onClick={() => removeItem(index)} disabled={items.length === 1} />

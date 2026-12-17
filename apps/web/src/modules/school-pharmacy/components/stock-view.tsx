@@ -2,7 +2,7 @@
 import { useAuth } from "@/stores/auth-store";
 
 import { useMemo, useState } from "react";
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   RiAddLine,
@@ -22,6 +22,7 @@ import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { formatDate } from "@workspace/shared/format";
+import type { MedicineBatch } from "@workspace/shared/types";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import {
   useInventoryLocations,
@@ -48,14 +49,24 @@ export function StockView() {
   const locations = locationsData?.data ?? [];
   const schools = schoolsData?.data ?? [];
 
-  const batchQueries = useQueries({
-    queries: medicines.map((medicine) => ({
-      queryKey: ["medicine-batches", medicine.id],
-      queryFn: () => api.medicineBatches(medicine.id, { per_page: 100 }),
-    })),
+  // One request for every medicine's batches instead of one request per
+  // medicine (the screen used to fire up to 100 parallel calls).
+  const medicineIds = useMemo(() => medicines.map((medicine) => medicine.id), [medicines]);
+  const batchesQuery = useQuery({
+    queryKey: ["medicine-batches", "bulk", medicineIds],
+    queryFn: () => api.medicineBatchesBulk(medicineIds),
+    enabled: medicineIds.length > 0,
   });
-  const batchesLoading = batchQueries.some((query) => query.isLoading);
-  const batchDataKey = batchQueries.map((query) => query.dataUpdatedAt).join(",");
+  const batchesLoading = batchesQuery.isLoading;
+  const batchesByMedicine = useMemo(() => {
+    const map = new Map<string, MedicineBatch[]>();
+    for (const batch of batchesQuery.data?.data ?? []) {
+      const list = map.get(batch.medicine_id) ?? [];
+      list.push(batch);
+      map.set(batch.medicine_id, list);
+    }
+    return map;
+  }, [batchesQuery.data]);
 
   const schoolNameById = useMemo(
     () => new Map(schools.map((school) => [school.id, school.name])),
@@ -89,8 +100,8 @@ export function StockView() {
 
   const allRows = useMemo(() => {
     const rows: any[] = [];
-    medicines.forEach((medicine, index) => {
-      const batches = batchQueries[index]?.data?.data ?? [];
+    medicines.forEach((medicine) => {
+      const batches = batchesByMedicine.get(medicine.id) ?? [];
       for (const batch of batches) {
         const location = batch.location_id ? locationById.get(batch.location_id) : undefined;
         rows.push({
@@ -115,8 +126,7 @@ export function StockView() {
       }
     });
     return rows;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [medicines, batchDataKey, balanceByKey, locationById, schoolNameById]);
+  }, [medicines, batchesByMedicine, balanceByKey, locationById, schoolNameById]);
 
   const filtered = allRows.filter((row) => {
     if (appliedSchoolId && row.schoolId !== appliedSchoolId) return false;
@@ -165,8 +175,7 @@ export function StockView() {
   const [invoiceRef, setInvoiceRef] = useState("");
   const [notes, setNotes] = useState("");
 
-  const formBatches =
-    batchQueries[medicines.findIndex((medicine) => medicine.id === medicineId)]?.data?.data ?? [];
+  const formBatches = batchesByMedicine.get(medicineId) ?? [];
 
   const openAdd = (
     mode: StockTab = "receive",

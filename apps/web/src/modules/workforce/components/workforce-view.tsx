@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiTeamLine } from "@/lib/icons";
 
@@ -10,7 +10,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@works
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
@@ -35,7 +35,10 @@ export function WorkforceView() {
 
   const companies = useCompanies();
   const employees = useEmployees({ page: 1, per_page: 100 });
-  const employeeName = new Map((employees.data?.data ?? []).map((e) => [e.id, `${e.first_name} ${e.last_name}`]));
+  const employeeName = useMemo(
+    () => new Map((employees.data?.data ?? []).map((e) => [e.id, `${e.first_name} ${e.last_name}`])),
+    [employees.data],
+  );
   const positions = useWorkforcePositions({ page: 1, per_page: 100 });
   const contractors = useContractors({ page: 1, per_page: 100 });
 
@@ -51,7 +54,10 @@ export function WorkforceView() {
   const [endDate, setEndDate] = useState("");
   const [dailyRate, setDailyRate] = useState("");
 
-  const companyName = new Map((companies.data?.data ?? []).map((c) => [c.id, c.name]));
+  const companyName = useMemo(
+    () => new Map((companies.data?.data ?? []).map((c) => [c.id, c.name])),
+    [companies.data],
+  );
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["workforce"] });
   const fail = (err: unknown, fallback: string) => setError(err instanceof ApiError ? err.message : fallback);
 
@@ -229,6 +235,7 @@ export function WorkforceView() {
             rows={positions.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={positions.isLoading}
+            error={positions.isError ? <ErrorState title="Could not load positions" message="The planned positions request failed. Try again." /> : undefined}
             empty={<EmptyState icon={RiTeamLine} title="No positions planned" body="Add planned positions to compare budget and headcount." />}
           />
         </TabPanel>
@@ -273,6 +280,7 @@ export function WorkforceView() {
             rows={contractors.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={contractors.isLoading}
+            error={contractors.isError ? <ErrorState title="Could not load contractors" message="The contractor engagements request failed. Try again." /> : undefined}
             empty={<EmptyState icon={RiTeamLine} title="No contractor engagements" body="Vendor-supplied contingent workers will appear here." />}
           />
         </TabPanel>

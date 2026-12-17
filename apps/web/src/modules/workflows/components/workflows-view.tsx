@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiDeleteBinLine, RiFlowChart } from "@/lib/icons";
 
@@ -22,6 +22,8 @@ import { useWorkflowInstances, useWorkflows } from "@workspace/api-client/hooks"
 import { useAuth } from "@/stores/auth-store";
 
 interface StepDraft {
+  /** Stable list identity: removing a step must not shift the others' state. */
+  id: string;
   label: string;
   permission: string;
 }
@@ -48,7 +50,10 @@ export function WorkflowsView() {
 
   const workflows = useWorkflows();
   const instances = useWorkflowInstances();
-  const workflowName = new Map((workflows.data?.data ?? []).map((w) => [w.id, w.name]));
+  const workflowName = useMemo(
+    () => new Map((workflows.data?.data ?? []).map((w) => [w.id, w.name])),
+    [workflows.data],
+  );
   const stepLabel = (row: WorkflowInstanceRow): string => {
     const workflow = workflows.data?.data.find((w) => w.id === row.workflow_id);
     const step = workflow?.steps[row.current_step];
@@ -58,8 +63,8 @@ export function WorkflowsView() {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [stepDrafts, setStepDrafts] = useState<StepDraft[]>([
-    { label: "Manager approval", permission: "leave.approve" },
-    { label: "HR confirmation", permission: "documents.manage" },
+    { id: crypto.randomUUID(), label: "Manager approval", permission: "leave.approve" },
+    { id: crypto.randomUUID(), label: "HR confirmation", permission: "documents.manage" },
   ]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["workflows"] });
@@ -203,7 +208,7 @@ export function WorkflowsView() {
                   <Input label="Name" value={name} onChange={setName} placeholder="Asset approval" />
                   <div className="flex flex-col gap-3">
                     {stepDrafts.map((step, index) => (
-                      <div key={index} className="rounded-2xl border border-border-button-default bg-background-secondary-default p-3">
+                      <div key={step.id} className="rounded-2xl border border-border-button-default bg-background-secondary-default p-3">
                         <p className="mb-2 text-caption-1-medium text-text-secondary">Step {index + 1}</p>
                         <div className="grid gap-2 md:grid-cols-2">
                           <Input label="Label" value={step.label} onChange={(v) => updateStep(index, { label: v })} placeholder="Manager approval" />
@@ -239,7 +244,7 @@ export function WorkflowsView() {
                         variant="secondary"
                         size="small"
                         leadingIcon={RiAddLine}
-                        onClick={() => setStepDrafts((prev) => [...prev, { label: "", permission: "documents.manage" }])}
+                        onClick={() => setStepDrafts((prev) => [...prev, { id: crypto.randomUUID(), label: "", permission: "documents.manage" }])}
                       >
                         Add step
                       </Button>
