@@ -23,7 +23,7 @@ import { PermissionGate } from "@workspace/ui/components/patterns/permission-gat
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
-import { formatDate } from "@workspace/shared/format";
+import { downloadCsv, formatDate } from "@workspace/shared/format";
 import type { PayrollRunRow, PayslipRow, SalaryComponentRow } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import {
@@ -134,6 +134,16 @@ export function PayrollView() {
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to finalize run"),
+  });
+
+  const exportRun = useMutation({
+    mutationFn: (id: string) => api.exportPayrollRunCsv(id),
+    onSuccess: (result) => {
+      const run = runDetail.data?.data.run;
+      downloadCsv(run ? `payroll-${run.year}-${run.month}.csv` : "payroll-register.csv", result.data);
+      toast.success("Payroll register exported.");
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Export failed"),
   });
 
   const createComponent = useMutation({
@@ -440,6 +450,16 @@ export function PayrollView() {
               </BorderedList>
             )}
           </ModalBody>
+          <ModalFooter>
+            <Button
+              variant="secondary"
+              size="small"
+              disabled={!runDetail.data || exportRun.isPending}
+              onClick={() => viewRunId && exportRun.mutate(viewRunId)}
+            >
+              {exportRun.isPending ? "Exporting…" : "Export CSV"}
+            </Button>
+          </ModalFooter>
         </Modal>
       </ModalTrigger>
 

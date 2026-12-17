@@ -47,6 +47,7 @@ what existed before, what changed, and how it was verified.
 20. **school-health tests** (`backend/services/school-health/tests/health_api.rs`) - first integration test: health camp lifecycle, assessment types, complaint categories, OP case create/close with a seeded student, permission denial and tenant isolation.
 21. **school-reporting tests** (`backend/services/school-reporting/tests/reports_api.rs`) - first test: dashboard/report reads, export job lifecycle and validation, tenant isolation, and the legacy proxy's authentication requirement.
 22. **Leave half-day** - migration `0073_leave_half_day.sql` (`half_day` column, single-day CHECK); the apply handler validates a one-day range and counts 0.5 working day; `half_day` is returned by every application query; UI switch in the apply dialog (enabled only for a single day); shared type and API client updated. Covered by `leave/tests/half_day_api.rs` (created 0.5, range refused, full-day unchanged) plus policy unit tests.
+23. **Payroll run CSV register** (`GET /api/v1/payroll/runs/{id}/payslips.csv`, alias under `/cycles`) - one row per payslip plus totals in the same JSON-wrapped CSV convention as the employee export; `exportPayrollRunCsv` client method and an "Export CSV" action in the run detail modal. Covered by `payroll/tests/payslip_export.rs` (content, totals, permission denial, cross-tenant 404). OpenAPI regenerated (545 operations).
 
 Every school service now has at least one integration test (school-core, student, health, pharmacy, reporting).
 

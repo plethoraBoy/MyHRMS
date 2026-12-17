@@ -51,6 +51,10 @@ pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         )
         .route("/api/v1/payroll/runs/{id}/reverse", post(runs::reverse_run))
         .route(
+            "/api/v1/payroll/runs/{id}/payslips.csv",
+            get(payslips::export_run_payslips),
+        )
+        .route(
             "/api/v1/payroll/cycles",
             get(runs::list_runs).post(runs::create_run),
         )
@@ -70,6 +74,10 @@ pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route(
             "/api/v1/payroll/cycles/{id}/reverse",
             post(runs::reverse_run),
+        )
+        .route(
+            "/api/v1/payroll/cycles/{id}/payslips.csv",
+            get(payslips::export_run_payslips),
         )
         .route("/api/v1/payroll/payslips", get(payslips::list_payslips))
         .route("/api/v1/payroll/payslips/{id}", get(payslips::get_payslip))

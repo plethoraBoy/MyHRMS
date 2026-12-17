@@ -659,6 +659,9 @@ export const api = {
   finalizePayrollRun: (id: string) =>
     request<void>(`/api/v1/payroll/runs/${id}/finalize`, { method: "POST" }),
 
+  exportPayrollRunCsv: (id: string) =>
+    request<{ data: string }>(`/api/v1/payroll/runs/${id}/payslips.csv`),
+
   payslips: (params: { employee_id?: string; page?: number; per_page?: number } = {}) =>
     request<{ data: PayslipRow[] }>(`/api/v1/payroll/payslips${query(params)}`),
 

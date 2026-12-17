@@ -86,3 +86,55 @@ pub(super) async fn get_payslip(
         serde_json::json!({ "payslip": slip, "items": items }),
     )))
 }
+
+/// CSV register of one payroll run (one row per payslip, plus totals) for
+/// accounting or bank hand-off, returned as JSON text like the employee
+/// export. The employee directory lives in another service, so rows carry
+/// employee ids, not names.
+pub(super) async fn export_run_payslips(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<String>>> {
+    require(&user, "payroll.view")?;
+    let period: Option<(i32, i32)> = sqlx::query_as(
+        r#"SELECT p.year, p.month
+           FROM payroll.runs r JOIN payroll.periods p ON p.id = r.period_id
+           WHERE r.id = $1 AND r.tenant_id = $2"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (year, month) = period.ok_or(ApiError::NotFound)?;
+    let rows: Vec<(Uuid, Decimal, Decimal, Decimal, String)> = sqlx::query_as(
+        r#"SELECT employee_id, gross, deductions, net, currency
+           FROM payroll.payslips
+           WHERE tenant_id = $1 AND run_id = $2
+           ORDER BY employee_id"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    let mut csv =
+        String::from("employee_id,period_year,period_month,gross,deductions,net,currency\n");
+    let (mut gross_total, mut deduction_total, mut net_total) =
+        (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO);
+    for (employee_id, gross, deductions, net, currency) in &rows {
+        gross_total += *gross;
+        deduction_total += *deductions;
+        net_total += *net;
+        csv.push_str(&format!(
+            "{employee_id},{year},{month},{gross},{deductions},{net},{}\n",
+            currency.trim()
+        ));
+    }
+    csv.push_str(&format!(
+        "TOTAL,,,{gross_total},{deduction_total},{net_total},\n"
+    ));
+    Ok(Json(ApiResponse::new(csv)))
+}
