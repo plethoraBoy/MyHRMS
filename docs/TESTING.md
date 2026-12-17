@@ -34,6 +34,12 @@ python scripts/api_inventory.py          # OpenAPI contracts match the routers (
 Use `cargo test --workspace --no-fail-fast` to see every failing suite in one run
 instead of stopping at the first failing test target.
 
+When many DB-backed suites run on one machine against a shared PostgreSQL
+(default `max_connections` = 100), parallel test binaries can exhaust the
+connection limit and produce `PoolTimedOut` / 500 failures that are not code
+regressions. Rerun the affected target with `-- --test-threads=2` (or raise
+`max_connections`) to confirm.
+
 ## Frontend (`apps/web`)
 
 ```bash
