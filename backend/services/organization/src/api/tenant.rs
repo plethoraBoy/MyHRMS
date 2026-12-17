@@ -285,7 +285,16 @@ pub(super) async fn create_department_for_company(
     Path(id): Path<Uuid>,
     Json(body): Json<NestedDepartmentRequest>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<Department>>)> {
-    create_department_inner(&user, &db, &cache, id, &body.name, &body.code, body.parent_id).await
+    create_department_inner(
+        &user,
+        &db,
+        &cache,
+        id,
+        &body.name,
+        &body.code,
+        body.parent_id,
+    )
+    .await
 }
 
 pub(super) async fn create_department(
@@ -357,7 +366,9 @@ async fn create_department_inner(
     .fetch_one(db)
     .await
     .map_err(map_db_error)?;
-    cache.delete(&TenantCache::key(tenant, "departments:all")).await;
+    cache
+        .delete(&TenantCache::key(tenant, "departments:all"))
+        .await;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }
 

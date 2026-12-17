@@ -9,7 +9,9 @@ use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
 use uuid::Uuid;
 
-const MAX_BODY_BYTES: usize = 1024 * 1024;
+/// Matches the per-service `DefaultBodyLimit` (2 MB) so the gateway never
+/// rejects a request a downstream service would accept (e.g. document upload).
+const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const RATE_LIMIT_PER_MINUTE: i64 = 120;
 
 #[derive(Clone)]
@@ -461,19 +463,32 @@ fn is_valid_traceparent(value: &str) -> bool {
 ///   the upstream 404s if it does not exist.
 fn resolve_route(routes: &[(&'static str, String)], path: &str) -> Option<(String, String)> {
     if let Some(rest) = path.strip_prefix("/platform/api/v1/") {
-        let mapped = rest
-            .strip_prefix("billing/invoices")
-            .map(|tail| format!("invoices{tail}"))
-            .or_else(|| {
-                rest.strip_prefix("monitoring/services")
-                    .map(|tail| format!("service-health{tail}"))
-            })
-            .or_else(|| {
-                rest.strip_prefix("tenants")
-                    .filter(|tail| tail.is_empty() || tail.starts_with('/'))
-                    .map(|tail| format!("organizations{tail}"))
-            })
-            .unwrap_or_else(|| rest.to_string());
+        let mapped =
+            rest.strip_prefix("billing/invoices")
+                .map(|tail| format!("invoices{tail}"))
+                .or_else(|| {
+                    rest.strip_prefix("monitoring/services")
+                        .map(|tail| format!("service-health{tail}"))
+                })
+                .or_else(|| {
+                    rest.strip_prefix("tenants")
+                        .filter(|tail| tail.is_empty() || tail.starts_with('/'))
+                        .map(|tail| {
+                            // Database administration and module assignment exist
+                            // only under /platform/tenants on the organization
+                            // service; every other tenant sub-resource lives under
+                            // /platform/organizations.
+                            let tenant_scoped = tail.split('/').skip(2).any(|seg| {
+                                matches!(seg, "database" | "verify-database" | "modules")
+                            });
+                            if tenant_scoped {
+                                format!("tenants{tail}")
+                            } else {
+                                format!("organizations{tail}")
+                            }
+                        })
+                })
+                .unwrap_or_else(|| rest.to_string());
         let base = routes
             .iter()
             .find(|(prefix, _)| *prefix == "platform")?
@@ -483,9 +498,17 @@ fn resolve_route(routes: &[(&'static str, String)], path: &str) -> Option<(Strin
     }
     let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
     if segments.len() >= 3 && segments[0] == "api" && segments[1] == "v1" {
+        // Exception: `/organization/locations` and `/organization/designations`
+        // were extracted into people-workforce but kept their public prefix for
+        // API compatibility. Everything else under /organization belongs to the
+        // organization service.
+        let prefix = match (segments[2], segments.get(3).copied()) {
+            ("organization", Some("locations" | "designations")) => "people-workforce",
+            (prefix, _) => prefix,
+        };
         let base = routes
             .iter()
-            .find(|(prefix, _)| *prefix == segments[2])?
+            .find(|(route_prefix, _)| *route_prefix == prefix)?
             .1
             .clone();
         return Some((base, path.to_string()));
@@ -920,6 +943,62 @@ mod tests {
         assert_eq!(
             resolve_route(&r, "/platform/api/v1/tenants2"),
             Some(("http://org:8082".into(), "/api/v1/platform/tenants2".into()))
+        );
+    }
+
+    #[test]
+    fn platform_tenant_database_and_module_paths_keep_the_tenants_prefix() {
+        let r = routes();
+        assert_eq!(
+            resolve_route(&r, "/platform/api/v1/tenants/abc/database"),
+            Some((
+                "http://org:8082".into(),
+                "/api/v1/platform/tenants/abc/database".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/platform/api/v1/tenants/abc/verify-database"),
+            Some((
+                "http://org:8082".into(),
+                "/api/v1/platform/tenants/abc/verify-database".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/platform/api/v1/tenants/abc/modules"),
+            Some((
+                "http://org:8082".into(),
+                "/api/v1/platform/tenants/abc/modules".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn organization_locations_and_designations_route_to_people_workforce() {
+        let r = vec![
+            ("organization", "http://org:8082".to_string()),
+            ("people-workforce", "http://people:8083".to_string()),
+        ];
+        assert_eq!(
+            resolve_route(&r, "/api/v1/organization/locations"),
+            Some((
+                "http://people:8083".into(),
+                "/api/v1/organization/locations".into()
+            ))
+        );
+        assert_eq!(
+            resolve_route(&r, "/api/v1/organization/designations/abc"),
+            Some((
+                "http://people:8083".into(),
+                "/api/v1/organization/designations/abc".into()
+            ))
+        );
+        // Everything else under /organization stays with the organization service.
+        assert_eq!(
+            resolve_route(&r, "/api/v1/organization/companies"),
+            Some((
+                "http://org:8082".into(),
+                "/api/v1/organization/companies".into()
+            ))
         );
     }
 

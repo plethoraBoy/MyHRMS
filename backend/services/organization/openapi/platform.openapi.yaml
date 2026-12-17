@@ -993,6 +993,60 @@
           "schema":
             "type": "string"
             "format": "string"
+  "/api/v1/platform/modules/{module_code}/bulk":
+    "post":
+      "summary": "Bulk set tenant module enabled"
+      "operationId": "bulk_set_tenant_module_enabled_post_api_v1_platform_modules_module_code_bulk"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "module_code"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "string"
   "/api/v1/platform/organizations":
     "get":
       "summary": "List platform organizations"
@@ -4870,6 +4924,108 @@
           "schema":
             "type": "string"
             "format": "uuid"
+  "/api/v1/platform/tenants/{tenant_id}/modules":
+    "get":
+      "summary": "List tenant modules for admin"
+      "operationId": "list_tenant_modules_for_admin_get_api_v1_platform_tenants_tenant_id_modules"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "tenant_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+  "/api/v1/platform/tenants/{tenant_id}/modules/{module_code}":
+    "post":
+      "summary": "Set tenant module enabled"
+      "operationId": "set_tenant_module_enabled_post_api_v1_platform_tenants_tenant_id_modules_module_code"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "404":
+          "description": "Not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "parameters":
+        - "name": "tenant_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "module_code"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "string"
   "/api/v1/platform/usage":
     "get":
       "summary": "Platform usage"

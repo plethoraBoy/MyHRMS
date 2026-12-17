@@ -2,9 +2,9 @@
 
 The product prompt describes a multi-month, team-scale platform (19 modules, ~17 service
 domains, payroll with country statutory engines, ATS, performance, L&D, documents,
-integrations, SIEM-grade audit, Kubernetes). This repository implements fourteen domain
-services plus the platform control plane, and records everything not yet delivered as
-deferred rather than pretending it exists.
+integrations, SIEM-grade audit, Kubernetes). This repository implements thirteen
+deployable Rust services (HR domains merged into them) plus the platform control plane,
+and records everything not yet delivered as deferred rather than pretending it exists.
 
 ## Delivered (verified)
 
@@ -25,10 +25,10 @@ deferred rather than pretending it exists.
   manages roles plus per-user extra permissions with an audit trail.
 - Payroll, recruitment, performance, learning, expenses, service desk and onboarding:
   each a full domain service with its tables, permissions, API and workspace UI.
-- Platform control plane: organization provisioning on dedicated PostgreSQL servers,
-  registry, migrations, billing/subscriptions, product modules and entitlements,
-  Module/API Studio, support tickets and time-limited access grants, platform audit and
-  settings.
+- Platform control plane: organization provisioning on one shared PostgreSQL server
+  (separate logical database + dedicated role per tenant), registry, migrations,
+  billing/subscriptions, product modules and entitlements, Module/API Studio, support
+  tickets and time-limited access grants, platform audit and settings.
 - Frontend: login, per-module workspaces, analytics, platform console, theme studio,
   light/dark themes, keyboard-accessible BoardUI components.
 - Infra: Dockerfiles per service, docker-compose stack, tenant provisioning providers
@@ -37,7 +37,7 @@ deferred rather than pretending it exists.
 
 ## Deferred
 
-Reporting/analytics exports, notification delivery channels (email/SMS), SSO, file
+Reporting/analytics exports, notification delivery channels (email/SMS), file
 storage, message-broker consumption, Kubernetes.
 
 ## Documented assumptions

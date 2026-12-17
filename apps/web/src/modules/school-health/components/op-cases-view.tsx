@@ -28,9 +28,9 @@ import { PERMISSIONS } from "@workspace/shared/permissions";
 import {
   useComplaints,
   useOPCases,
-  useSchools,
   useStudents,
 } from "@workspace/api-client/hooks";
+import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
@@ -58,7 +58,7 @@ const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "info" | "n
 export function OPCasesView() {
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
-  const { data: schoolsData } = useSchools({ per_page: 100 });
+  const { data: schoolsData } = useSchoolOptions();
   const { data: studentsData } = useStudents({ per_page: 100 });
   const { data: complaintsData } = useComplaints({ per_page: 200 });
   const schools = schoolsData?.data ?? [];

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
 
@@ -693,6 +693,14 @@ export function useTenantSettings(enabled = true) {
   });
 }
 
+export function useUpdateTenantSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (values: Record<string, string>) => api.updateTenantSettings(values),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tenant", "settings"] }),
+  });
+}
+
 export function useCustomFieldDefinitions(enabled = true) {
   return useQuery({
     queryKey: ["employees", "custom-field-definitions"],
@@ -732,11 +740,12 @@ export function useNotificationTemplates(enabled = true) {
 // Institutions
 export function useSchools(params: {
   page?: number; per_page?: number; status?: string; search?: string;
-} = {}) {
+} = {}, enabled = true) {
   return useQuery({
     queryKey: ["schools", params],
     queryFn: () => api.schools(params),
     placeholderData: (previous) => previous,
+    enabled,
   });
 }
 export function useSchool(id: string | null) {
@@ -1008,16 +1017,18 @@ export function useSchoolDashboard() {
 }
 export function useReportInstitutionTypes(params: {
   from?: string; to?: string; institution_id?: string; academic_year_id?: string; class_id?: string; status?: string;
-} = {}) {
+} = {}, enabled = true) {
   return useQuery({
     queryKey: ["report-institution-types", params],
     queryFn: () => api.reportInstitutionTypes(params),
+    enabled,
   });
 }
-export function useReportHealthRoom(params: { from?: string; to?: string } = {}) {
+export function useReportHealthRoom(params: { from?: string; to?: string } = {}, enabled = true) {
   return useQuery({
     queryKey: ["report-health-room", params],
     queryFn: () => api.reportHealthRoom(params),
+    enabled,
   });
 }
 export function useReportHealthCamps(params: {

@@ -382,16 +382,18 @@ async fn get_health_camps_report(
 async fn get_medicines_report(
     user: AuthUser,
     Extension(db): Extension<Db>,
-    Query(_params): Query<ReportFilter>,
+    Query(params): Query<ReportFilter>,
 ) -> ApiResult<Json<ApiResponse<Vec<MedicineRow>>>> {
     require(&user, "school.medicines.view")?;
 
+    // from/to bound the expiry window that drives `expiring_soon`
+    // (default: today .. today + 30 days).
     let rows: Vec<MedicineRow> = sqlx::query_as(
         "SELECT m.id as medicine_id, m.name as medicine_name, mc.name as category, \
          COALESCE(sb.total_qty, 0) as total_stock, \
          m.min_stock_threshold as min_threshold, \
          (COALESCE(sb.total_qty, 0) <= m.min_stock_threshold) as is_low_stock, \
-         (EXISTS (SELECT 1 FROM school.medicine_batches b WHERE b.medicine_id = m.id AND b.tenant_id = m.tenant_id AND b.expiry_date <= CURRENT_DATE + interval '30 days' AND b.expiry_date >= CURRENT_DATE AND b.is_active = true)) as expiring_soon \
+         (EXISTS (SELECT 1 FROM school.medicine_batches b WHERE b.medicine_id = m.id AND b.tenant_id = m.tenant_id AND b.expiry_date BETWEEN COALESCE($2::date, CURRENT_DATE) AND COALESCE($3::date, CURRENT_DATE + interval '30 days') AND b.is_active = true)) as expiring_soon \
          FROM school.medicines m \
          LEFT JOIN school.medicine_categories mc ON mc.id = m.category_id AND mc.tenant_id = m.tenant_id \
          LEFT JOIN (SELECT medicine_id, sum(quantity) as total_qty FROM school.stock_balances WHERE tenant_id = $1 GROUP BY medicine_id) sb ON sb.medicine_id = m.id \
@@ -399,6 +401,8 @@ async fn get_medicines_report(
          ORDER BY m.name",
     )
     .bind(user.tenant_id())
+    .bind(params.from)
+    .bind(params.to)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
@@ -508,7 +512,10 @@ async fn get_export(
 /// Pass-through proxy for the pre-existing organization report builder
 /// endpoints (presets, execute, saved reports) so they keep working after the
 /// `reports` gateway route was retargeted to school-reporting.
+/// Requires an authenticated caller (the downstream service re-verifies the
+/// JWT and enforces permissions); never forwards the internal service token.
 async fn proxy_reports(
+    _user: AuthUser,
     Extension(state): Extension<Arc<AppState>>,
     req: Request,
 ) -> Result<axum::response::Response, (StatusCode, &'static str)> {
@@ -532,7 +539,12 @@ async fn proxy_reports(
         .header("content-type", "application/json");
 
     for (name, value) in parts.headers.iter() {
-        if matches!(name.as_str(), "host" | "content-length" | "connection") {
+        // The internal service token authenticates service-to-service calls;
+        // it must never be relayed from a browser-facing proxy.
+        if matches!(
+            name.as_str(),
+            "host" | "content-length" | "connection" | "x-internal-token"
+        ) {
             continue;
         }
         outgoing = outgoing.header(name.clone(), value.clone());
@@ -558,7 +570,12 @@ async fn proxy_reports(
         .bytes()
         .await
         .map_err(|_| (StatusCode::BAD_GATEWAY, "bad gateway"))?;
-    Ok(builder.body(Body::from(body_bytes)).unwrap())
+    builder.body(Body::from(body_bytes)).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "invalid upstream response",
+        )
+    })
 }
 
 // ---------------------------------------------------------------------- router
@@ -621,6 +638,6 @@ async fn metrics(Extension(db): Extension<Db>) -> String {
     let size = db.size();
     let idle = db.num_idle();
     format!(
-        "# TYPE hrms_db_pool_connections gauge\\nhrms_db_pool_connections {size}\\n# TYPE hrms_db_pool_idle gauge\\nhrms_db_pool_idle {idle}\\n"
+        "# TYPE hrms_db_pool_connections gauge\nhrms_db_pool_connections {size}\n# TYPE hrms_db_pool_idle gauge\nhrms_db_pool_idle {idle}\n"
     )
 }

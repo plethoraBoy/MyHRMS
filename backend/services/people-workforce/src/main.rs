@@ -3,13 +3,11 @@ use axum::extract::Extension;
 use axum::http::StatusCode;
 use axum::routing::get;
 use hrms_database::{Db, bind_addr, health};
+use hrms_people_workforce::{api_router, openapi};
 use hrms_security::JwtConfig;
 
-mod modules;
-mod openapi;
-
 async fn openapi_docs() -> axum::Json<serde_json::Value> {
-    crate::openapi::serve().await
+    openapi::serve().await
 }
 
 async fn healthz() -> StatusCode {
@@ -42,13 +40,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let internal_token = std::env::var("INTERNAL_SERVICE_TOKEN")
         .expect("INTERNAL_SERVICE_TOKEN must be set (see .env.example)");
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    // Monthly leave accrual for tenant databases that configure it; the ledger
+    // row makes concurrent runs idempotent. A no-op when nothing accrues.
+    tokio::spawn(hrms_leave::run_accrual_worker(db.clone()));
     let app = Router::new()
-        .merge(hrms_employee::api::domain_router(db.clone(), jwt.clone(), internal_token.clone()))
-        .merge(hrms_leave::api::domain_router(db.clone(), jwt.clone(), internal_token.clone()))
-        .merge(hrms_attendance::api::domain_router(db.clone(), jwt.clone(), internal_token.clone()))
-        .merge(hrms_onboarding::api::domain_router(db.clone(), jwt.clone(), internal_token.clone()))
-        .merge(modules::workforce::routes(db.clone(), jwt.clone()))
-        .merge(modules::locations::routes(db.clone(), jwt.clone()))
+        .merge(api_router(db.clone(), jwt, internal_token))
         .route("/api/v1/people-workforce/openapi.json", get(openapi_docs))
         .route("/healthz", get(healthz))
         .route("/health/live", get(healthz))

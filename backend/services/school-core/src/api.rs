@@ -1447,6 +1447,6 @@ async fn metrics(Extension(db): Extension<Db>) -> String {
     let size = db.size();
     let idle = db.num_idle();
     format!(
-        "# TYPE hrms_db_pool_connections gauge\\nhrms_db_pool_connections {size}\\n# TYPE hrms_db_pool_idle gauge\\nhrms_db_pool_idle {idle}\\n"
+        "# TYPE hrms_db_pool_connections gauge\nhrms_db_pool_connections {size}\n# TYPE hrms_db_pool_idle gauge\nhrms_db_pool_idle {idle}\n"
     )
 }

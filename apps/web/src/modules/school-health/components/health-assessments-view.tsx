@@ -33,6 +33,7 @@ import {
   useSchools,
   useStudents,
 } from "@workspace/api-client/hooks";
+import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
@@ -77,7 +78,7 @@ export function HealthAssessmentsView() {
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
   const { data: studentsData } = useStudents({ per_page: 100 });
-  const { data: schoolsData } = useSchools({ per_page: 100 });
+  const { data: schoolsData } = useSchoolOptions();
   const { data: campsData } = useHealthCamps({ per_page: 100 });
   const { data: templatesData } = useQuery({
     queryKey: ["assessment-templates"],
@@ -637,7 +638,7 @@ export function HealthAssessmentsView() {
                 </div>
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">BMI</label>
-                  <Input value={computedBmi()} isDisabled placeholder="Auto" />
+                  <Input value={computedBmi()} isDisabled placeholder="Auto" aria-label="BMI (computed from height and weight)" />
                 </div>
               </div>
               <div>

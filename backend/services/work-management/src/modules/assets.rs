@@ -331,27 +331,25 @@ pub(super) async fn list_asset_assignments(
 /// identical paths/methods/handlers, layered like the other domain routers.
 pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
-    axum::Router::new().route(
+    axum::Router::new()
+        .route(
             "/api/v1/assets",
             axum::routing::post(create_asset).get(list_assets),
         )
-.route(
-            "/api/v1/assets/{id}",
-            axum::routing::get(get_asset),
-        )
-.route(
+        .route("/api/v1/assets/{id}", axum::routing::get(get_asset))
+        .route(
             "/api/v1/assets/{id}/assign",
             axum::routing::post(assign_asset),
         )
-.route(
+        .route(
             "/api/v1/assets/{id}/return",
             axum::routing::post(return_asset),
         )
-.route(
+        .route(
             "/api/v1/assets/{id}/status",
             axum::routing::post(set_asset_status),
         )
-.route(
+        .route(
             "/api/v1/assets/{id}/assignments",
             axum::routing::get(list_asset_assignments),
         )

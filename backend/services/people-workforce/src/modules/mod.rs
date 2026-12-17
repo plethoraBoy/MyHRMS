@@ -1,2 +1,2 @@
-pub mod workforce;
 pub mod locations;
+pub mod workforce;

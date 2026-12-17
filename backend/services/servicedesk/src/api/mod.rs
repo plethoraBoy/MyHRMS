@@ -42,9 +42,6 @@ pub fn router_with_employee_url(
             "/api/v1/servicedesk/openapi.json",
             get(health::openapi_docs),
         )
-
-
-
         .route("/api/v1/servicedesk/me", get(me))
         .route(
             "/api/v1/servicedesk/categories",

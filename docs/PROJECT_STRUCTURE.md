@@ -59,27 +59,34 @@ myhrms/
 
 ## Backend services and ports
 
-| Service | Crate | Port | Owns |
+Thirteen deployables (see `docs/ARCHITECTURE_CONSOLIDATION.md` for the merge
+mapping). The HR domain crates listed after the table are internal library
+modules of the merged binaries; their public routes and tables are unchanged.
+
+| Deployable | Crate | Port | Owns |
 |---|---|---|---|
 | gateway | `hrms-gateway` | 8080 | no data; routing, CORS, rate limit, request id |
 | auth | `hrms-auth` | 8081 | `auth.*`, tenant audit |
-| organization | `hrms-organization` | 8082 | `org.*` + platform control plane |
-| employee | `hrms-employee` | 8083 | `emp.*` |
-| leave | `hrms-leave` | 8084 | `leave.*` |
-| notification | `hrms-notification` | 8085 | `notify.*`, outbox consumer |
-| attendance | `hrms-attendance` | 8086 | `att.*` |
-| payroll | `hrms-payroll` | 8087 | `payroll.*` |
-| recruitment | `hrms-recruitment` | 8088 | `recruit.*` |
-| performance | `hrms-performance` | 8089 | `perf.*` |
-| learning | `hrms-learning` | 8090 | `learn.*` |
-| expense | `hrms-expense` | 8091 | `expense.*` |
-| servicedesk | `hrms-servicedesk` | 8092 | `servicedesk.*` |
-| onboarding | `hrms-onboarding` | 8093 | `onboarding.*` |
+| organization | `hrms-organization` | 8082 | `org.*` + platform control plane (`shared.*` registry) |
+| people-workforce | `hrms-people-workforce` | 8083 | `emp.*`, `leave.*`, `att.*`, onboarding, workforce, locations, designations |
+| communications | `hrms-communications` | 8085 | `notify.*`, `connect.*`, outbox consumer |
+| finance-payroll | `hrms-finance-payroll` | 8087 | `payroll.*`, `expense.*` |
+| talent-hiring | `hrms-talent-hiring` | 8088 | `recruit.*`, `perf.*`, `learn.*` |
+| work-management | `hrms-work-management` | 8094 | `proj.*`, `servicedesk.*`, assets, documents |
+| school-core | `hrms-school-core` | 8095 | school institutions, academic structure |
+| school-student | `hrms-school-student` | 8096 | students, enrollments, guardians, imports |
+| school-health | `hrms-school-health` | 8097 | health assessments, camps, OP cases |
+| school-pharmacy | `hrms-school-pharmacy` | 8098 | medicines, batches, stock |
+| school-reporting | `hrms-school-reporting` | 8099 | school report exports |
 
-Each service is an independent binary with its own `src/main.rs`, `src/lib.rs`,
-`src/api.rs`, `src/openapi.rs` and a `tests/` integration suite. Shared crates
-hold only cross-cutting concerns; no service reaches into another service's
-tables.
+Internal domain modules (library crates consumed by the deployables above):
+`employee`, `leave`, `attendance`, `onboarding`, `workforce helpers`,
+`recruitment`, `performance`, `learning`, `payroll`, `expense`, `projects`,
+`servicedesk`, `notification`, `connect`.
+
+Each deployable has its own `src/main.rs`, router composition and a `tests/`
+integration suite. Shared crates hold only cross-cutting concerns; no service
+reaches into another service's tables.
 
 ## Frontend module map
 

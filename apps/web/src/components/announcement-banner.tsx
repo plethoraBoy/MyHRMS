@@ -9,6 +9,7 @@ import { cx } from "@workspace/ui/utils/cx";
 
 import { useAuth } from "@/stores/auth-store";
 import { isPlatformWorkspace } from "@/lib/navigation/items";
+import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
 
 const DISMISSED_KEY = "announcement-dismissed";
 
@@ -29,7 +30,11 @@ function readDismissed(): string[] {
  */
 export function AnnouncementBanner() {
   const user = useAuth((state) => state.user);
-  const announcements = useTenantAnnouncements(Boolean(user) && !isPlatformWorkspace(user?.tenantSlug));
+  // The endpoint requires employee.view; others would only get a 403.
+  const canRead = hasPermission(user?.permissions ?? [], PERMISSIONS.employeeView);
+  const announcements = useTenantAnnouncements(
+    Boolean(user) && !isPlatformWorkspace(user?.tenantSlug) && canRead,
+  );
   const [dismissed, setDismissed] = useState<string[]>(readDismissed);
 
   if (announcements.isError || !announcements.data) return null;

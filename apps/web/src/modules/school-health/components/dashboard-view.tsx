@@ -17,6 +17,9 @@ import {
   RiUserHeartLine,
 } from "@/lib/icons";
 import { useInView } from "@/lib/use-in-view";
+import { useSchoolOptions } from "@/lib/use-school-options";
+import { useAuth } from "@/stores/auth-store";
+import { SCHOOL_HEALTH_LABEL } from "@/lib/navigation";
 
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
@@ -28,6 +31,7 @@ import { LineChart } from "@workspace/ui/components/application/charts/charts/re
 import { BarList } from "@workspace/ui/components/application/charts/charts/traffic-charts";
 import { chartColor } from "@workspace/ui/components/application/charts/chart-utils";
 import { formatDate } from "@workspace/shared/format";
+import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
 import { cx } from "@workspace/ui/utils/cx";
 import { api } from "@workspace/api-client/client";
 import {
@@ -39,7 +43,6 @@ import {
   useReportInstitutionTypes,
   useReportMedicines,
   useSchoolDashboard,
-  useSchools,
   useStudents,
 } from "@workspace/api-client/hooks";
 
@@ -191,15 +194,26 @@ function ComplaintDonut({
 }
 
 export function SchoolHealthDashboardView() {
+  const permissions = useAuth((state) => state.user?.permissions) ?? [];
+  const can = (permission: string) => hasPermission(permissions, permission);
   const { data: dashboardRes } = useSchoolDashboard();
   const dashboard = dashboardRes?.data;
   // Everything below the charts only loads once the user scrolls near it.
   const belowFold = useInView<HTMLDivElement>();
-  const { data: schoolsData } = useSchools({ per_page: 100 });
+  const { data: schoolsData } = useSchoolOptions();
   const schools = schoolsData?.data ?? [];
-  const { data: complaintsData } = useComplaints({ per_page: 200 }, belowFold.inView);
-  const { data: studentsData } = useStudents({ per_page: 100 }, belowFold.inView);
-  const { data: campsData } = useHealthCamps({ per_page: 100 }, belowFold.inView);
+  const { data: complaintsData } = useComplaints(
+    { per_page: 200 },
+    belowFold.inView && can(PERMISSIONS.schoolComplaintsView),
+  );
+  const { data: studentsData } = useStudents(
+    { per_page: 100 },
+    belowFold.inView && can(PERMISSIONS.schoolStudentsView),
+  );
+  const { data: campsData } = useHealthCamps(
+    { per_page: 100 },
+    belowFold.inView && can(PERMISSIONS.schoolHealthCampsView),
+  );
 
   // Filters: draft selection in the card, committed on Apply. Reports that
   // accept institution_id refetch with it; OP-derived lists filter locally.
@@ -215,7 +229,7 @@ export function SchoolHealthDashboardView() {
       per_page: 200,
       institution_id: appliedInstitutionId,
     },
-    belowFold.inView,
+    belowFold.inView && can(PERMISSIONS.schoolOPCasesView),
   );
 
   const { data: yearsData } = useQuery({
@@ -235,15 +249,26 @@ export function SchoolHealthDashboardView() {
 
   const today = toISODate(new Date());
   const thirtyDaysAgo = toISODate(new Date(Date.now() - 29 * 86_400_000));
-  const { data: trendData, isLoading: trendLoading } = useReportHealthRoom({
-    from: thirtyDaysAgo < `${today.slice(0, 7)}-01` ? thirtyDaysAgo : `${today.slice(0, 7)}-01`,
-    to: today,
-  });
+  const { data: trendData, isLoading: trendLoading } = useReportHealthRoom(
+    {
+      from: thirtyDaysAgo < `${today.slice(0, 7)}-01` ? thirtyDaysAgo : `${today.slice(0, 7)}-01`,
+      to: today,
+    },
+    can(PERMISSIONS.schoolHealthRecordsView),
+  );
   const { data: institutionData, isLoading: institutionLoading } =
-    useReportInstitutionTypes({ institution_id: appliedInstitutionId });
-  const { data: campReportData, isLoading: campReportLoading } =
-    useReportHealthCamps({ institution_id: appliedInstitutionId }, belowFold.inView);
-  const { data: medicineData, isLoading: medicineLoading } = useReportMedicines({}, belowFold.inView);
+    useReportInstitutionTypes(
+      { institution_id: appliedInstitutionId },
+      can(PERMISSIONS.schoolReportsView),
+    );
+  const { data: campReportData, isLoading: campReportLoading } = useReportHealthCamps(
+    { institution_id: appliedInstitutionId },
+    belowFold.inView && can(PERMISSIONS.schoolHealthCampsView),
+  );
+  const { data: medicineData, isLoading: medicineLoading } = useReportMedicines(
+    {},
+    belowFold.inView && can(PERMISSIONS.schoolMedicinesView),
+  );
 
   const schoolNameById = useMemo(
     () => new Map(schools.map((school) => [school.id, school.name])),
@@ -345,7 +370,7 @@ export function SchoolHealthDashboardView() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Dorcas Health Dashboard"
+        title={`${SCHOOL_HEALTH_LABEL} Dashboard`}
         description="Overview of institutions, students, health camps, OP cases, and pharmacy stock."
       />
 

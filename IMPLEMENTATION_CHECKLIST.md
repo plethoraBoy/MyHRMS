@@ -8,6 +8,12 @@ date; see `docs/ADMIN_IMPLEMENTATION_MATRIX.md` for the capability-by-capability
 state of the control plane. Structural refactor and documentation pass completed
 on 2026-12-11; see `docs/PROJECT_STRUCTURE.md`.
 
+2026-12-17 full audit pass: see `docs/audit/` (SYSTEM_AUDIT, FEATURE_GAP_ANALYSIS,
+DATABASE_REVIEW, SECURITY_REVIEW, ARCHITECTURE_REVIEW, PERFORMANCE_REVIEW,
+UI_UX_REVIEW, IMPLEMENTATION_ROADMAP, IMPLEMENTATION_PROGRESS). The backend now
+consists of 13 deployables; "fourteen services" below refers to the older
+per-domain layout and its port assignments.
+
 Scope: a multi-tenant HRMS across fourteen domain services behind an API gateway, a
 platform control plane, and a Next.js frontend built on the BoardUI design system.
 Remaining product modules are tracked below, not silently omitted (see `docs/SCOPE.md`).
@@ -41,13 +47,14 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 
 | Gate | Result |
 |---|---|
-| `cargo test --workspace` | 129 tests pass (unit + PostgreSQL-backed integration) |
+| `cargo test --workspace` | 155 tests pass (83 targets, unit + PostgreSQL-backed integration) — 2026-12-17 |
 | `cargo clippy --workspace --all-targets -D warnings` | clean (no warnings) |
 | `cargo fmt --check` | clean |
 | `yarn workspace web typecheck` | clean |
-| `yarn workspace web build` | passes, 34 routes |
+| `yarn workspace web build` | passes |
+| `yarn workspace web test` | 15/15 |
 | Live API check through the gateway | onboarding: template/case creation, due-date offsets, auto-completion, self-service scope, 403/409/422 denials (service desk previously verified) |
-| Playwright workflow E2E | passes: hire → apply leave → approve → balance update |
+| Playwright workflow E2E | passes historically: hire → apply leave → approve → balance update |
 
 ## Module matrix (this pass)
 
@@ -100,9 +107,12 @@ Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] de
 - Access tokens are stateless until expiry (≤15 min); logout revokes the
   refresh-token family and sessions can be listed/revoked, but an already-issued
   access token cannot be individually revoked.
-- Leave balances open at full annual accrual on first application; no accrual
-  scheduler, carry-forward or HR adjustments.
-- Frontend component tests (Vitest) are not configured; Playwright covers the main flow.
+- Leave balances open at full annual accrual on first application (pro-rated for
+  mid-year joiners, plus capped carry-forward; monthly-accrual types open at
+  carry-forward only). Monthly accrual is implemented (idempotent ledger,
+  worker + API, 2026-12-17); leave expiry, half-day and encashment are not.
+- Frontend unit tests use node:test (15 tests over aggregation, calendar and
+  navigation math); no component/rendering tests. Playwright covers the main flow.
 - Pagination totals are not exposed by list endpoints (prev/next UI).
 - Employee provisioning **is** compensated: `DELETE /internal/users/{id}` in the
   auth service removes the login if the employee insert/history commit fails.

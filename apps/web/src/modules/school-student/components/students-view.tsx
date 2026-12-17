@@ -30,7 +30,8 @@ import { Select, SelectItem } from "@workspace/ui/components/base/select/select"
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
-import { useSchools, useStudents } from "@workspace/api-client/hooks";
+import { useStudents } from "@workspace/api-client/hooks";
+import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
@@ -81,7 +82,7 @@ export function StudentsView() {
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
 
-  const { data: schoolsData } = useSchools({ per_page: 100 });
+  const { data: schoolsData } = useSchoolOptions();
   const schools = schoolsData?.data ?? [];
 
   // Draft filter selections (committed on Apply) vs applied server filters.

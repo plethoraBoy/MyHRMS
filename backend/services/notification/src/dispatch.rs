@@ -92,9 +92,15 @@ pub fn dispatch(event_type: &str, payload: &Value) -> Vec<Outgoing> {
         // payload with a recipient_id (direct fields, or employee_id resolved
         // to its user), and the wording derives from the event prefix/status.
         _ if is_known(event_type) => {
-            let recipient_id = ["recipient_id", "approver_user_id", "requested_by", "assigned_to", "user_id"]
-                .iter()
-                .find_map(|field| recipient(payload, field));
+            let recipient_id = [
+                "recipient_id",
+                "approver_user_id",
+                "requested_by",
+                "assigned_to",
+                "user_id",
+            ]
+            .iter()
+            .find_map(|field| recipient(payload, field));
             let status = payload.get("status").and_then(Value::as_str);
             let (category, subject) = match event_type.split('.').next().unwrap_or("update") {
                 "employee" => ("employee", "Employee record updated"),

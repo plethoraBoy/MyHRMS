@@ -41,9 +41,6 @@ pub fn router_with_employee_url(
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/api/v1/attendance/openapi.json", get(health::openapi_docs))
-
-
-
         .route("/api/v1/attendance/today", get(records::today))
         .route("/api/v1/attendance/check-in", post(records::check_in))
         .route("/api/v1/attendance/check-out", post(records::check_out))

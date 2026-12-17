@@ -4,18 +4,23 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   RiAddLine,
+  RiArrowLeftLine,
   RiAttachment2,
+  RiDeleteBinLine,
   RiDownloadLine,
+  RiEditLine,
   RiFileTextLine,
   RiGroupLine,
   RiInboxLine,
   RiInformationLine,
   RiKey2Line,
   RiLockLine,
+  RiLogoutBoxRLine,
   RiMailLine,
   RiMessage3Line,
   RiSendPlane2Line,
   RiShieldKeyholeLine,
+  RiUserAddLine,
   RiUserLine,
 } from "@/lib/icons";
 
@@ -24,8 +29,9 @@ import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Counter } from "@workspace/ui/components/base/badges/counter";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
+import { Drawer, DrawerBody } from "@workspace/ui/components/base/drawer/drawer";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
 import { SegmentedControl, SegmentedControlItem } from "@workspace/ui/components/base/segmented-control/segmented-control";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -117,7 +123,7 @@ function ConversationAvatar({
           size === "lg" ? "size-9" : "size-8",
         )}
       >
-        <RiGroupLine className="size-4" />
+        <RiGroupLine className="size-4" aria-hidden />
       </span>
     );
   }
@@ -134,6 +140,7 @@ export function ConnectView() {
   const [search, setSearch] = useState("");
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [newConversationOpen, setNewConversationOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const conversationFade = useScrollFade();
 
   useEffect(() => {
@@ -141,7 +148,14 @@ export function ConnectView() {
     setDeviceChecked(true);
   }, []);
 
-  const conversations = useQuery({ queryKey: ["connect/conversations"], queryFn: () => api.connectConversations() });
+  // Live inbox: poll while the tab is visible so incoming messages and
+  // conversations appear without a manual reload (refetchIntervalInBackground
+  // stays off, so a hidden tab stops polling).
+  const conversations = useQuery({
+    queryKey: ["connect/conversations"],
+    queryFn: () => api.connectConversations(),
+    refetchInterval: 15_000,
+  });
   const meeting = useQuery({ queryKey: ["connect/meeting"], queryFn: () => api.connectMeetingStatus() });
 
   const rows = conversations.data?.data ?? [];
@@ -237,9 +251,15 @@ export function ConnectView() {
         </p>
       )}
 
-      <div className="grid min-h-0 overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card lg:h-[calc(100dvh-18rem)] lg:min-h-[32rem] lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px]">
-        {/* Conversation rail */}
-        <aside className="flex max-h-[22rem] min-h-0 flex-col border-b border-separator-border lg:max-h-none lg:border-b-0 lg:border-e">
+      <div className="grid h-[calc(100dvh-17rem)] min-h-[24rem] min-w-0 overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card lg:h-[calc(100dvh-18rem)] lg:min-h-[32rem] lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px]">
+        {/* Conversation rail. On phones it and the thread share the card, so
+            opening a conversation swaps the list out instead of stacking. */}
+        <aside
+          className={cx(
+            "flex min-h-0 flex-col border-b border-separator-border lg:border-b-0 lg:border-e",
+            selected ? "hidden lg:flex" : "flex",
+          )}
+        >
           <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
             <div className="flex min-w-0 items-center gap-2">
               <h2 className="text-title-3-semibold text-text-primary">Conversations</h2>
@@ -346,10 +366,12 @@ export function ConnectView() {
             conversation={selected}
             myUserId={myUserId}
             device={device}
+            onBack={() => setSelectedId(null)}
+            onShowDetails={() => setDetailsOpen(true)}
             onSent={() => void queryClient.invalidateQueries({ queryKey: ["connect/conversations"] })}
           />
         ) : (
-          <section className="flex min-h-0 flex-col">
+          <section className="hidden min-h-0 flex-col lg:flex">
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-14 text-center">
               <span className="flex size-14 items-center justify-center rounded-2xl bg-background-secondary-default">
                 <RiLockLine className="size-6 text-foreground-icon-tertiary" aria-hidden />
@@ -393,6 +415,20 @@ export function ConnectView() {
           </aside>
         )}
       </div>
+
+      {/* Phones and tablets have no third column: details open as a sheet. */}
+      <Drawer
+        placement="bottom"
+        isOpen={detailsOpen}
+        onOpenChange={setDetailsOpen}
+        aria-label="Conversation details"
+      >
+        <DrawerBody>
+          {selected && (
+            <Details conversation={selected} myUserId={myUserId} device={device} sheet />
+          )}
+        </DrawerBody>
+      </Drawer>
 
       <Modal isOpen={newConversationOpen} onOpenChange={setNewConversationOpen} size="lg">
         <ModalHeader
@@ -607,11 +643,15 @@ function Thread({
   conversation,
   myUserId,
   device,
+  onBack,
+  onShowDetails,
   onSent,
 }: {
   conversation: ConnectConversationRow;
   myUserId: string;
   device: StoredDevice | null;
+  onBack: () => void;
+  onShowDetails: () => void;
   onSent: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -619,8 +659,15 @@ function Thread({
   const messages = useQuery({
     queryKey: ["connect/messages", conversation.id],
     queryFn: () => api.connectMessages(conversation.id),
+    // New messages arrive from other devices: poll the open thread so the
+    // conversation stays live without pressing reload.
+    refetchInterval: 10_000,
   });
   const [decrypted, setDecrypted] = useState<Record<string, DecryptedPayload>>({});
+  // Cache of already decrypted messages: polling refetches the thread every
+  // few seconds, and re-decrypting every message each time would be wasteful.
+  const decryptedRef = useRef<Record<string, DecryptedPayload>>({});
+  const decryptedDeviceRef = useRef<string | null>(null);
   const [kind, setKind] = useState<"chat" | "mail">("chat");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -641,12 +688,21 @@ function Thread({
   useEffect(() => {
     let cancelled = false;
     if (!device) {
+      decryptedRef.current = {};
+      decryptedDeviceRef.current = null;
       setDecrypted({});
       return;
     }
+    // A different device key means every cached plaintext is re-derived.
+    if (decryptedDeviceRef.current !== device.deviceId) {
+      decryptedDeviceRef.current = device.deviceId;
+      decryptedRef.current = {};
+    }
     void (async () => {
+      const pending = rows.filter((msg) => !(msg.id in decryptedRef.current));
+      if (pending.length === 0) return;
       const entries = await Promise.all(
-        rows.map(async (msg) => {
+        pending.map(async (msg) => {
           try {
             return [msg.id, parsePayload(await decryptText(msg.envelope, device))] as const;
           } catch {
@@ -654,7 +710,9 @@ function Thread({
           }
         }),
       );
-      if (!cancelled) setDecrypted(Object.fromEntries(entries));
+      if (cancelled) return;
+      decryptedRef.current = { ...decryptedRef.current, ...Object.fromEntries(entries) };
+      setDecrypted(decryptedRef.current);
     })();
     return () => {
       cancelled = true;
@@ -711,8 +769,17 @@ function Thread({
   }, [conversation]);
 
   return (
-    <section className="flex min-h-0 flex-col">
+    <section className="flex min-h-0 flex-col overflow-hidden">
       <header className="flex flex-wrap items-center gap-3 border-b border-separator-border px-4 py-3">
+        <Button
+          variant="ghost"
+          size="xs"
+          iconOnly
+          leadingIcon={RiArrowLeftLine}
+          aria-label="Back to conversations"
+          className="lg:hidden"
+          onClick={onBack}
+        />
         <ConversationAvatar conversation={conversation} myUserId={myUserId} size="lg" />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-title-3-semibold text-text-primary">{title}</h2>
@@ -727,13 +794,22 @@ function Thread({
           <RiLockLine className="size-3.5" aria-hidden />
           Encrypted
         </span>
+        <Button
+          variant="ghost"
+          size="xs"
+          iconOnly
+          leadingIcon={RiInformationLine}
+          aria-label="Conversation details"
+          className="xl:hidden"
+          onClick={onShowDetails}
+        />
       </header>
 
       <div className="relative min-h-0 flex-1">
         <div
           ref={messageViewportRef}
           onScroll={messageFade.onScroll}
-          className="flex h-full max-h-[26rem] flex-col gap-4 overflow-y-auto overscroll-contain p-4 lg:max-h-none"
+          className="flex h-full flex-col gap-4 overflow-y-auto overscroll-contain p-4"
         >
           {messages.isError ? (
             <ErrorState
@@ -882,19 +958,87 @@ function Details({
   conversation,
   myUserId,
   device,
+  sheet = false,
 }: {
   conversation: ConnectConversationRow;
   myUserId: string;
   device: StoredDevice | null;
+  /** Rendered inside the mobile drawer instead of the xl side column. */
+  sheet?: boolean;
 }) {
   const attachments = useQuery({
     queryKey: ["connect/attachments", conversation.id],
     queryFn: () => api.connectAttachments(conversation.id),
+    // Shared files arrive from other members: keep the panel live too.
+    refetchInterval: 15_000,
   });
   const [metas, setMetas] = useState<Record<string, { name: string; mime: string }>>({});
   // See the messages effect: keep the fallback array stable across renders.
   const rows = useMemo(() => attachments.data?.data ?? [], [attachments.data]);
   const detailsFade = useScrollFade();
+
+  // Group administration: only group admins (owner role) can rename the
+  // group, add members or hand out the admin role.
+  const queryClient = useQueryClient();
+  const myRole = conversation.members.find((m) => m.user_id === myUserId)?.role;
+  const canManage = conversation.kind === "group" && myRole === "owner";
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [addSelection, setAddSelection] = useState<string[]>([]);
+  const directory = useQuery({
+    queryKey: ["connect/directory"],
+    queryFn: () => api.connectDirectory(),
+    enabled: addOpen,
+  });
+  const memberIds = useMemo(
+    () => new Set(conversation.members.map((m) => m.user_id)),
+    [conversation.members],
+  );
+  const candidates = (directory.data?.data ?? []).filter((p) => !memberIds.has(p.user_id));
+  const refreshConversations = () => {
+    void queryClient.invalidateQueries({ queryKey: ["connect/conversations"] });
+  };
+  const rename = useMutation({
+    mutationFn: (name: string) => api.connectUpdateConversation(conversation.id, { name }),
+    onSuccess: () => {
+      toast.success("Group name updated.");
+      setRenameOpen(false);
+      refreshConversations();
+    },
+    onError: (err) => fail(err, "Unable to update the group name"),
+  });
+  const addMembers = useMutation({
+    mutationFn: (userIds: string[]) => api.connectAddMembers(conversation.id, { user_ids: userIds }),
+    onSuccess: () => {
+      toast.success("Members added.");
+      setAddOpen(false);
+      setAddSelection([]);
+      refreshConversations();
+    },
+    onError: (err) => fail(err, "Unable to add members"),
+  });
+  const setRole = useMutation({
+    mutationFn: ({ userId, role }: { userId: string; role: "owner" | "member" }) =>
+      api.connectSetMemberRole(conversation.id, userId, { role }),
+    onSuccess: () => {
+      toast.success("Member role updated.");
+      refreshConversations();
+    },
+    onError: (err) => fail(err, "Unable to update the member role"),
+  });
+  const [removeTarget, setRemoveTarget] = useState<{ userId: string; name: string } | null>(null);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const removeMember = useMutation({
+    mutationFn: (userId: string) => api.connectRemoveMember(conversation.id, userId),
+    onSuccess: (res) => {
+      toast.success(res.data.conversation_deleted ? "Group deleted." : "Member removed.");
+      setRemoveTarget(null);
+      setLeaveOpen(false);
+      refreshConversations();
+    },
+    onError: (err) => fail(err, "Unable to remove the member"),
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -945,7 +1089,14 @@ function Details({
   });
 
   return (
-    <aside className="hidden min-h-0 flex-col border-separator-border xl:flex xl:border-s">
+    <>
+    <aside
+      className={
+        sheet
+          ? "flex min-h-0 flex-col"
+          : "hidden min-h-0 flex-col border-separator-border xl:flex xl:border-s"
+      }
+    >
       <header className="border-b border-separator-border px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-title-3-semibold text-text-primary">Details</h2>
@@ -960,6 +1111,29 @@ function Details({
           <section>
             <h3 className="text-caption-1-semibold tracking-wide text-text-tertiary uppercase">About</h3>
             <dl className="mt-2 flex flex-col gap-2">
+              {conversation.kind === "group" && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-caption-1-regular text-text-tertiary">Name</dt>
+                  <dd className="flex min-w-0 items-center gap-1">
+                    <span className="truncate text-body-2-medium text-text-primary">
+                      {conversation.name?.trim() || "Untitled group"}
+                    </span>
+                    {canManage && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        iconOnly
+                        leadingIcon={RiEditLine}
+                        aria-label="Edit group name"
+                        onClick={() => {
+                          setRenameValue(conversation.name ?? "");
+                          setRenameOpen(true);
+                        }}
+                      />
+                    )}
+                  </dd>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-caption-1-regular text-text-tertiary">Created</dt>
                 <dd className="text-body-2-medium text-text-primary">{formatDate(conversation.created_at)}</dd>
@@ -976,19 +1150,78 @@ function Details({
           </section>
 
           <section>
-            <h3 className="text-caption-1-semibold tracking-wide text-text-tertiary uppercase">Members</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-caption-1-semibold tracking-wide text-text-tertiary uppercase">Members</h3>
+              {canManage && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  leadingIcon={RiUserAddLine}
+                  onClick={() => {
+                    setAddSelection([]);
+                    setAddOpen(true);
+                  }}
+                >
+                  Add
+                </Button>
+              )}
+            </div>
             <ul className="mt-2 flex flex-col gap-2">
               {conversation.members.map((m) => (
-                <li key={m.user_id} className="flex items-center gap-2.5">
-                  <Avatar size="sm" color={avatarTint(m.name)} initials={initials(m.name)} />
-                  <span className="min-w-0 flex-1 truncate text-body-2-regular text-text-primary">
-                    {m.name}
-                    {m.user_id === myUserId ? " (you)" : ""}
-                  </span>
-                  <span className="text-caption-1-regular text-text-tertiary">{m.role}</span>
+                <li key={m.user_id} className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2.5">
+                    <Avatar size="sm" color={avatarTint(m.name)} initials={initials(m.name)} />
+                    <span className="min-w-0 flex-1 truncate text-body-2-regular text-text-primary">
+                      {m.name}
+                      {m.user_id === myUserId ? " (you)" : ""}
+                    </span>
+                    {m.role === "owner" ? (
+                      <Chip variant="caption" color="neutral">
+                        Group admin
+                      </Chip>
+                    ) : (
+                      <span className="text-caption-1-regular text-text-tertiary">member</span>
+                    )}
+                  </div>
+                  {canManage && m.user_id !== myUserId && (
+                    <div className="flex gap-1 ps-8">
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={setRole.isPending}
+                        onClick={() =>
+                          setRole.mutate({
+                            userId: m.user_id,
+                            role: m.role === "owner" ? "member" : "owner",
+                          })
+                        }
+                      >
+                        {m.role === "owner" ? "Remove admin" : "Make admin"}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={removeMember.isPending}
+                        onClick={() => setRemoveTarget({ userId: m.user_id, name: m.name })}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
+            {conversation.kind === "group" && (
+              <Button
+                variant="ghost"
+                size="xs"
+                leadingIcon={RiLogoutBoxRLine}
+                className="mt-2"
+                onClick={() => setLeaveOpen(true)}
+              >
+                Leave group
+              </Button>
+            )}
           </section>
 
           <section>
@@ -1038,5 +1271,117 @@ function Details({
         <ScrollFade progress={detailsFade.progress} />
       </div>
     </aside>
+
+      <Modal isOpen={renameOpen} onOpenChange={setRenameOpen}>
+        <ModalHeader
+          title="Rename group"
+          description="Only group admins can rename a group."
+        />
+        <ModalBody className="flex flex-col gap-4">
+          <Input
+            label="Group name"
+            value={renameValue}
+            onChange={setRenameValue}
+            placeholder="e.g. March release"
+          />
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="secondary" size="small" onClick={() => setRenameOpen(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={renameValue.trim() === "" || rename.isPending}
+            onClick={() => rename.mutate(renameValue.trim())}
+          >
+            {rename.isPending ? "Saving…" : "Save"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+
+      <Modal isOpen={addOpen} onOpenChange={setAddOpen}>
+        <ModalHeader
+          title="Add members"
+          description="New members can read messages sent after they set up their device."
+        />
+        <ModalBody className="flex flex-col gap-3">
+          {directory.isPending ? (
+            <Skeleton shape="text" className="w-2/3" />
+          ) : candidates.length === 0 ? (
+            <p className="text-caption-1-regular text-text-tertiary">No one left to add.</p>
+          ) : (
+            <div className="flex max-h-64 flex-col overflow-y-auto rounded-xl border border-separator-border p-1">
+              {candidates.map((p) => (
+                <Checkbox
+                  key={p.user_id}
+                  isSelected={addSelection.includes(p.user_id)}
+                  onChange={() =>
+                    setAddSelection((prev) =>
+                      prev.includes(p.user_id)
+                        ? prev.filter((id) => id !== p.user_id)
+                        : [...prev, p.user_id],
+                    )
+                  }
+                  className="w-full rounded-lg px-2 py-1.5 hover:bg-background-secondary-hover"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Avatar size="sm" color={avatarTint(p.name)} initials={initials(p.name)} />
+                    <span className="truncate">{p.name}</span>
+                    {!p.has_device && (
+                      <Chip variant="caption" color="neutral">
+                        Not set up
+                      </Chip>
+                    )}
+                  </span>
+                </Checkbox>
+              ))}
+            </div>
+          )}
+          {directory.isError && (
+            <p className="text-caption-1-regular text-text-error-primary">
+              Unable to load the people directory.
+            </p>
+          )}
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="secondary" size="small" onClick={() => setAddOpen(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="small"
+            disabled={addSelection.length === 0 || addMembers.isPending}
+            onClick={() => addMembers.mutate(addSelection)}
+          >
+            {addMembers.isPending ? "Adding…" : "Add members"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title="Remove member?"
+        description={
+          removeTarget
+            ? `${removeTarget.name} will lose access to new messages in this group.`
+            : undefined
+        }
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (removeTarget) removeMember.mutate(removeTarget.userId);
+        }}
+        onCancel={() => setRemoveTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={leaveOpen}
+        title="Leave group?"
+        description="You will stop receiving messages from this group."
+        confirmLabel="Leave group"
+        onConfirm={() => removeMember.mutate(myUserId)}
+        onCancel={() => setLeaveOpen(false)}
+      />
+    </>
   );
 }

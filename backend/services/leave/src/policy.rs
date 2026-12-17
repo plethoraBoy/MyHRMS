@@ -51,26 +51,35 @@ pub fn working_days_on(
 /// Carry-forward adds the previous year's unused balance, capped at
 /// `carry_forward_max` when the leave type configures one; a negative
 /// previous balance never carries.
+///
+/// When the leave type accrues monthly (`monthly_accrual`), the annual
+/// opening is suppressed (days arrive month by month instead) and only the
+/// capped carry-forward opens the year.
 pub fn opening_balance(
     accrual_per_year: Decimal,
     joining_date: Option<NaiveDate>,
     year: i32,
     carry_forward_max: Option<Decimal>,
     previous_balance: Option<Decimal>,
+    monthly_accrual: bool,
 ) -> Decimal {
-    let base = match joining_date {
-        Some(joined) if joined.year() == year => {
-            let jan1 = NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(joined);
-            let dec31 = NaiveDate::from_ymd_opt(year, 12, 31).unwrap_or(joined);
-            let days_in_year = Decimal::from((dec31 - jan1).num_days() + 1);
-            let remaining = Decimal::from((dec31 - joined).num_days() + 1).max(Decimal::ZERO);
-            if days_in_year > Decimal::ZERO {
-                accrual_per_year * remaining / days_in_year
-            } else {
-                accrual_per_year
+    let base = if monthly_accrual {
+        Decimal::ZERO
+    } else {
+        match joining_date {
+            Some(joined) if joined.year() == year => {
+                let jan1 = NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(joined);
+                let dec31 = NaiveDate::from_ymd_opt(year, 12, 31).unwrap_or(joined);
+                let days_in_year = Decimal::from((dec31 - jan1).num_days() + 1);
+                let remaining = Decimal::from((dec31 - joined).num_days() + 1).max(Decimal::ZERO);
+                if days_in_year > Decimal::ZERO {
+                    accrual_per_year * remaining / days_in_year
+                } else {
+                    accrual_per_year
+                }
             }
+            _ => accrual_per_year,
         }
-        _ => accrual_per_year,
     };
     let carry = match (carry_forward_max, previous_balance) {
         (Some(cap), Some(prev)) => prev.max(Decimal::ZERO).min(cap.max(Decimal::ZERO)),
@@ -190,18 +199,21 @@ mod tests {
         let annual = Decimal::from(18);
         // Joined before the balance year: full annual accrual.
         assert_eq!(
-            opening_balance(annual, Some(d(2025, 6, 1)), 2026, None, None),
+            opening_balance(annual, Some(d(2025, 6, 1)), 2026, None, None, false),
             annual
         );
         // Unknown joining date: full annual accrual (legacy behavior).
-        assert_eq!(opening_balance(annual, None, 2026, None, None), annual);
+        assert_eq!(
+            opening_balance(annual, None, 2026, None, None, false),
+            annual
+        );
         // Joined 1 Jan: whole year remains.
         assert_eq!(
-            opening_balance(annual, Some(d(2026, 1, 1)), 2026, None, None),
+            opening_balance(annual, Some(d(2026, 1, 1)), 2026, None, None, false),
             annual
         );
         // Joined 1 Jul 2026: 184 of 365 days remain.
-        let july = opening_balance(annual, Some(d(2026, 7, 1)), 2026, None, None);
+        let july = opening_balance(annual, Some(d(2026, 7, 1)), 2026, None, None, false);
         let expected = Decimal::from(18) * Decimal::from(184) / Decimal::from(365);
         assert_eq!(july, expected);
         assert!(july > Decimal::from(9) && july < Decimal::from(10));
@@ -213,7 +225,14 @@ mod tests {
         let joined_before = Some(d(2024, 3, 1));
         // No cap configured: nothing carries.
         assert_eq!(
-            opening_balance(annual, joined_before, 2026, None, Some(Decimal::from(5))),
+            opening_balance(
+                annual,
+                joined_before,
+                2026,
+                None,
+                Some(Decimal::from(5)),
+                false
+            ),
             annual
         );
         // Cap configured: min(previous, cap) is added.
@@ -224,6 +243,7 @@ mod tests {
                 2026,
                 Some(Decimal::from(5)),
                 Some(Decimal::from(9)),
+                false,
             ),
             Decimal::from(23)
         );
@@ -235,8 +255,31 @@ mod tests {
                 2026,
                 Some(Decimal::from(5)),
                 Some(Decimal::from(-3)),
+                false,
             ),
             annual
+        );
+    }
+
+    #[test]
+    fn monthly_accrual_suppresses_the_annual_opening_but_keeps_carry_forward() {
+        let annual = Decimal::from(18);
+        // Monthly accrual: the annual amount is not granted up front.
+        assert_eq!(
+            opening_balance(annual, Some(d(2025, 6, 1)), 2026, None, None, true),
+            Decimal::ZERO
+        );
+        // Carry-forward still opens the year (capped).
+        assert_eq!(
+            opening_balance(
+                annual,
+                Some(d(2025, 6, 1)),
+                2026,
+                Some(Decimal::from(5)),
+                Some(Decimal::from(9)),
+                true,
+            ),
+            Decimal::from(5)
         );
     }
 }

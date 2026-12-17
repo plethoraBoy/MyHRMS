@@ -1,3 +1,5 @@
+import { SCHOOL_HEALTH_LABEL } from "./areas";
+
 /** Human-readable page title for the breadcrumb; longest matching prefix wins. */
 const TITLES: Array<[prefix: string, title: string]> = [
   ["/employees", "Employees"],
@@ -37,9 +39,10 @@ const TITLES: Array<[prefix: string, title: string]> = [
   ["/platform/settings", "Platform Settings"],
   ["/platform", "Dashboard"],
   ["/theme", "Theme"],
+  ["/setup", "Setup"],
   ["/settings/modules", "Modules & Add-ons"],
   ["/settings", "Settings"],
-  ["/my-work/dashboard", "Dorcas Health Dashboard"],
+  ["/my-work/dashboard", `${SCHOOL_HEALTH_LABEL} Dashboard`],
   ["/my-work/institutions", "Institutions"],
   ["/my-work/academic-years", "Academic Years"],
   ["/my-work/classes-sections", "Academic Structure"],
@@ -65,5 +68,11 @@ const TITLES: Array<[prefix: string, title: string]> = [
 ];
 
 export function titleFor(pathname: string): string {
-  return TITLES.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? "Overview";
+  // Longest matching prefix wins: /my-work/students/import must resolve to
+  // "Bulk Import", not the earlier-listed parent "/my-work/students".
+  return (
+    TITLES.filter(([prefix]) => pathname.startsWith(prefix)).sort(
+      ([a], [b]) => b.length - a.length,
+    )[0]?.[1] ?? "Overview"
+  );
 }

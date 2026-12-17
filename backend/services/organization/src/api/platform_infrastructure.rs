@@ -1000,13 +1000,8 @@ pub(super) async fn decommission_platform_organization(
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    let (server_id, provider, db_name) = row.unwrap_or_else(|| {
-        (
-            Uuid::nil(),
-            String::new(),
-            String::new(),
-        )
-    });
+    let (server_id, provider, db_name) =
+        row.unwrap_or_else(|| (Uuid::nil(), String::new(), String::new()));
     // On the shared server the registry row is linked to another tenant, so
     // the join above misses this tenant; fall back to its own registry row.
     let db_name = if db_name.is_empty() {

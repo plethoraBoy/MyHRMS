@@ -28,8 +28,8 @@ export function GlobalSearch() {
   const groups: { title: string; href: string; hits: GlobalSearchHit[] }[] = data
     ? [
         { title: "Employees", href: "/employees", hits: data.employees },
-        { title: "Departments", href: "/organization", hits: data.departments },
-        { title: "Companies", href: "/organization", hits: data.companies },
+        { title: "Departments", href: "/#organization", hits: data.departments },
+        { title: "Companies", href: "/#organization", hits: data.companies },
       ].filter((g) => g.hits.length > 0)
     : [];
 

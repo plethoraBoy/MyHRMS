@@ -337,7 +337,7 @@ export interface ConnectDeviceRow {
 
 export interface ConnectDirectoryRow {
   user_id: string;
-  employee_id: string;
+  employee_id: string | null;
   name: string;
   has_device: boolean;
 }
@@ -1692,6 +1692,12 @@ export const api = {
   tenantSettings: () =>
     request<{ data: Record<string, string> }>("/api/v1/organization/settings"),
 
+  updateTenantSettings: (values: Record<string, string>) =>
+    request<{ data: Record<string, string> }>("/api/v1/organization/settings", {
+      method: "PUT",
+      body: { values },
+    }),
+
   tenantAnnouncements: () =>
     request<{ data: AnnouncementRow[] }>("/api/v1/organization/announcements"),
 
@@ -1835,6 +1841,17 @@ export const api = {
     member_user_ids?: string[];
     name?: string | null;
   }) => request<{ data: ConnectConversationRow }>("/api/v1/connect/conversations", { method: "POST", body }),
+  connectUpdateConversation: (id: string, body: { name: string }) =>
+    request<{ data: ConnectConversationRow }>(`/api/v1/connect/conversations/${id}`, { method: "PATCH", body }),
+  connectAddMembers: (id: string, body: { user_ids: string[] }) =>
+    request<{ data: ConnectConversationRow }>(`/api/v1/connect/conversations/${id}/members`, { method: "POST", body }),
+  connectSetMemberRole: (id: string, userId: string, body: { role: "owner" | "member" }) =>
+    request<{ data: ConnectConversationRow }>(`/api/v1/connect/conversations/${id}/members/${userId}`, { method: "PATCH", body }),
+  connectRemoveMember: (id: string, userId: string) =>
+    request<{ data: { removed: boolean; conversation_deleted: boolean } }>(
+      `/api/v1/connect/conversations/${id}/members/${userId}`,
+      { method: "DELETE" },
+    ),
 
   connectMessages: (conversationId: string) =>
     request<{ data: ConnectMessageRow[] }>(`/api/v1/connect/conversations/${conversationId}/messages`),

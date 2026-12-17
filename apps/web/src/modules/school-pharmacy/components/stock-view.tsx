@@ -27,12 +27,12 @@ import { PERMISSIONS } from "@workspace/shared/permissions";
 import {
   useInventoryLocations,
   useMedicines,
-  useSchools,
   useStockBalances,
 } from "@workspace/api-client/hooks";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
+import { useSchoolOptions } from "@/lib/use-school-options";
 
 type StockTab = "receive" | "issue" | "adjust";
 
@@ -42,7 +42,7 @@ export function StockView() {
   const { data: medicinesData, isLoading: medicinesLoading } = useMedicines({ per_page: 100 });
   const { data: balancesData } = useStockBalances({ per_page: 200 });
   const { data: locationsData } = useInventoryLocations();
-  const { data: schoolsData } = useSchools({ per_page: 100 });
+  const { data: schoolsData } = useSchoolOptions();
 
   const medicines = medicinesData?.data ?? [];
   const balances = balancesData?.data ?? [];

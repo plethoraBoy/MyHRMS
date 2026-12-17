@@ -227,19 +227,20 @@ pub(super) async fn delete_designation(
 /// identical paths/methods/handlers, layered like the other domain routers.
 pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
-    axum::Router::new().route(
+    axum::Router::new()
+        .route(
             "/api/v1/organization/locations",
             axum::routing::get(list_locations).post(create_location),
         )
-.route(
+        .route(
             "/api/v1/organization/locations/{id}",
             axum::routing::patch(update_location).delete(delete_location),
         )
-.route(
+        .route(
             "/api/v1/organization/designations",
             axum::routing::get(list_designations).post(create_designation),
         )
-.route(
+        .route(
             "/api/v1/organization/designations/{id}",
             axum::routing::delete(delete_designation),
         )

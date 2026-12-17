@@ -19,9 +19,6 @@ pub fn domain_router(db: Db, jwt: JwtConfig) -> Router {
             "/api/v1/notifications/openapi.json",
             get(health::openapi_docs),
         )
-
-
-
         .route("/api/v1/notifications", get(notifications::list))
         .route(
             "/api/v1/notifications/preferences",

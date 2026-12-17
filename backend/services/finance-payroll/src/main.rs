@@ -7,7 +7,6 @@ use axum::routing::get;
 use hrms_database::{Db, bind_addr, health};
 use hrms_security::JwtConfig;
 
-
 async fn openapi_docs() -> axum::Json<serde_json::Value> {
     crate::openapi::serve().await
 }
@@ -43,8 +42,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .expect("INTERNAL_SERVICE_TOKEN must be set (see .env.example)");
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     let app = Router::new()
-        .merge(hrms_payroll::api::domain_router(db.clone(), jwt.clone(), internal_token.clone()))
-        .merge(hrms_expense::api::domain_router(db.clone(), jwt.clone(), internal_token.clone()))
+        .merge(hrms_payroll::api::domain_router(
+            db.clone(),
+            jwt.clone(),
+            internal_token.clone(),
+        ))
+        .merge(hrms_expense::api::domain_router(
+            db.clone(),
+            jwt.clone(),
+            internal_token.clone(),
+        ))
         .route("/api/v1/finance-payroll/openapi.json", get(openapi_docs))
         .route("/healthz", get(healthz))
         .route("/health/live", get(healthz))

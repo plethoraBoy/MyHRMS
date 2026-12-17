@@ -61,6 +61,20 @@ async function pickDay(page: Page, triggerName: string, day: number) {
   await apply.click({ force: true, timeout: 5_000 }).catch(() => undefined);
 }
 
+async function pickOption(page: Page, dialog: ReturnType<Page["getByRole"]>, trigger: RegExp, option: string) {
+  const target = page.getByRole("option", { name: option });
+  await dialog.getByRole("button", { name: trigger }).click();
+  try {
+    // The first click can land while the parent modal is still animating and
+    // only focus the trigger; retry once if the listbox did not open.
+    await target.waitFor({ state: "visible", timeout: 2_000 });
+  } catch {
+    await dialog.getByRole("button", { name: trigger }).click();
+    await target.waitFor({ state: "visible", timeout: 5_000 });
+  }
+  await target.click();
+}
+
 /** Two consecutive weekdays late in the current month, so ranges never span a month boundary. */
 function weekdayWindow(): [number, number] {
   const now = new Date();
@@ -107,10 +121,8 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   await empDialog.getByLabel("Last name").fill("Employee");
   await empDialog.getByLabel("Designation").fill("QA Engineer");
   await pickDay(page, "Joining date", 1);
-  await empDialog.getByRole("button", { name: /Company/ }).click();
-  await page.getByRole("option", { name: companyName }).click();
-  await empDialog.getByRole("button", { name: /Department/ }).click();
-  await page.getByRole("option", { name: "Engineering" }).click();
+  await pickOption(page, empDialog, /Company/, companyName);
+  await pickOption(page, empDialog, /Department/, "Engineering");
   await empDialog.getByLabel("Work email").fill(employeeEmail);
   await empDialog.getByLabel("Temporary password").fill(EMPLOYEE_PASSWORD);
   await empDialog.getByRole("button", { name: "Create employee" }).click();
@@ -122,8 +134,7 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   await page.getByRole("link", { name: "Leave" }).first().click();
   await page.getByRole("button", { name: "Apply for leave" }).click();
   const leaveDialog = page.getByRole("dialog", { name: "Apply for leave" });
-  await leaveDialog.getByRole("button", { name: /Leave type/ }).click();
-  await page.getByRole("option", { name: "Annual leave" }).click();
+  await pickOption(page, leaveDialog, /Leave type/, "Annual leave");
   await pickDay(page, "Start date", startDay);
   await pickDay(page, "End date", endDay);
   await leaveDialog.getByLabel("Reason").fill(leaveReason);

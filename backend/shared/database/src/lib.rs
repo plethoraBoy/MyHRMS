@@ -65,27 +65,6 @@ pub async fn schema_version(db: &Db) -> Result<i64, sqlx::Error> {
         .await
 }
 
-/// Resolve the database URL for a tenant.
-/// Falls back to the default DATABASE_URL when no active per-tenant mapping exists,
-/// preserving the current single-database deployment.
-pub async fn resolve_tenant_database_url(master: &Db, tenant_id: Uuid) -> Result<String, ApiError> {
-    let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT status, db_url, secret_ref FROM shared.tenant_databases WHERE tenant_id = $1",
-    )
-    .bind(tenant_id)
-    .fetch_optional(master)
-    .await
-    .map_err(map_db_error)?;
-    match row {
-        Some((status, Some(url), _)) if status == "active" => Ok(url),
-        Some((status, None, Some(secret))) if status == "active" => {
-            resolve_secret(master, &secret).await
-        }
-        Some((status, _, _)) if status == "suspended" => Err(ApiError::Forbidden),
-        _ => Ok(database_url()),
-    }
-}
-
 /// Connect to a tenant database URL and apply migrations. Used by provisioning.
 pub async fn connect_and_migrate(url: &str) -> Result<Db, sqlx::Error> {
     let db = sqlx::postgres::PgPoolOptions::new()
@@ -97,8 +76,9 @@ pub async fn connect_and_migrate(url: &str) -> Result<Db, sqlx::Error> {
     Ok(db)
 }
 
-/// Physical database name for a tenant: `<slug>_hrms` (e.g. skyview_hrms).
-/// Generated server-side only; never accepted from a request.
+/// Physical database name for a tenant: `<slug>_tenant_hrms` (e.g.
+/// skyview_tenant_hrms). Generated server-side only; never accepted from a
+/// request.
 pub fn tenant_db_name(slug: &str) -> Result<String, ApiError> {
     let mut out = String::new();
     let mut has_identity = false;
@@ -110,7 +90,7 @@ pub fn tenant_db_name(slug: &str) -> Result<String, ApiError> {
             out.push('_');
         }
     }
-    out.push_str("_hrms");
+    out.push_str("_tenant_hrms");
     if !has_identity || out.len() > 63 {
         return Err(ApiError::Validation(
             "invalid tenant slug for database name".into(),
@@ -922,7 +902,7 @@ fn required_write_scope(path: &str) -> &'static str {
     match path.split('/').nth(3).unwrap_or("") {
         "employees" => "employee.create",
         "leave" => "leave.apply",
-        "attendance" => "attendance.view",
+        "attendance" => "attendance.manage",
         "payroll" => "payroll.process",
         "recruitment" => "recruitment.manage",
         "performance" => "performance.manage",
@@ -932,7 +912,7 @@ fn required_write_scope(path: &str) -> &'static str {
         "onboarding" => "onboarding.manage",
         "connect" => "connect.use",
         "organization" | "organizations" => "organization.manage",
-        "notifications" => "notification.view",
+        "notifications" => "notification.manage",
         "assets" => "asset.manage",
         "workforce" => "workforce.manage",
         "documents" => "documents.manage",

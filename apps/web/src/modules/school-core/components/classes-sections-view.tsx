@@ -30,7 +30,8 @@ import { Select, SelectItem } from "@workspace/ui/components/base/select/select"
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
-import { useClasses, useSchools } from "@workspace/api-client/hooks";
+import { useClasses } from "@workspace/api-client/hooks";
+import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
@@ -103,7 +104,7 @@ export function ClassesSectionsView() {
   const [typeTab, setTypeTab] = useState<StructureTab>("school");
   const [subTab, setSubTab] = useState<SubTab>("classes");
 
-  const { data: schoolsData } = useSchools({ per_page: 100 });
+  const { data: schoolsData } = useSchoolOptions();
   const schools = schoolsData?.data ?? [];
   const [institutionId, setInstitutionId] = useState<string | undefined>(undefined);
   useEffect(() => {

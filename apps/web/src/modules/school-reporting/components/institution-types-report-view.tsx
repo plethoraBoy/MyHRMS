@@ -23,7 +23,8 @@ import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { BarList } from "@workspace/ui/components/application/charts/charts/traffic-charts";
 import { chartColor } from "@workspace/ui/components/application/charts/chart-utils";
-import { useReportInstitutionTypes, useSchools } from "@workspace/api-client/hooks";
+import { useReportInstitutionTypes } from "@workspace/api-client/hooks";
+import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { cx } from "@workspace/ui/utils/cx";
 
@@ -138,7 +139,7 @@ function VerticalBars({ data }: { data: { label: string; value: number }[] }) {
 
 export function InstitutionTypesReportView() {
   const router = useRouter();
-  const { data: schoolsData } = useSchools({ per_page: 100 });
+  const { data: schoolsData } = useSchoolOptions();
   const schools = schoolsData?.data ?? [];
 
   const [draftYearId, setDraftYearId] = useState<string | undefined>(undefined);

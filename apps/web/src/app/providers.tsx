@@ -2,6 +2,7 @@
 
 import { api, configureApiClient } from "@workspace/api-client/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { DirectionProvider } from "@workspace/ui/components/foundations/direction/direction";
 import { useEffect, useState } from "react";
 
 import { useAuth } from "@/stores/auth-store";
@@ -69,5 +70,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     });
   }, [client]);
 
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <DirectionProvider locale="en-US">
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </DirectionProvider>
+  );
 }

@@ -377,19 +377,20 @@ pub(super) async fn set_contractor_status(
 /// identical paths/methods/handlers, layered like the other domain routers.
 pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
-    axum::Router::new().route(
+    axum::Router::new()
+        .route(
             "/api/v1/workforce/positions",
             axum::routing::post(create_position).get(list_positions),
         )
-.route(
+        .route(
             "/api/v1/workforce/positions/{id}",
             axum::routing::patch(update_position),
         )
-.route(
+        .route(
             "/api/v1/workforce/contractors",
             axum::routing::post(create_contractor).get(list_contractors),
         )
-.route(
+        .route(
             "/api/v1/workforce/contractors/{id}/status",
             axum::routing::post(set_contractor_status),
         )

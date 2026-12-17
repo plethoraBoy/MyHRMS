@@ -2,9 +2,9 @@ use axum::Json;
 use axum::extract::{Extension, Path, Query};
 use axum::http::StatusCode;
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
-use serde::Deserialize;
 use hrms_database::{Db, map_db_error};
 use hrms_security::{AuthUser, hash_password, require};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use super::dto::{
@@ -91,8 +91,7 @@ pub(super) async fn access_users(
 /// True when the caller belongs to the platform-operator tenant itself
 /// (slug from PLATFORM_TENANT_SLUG, default "platform").
 async fn caller_is_platform_tenant(db: &Db, user: &AuthUser) -> bool {
-    let platform_slug =
-        std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org.tenants WHERE id = $1 AND slug = $2)")
         .bind(user.tenant_id())
         .bind(&platform_slug)
@@ -177,12 +176,12 @@ pub(super) async fn access_roles(
              ORDER BY r.name, (r.tenant_id IS NOT NULL) DESC
            ) counted_roles"#,
     )
-        .bind(user.tenant_id())
-        .bind(is_platform_tenant)
-        .bind(&search)
-        .fetch_one(&db)
-        .await
-        .map_err(map_db_error)?;
+    .bind(user.tenant_id())
+    .bind(is_platform_tenant)
+    .bind(&search)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(paginated(rows, total, &params.page))))
 }
 

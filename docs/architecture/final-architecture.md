@@ -115,7 +115,7 @@ Platform DB (hrms):
   shared.*          outbox, audit, idempotency, provisioning, entitlements
   org.tenants       tenant registry
 
-Tenant DB (<slug>_hrms):
+Tenant DB (<slug>_tenant_hrms):
   org.*             tenants (replica), companies, departments
   auth.*            users, roles, permissions, user_roles, role_permissions
   emp.*             employees (HRMS staff, incl. school staff)

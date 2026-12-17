@@ -789,16 +789,16 @@ async fn list_assessments(
              AND ($6::date IS NULL OR a.assessment_date >= $6)
              AND ($7::date IS NULL OR a.assessment_date <= $7)"#,
     )
-        .bind(user.tenant_id())
-        .bind(&params.status)
-        .bind(params.student_id_ref)
-        .bind(params.institution_id)
-        .bind(params.academic_year_id)
-        .bind(params.from)
-        .bind(params.to)
-        .fetch_one(&db)
-        .await
-        .map_err(map_db_error)?;
+    .bind(user.tenant_id())
+    .bind(&params.status)
+    .bind(params.student_id_ref)
+    .bind(params.institution_id)
+    .bind(params.academic_year_id)
+    .bind(params.from)
+    .bind(params.to)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
 
     Ok(Json(ApiResponse::new(paginated(rows, total, &params.page))))
 }
@@ -1950,7 +1950,7 @@ async fn metrics(Extension(db): Extension<Db>) -> String {
     let size = db.size();
     let idle = db.num_idle();
     format!(
-        "# TYPE hrms_db_pool_connections gauge\\nhrms_db_pool_connections {size}\\n# TYPE hrms_db_pool_idle gauge\\nhrms_db_pool_idle {idle}\\n"
+        "# TYPE hrms_db_pool_connections gauge\nhrms_db_pool_connections {size}\n# TYPE hrms_db_pool_idle gauge\nhrms_db_pool_idle {idle}\n"
     )
 }
 

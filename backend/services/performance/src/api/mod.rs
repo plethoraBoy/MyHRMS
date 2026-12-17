@@ -45,9 +45,6 @@ pub fn router_with_employee_url(
             "/api/v1/performance/openapi.json",
             get(health::openapi_docs),
         )
-
-
-
         .route(
             "/api/v1/performance/cycles",
             get(cycles::list_cycles).post(cycles::create_cycle),

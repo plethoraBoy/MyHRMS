@@ -141,7 +141,7 @@ export function CreateOrganizationForm({
         label="Administrator name"
         value={form.admin_full_name}
         onChange={(value) => setForm((state) => ({ ...state, admin_full_name: value }))}
-        placeholder="e.g. Dorcas Admin"
+        placeholder="e.g. Acme Admin"
       />
       <Input
         label="Administrator email"

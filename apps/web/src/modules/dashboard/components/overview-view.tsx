@@ -39,6 +39,7 @@ import { activePreviewGrant } from "@/stores/preview-store";
 import { PLATFORM_TENANT_SLUG, isPlatformWorkspace } from "@/lib/navigation";
 import { LinkButton } from "@/components/link-button";
 import { OrganizationPanel } from "@/modules/organization/components/organization-panel";
+import { SetupProgressCard } from "@/modules/setup/components/setup-progress-card";
 import { WorkforceAnalytics } from "@/modules/analytics/components/workforce-analytics";
 
 const LEAVE_TONE: Record<string, StatusTone> = {
@@ -175,6 +176,8 @@ function TenantOverview() {
         }
       />
 
+      {canManageOrg && <SetupProgressCard />}
+
       {stats.length > 0 && ((employees.isLoading || leave.isLoading || (!canViewWorkforce && (leaveBalances.isLoading || attendanceSummary.isLoading || payslips.isLoading))) ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
@@ -243,7 +246,11 @@ function TenantOverview() {
                 </div>
               </SectionCard>
             )}
-            {canManageOrg && <OrganizationPanel />}
+            {canManageOrg && (
+              <div id="organization">
+                <OrganizationPanel />
+              </div>
+            )}
             {audit.data && (
               <SectionCard title="Recent activity" description="Latest audited actions.">
                 <ul className="divide-y divide-separator-border">

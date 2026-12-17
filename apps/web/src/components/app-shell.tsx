@@ -33,13 +33,14 @@ import { Focusable } from "react-aria-components";
 import { Toaster } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
 import { initials } from "@workspace/shared/format";
+import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
 import { usePlatformOrganizations, useUnreadNotificationCount } from "@workspace/api-client/hooks";
 
 import { api, ApiError } from "@workspace/api-client/client";
 
 import { useAuth } from "@/stores/auth-store";
 import { PREVIEW_ROLES, previewRolePermissions, useTenantPreview } from "@/stores/preview-store";
-import { type NavItem, isPlatformWorkspace, requiredMyWorkPermission, titleFor, visibleSectionsForWorkspace, workspaceName } from "@/lib/navigation";
+import { type NavItem, SCHOOL_HEALTH_LABEL, isPlatformWorkspace, isSchoolOnlyAccess, requiredMyWorkPermission, titleFor, visibleSectionsForWorkspace, workspaceName } from "@/lib/navigation";
 import { ContextSwitcher } from "@/components/context-switcher";
 import { LinkButton } from "@/components/link-button";
 import { AnnouncementBanner } from "@/components/announcement-banner";
@@ -49,8 +50,12 @@ function ThemeToggle() {
   const [dark, setDark] = useState(false);
 
   useEffect(() => {
-    const stored = localStorage.getItem("dorcos-theme");
-    const isDark = stored === "dark";
+    // Legacy key fallback keeps saved preferences after the rename; first
+    // visit follows the operating system preference.
+    const stored = localStorage.getItem("myhrms-theme") ?? localStorage.getItem("dorcos-theme");
+    const isDark = stored
+      ? stored === "dark"
+      : window.matchMedia("(prefers-color-scheme: dark)").matches;
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
   }, []);
@@ -59,7 +64,7 @@ function ThemeToggle() {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("dorcos-theme", next ? "dark" : "light");
+    localStorage.setItem("myhrms-theme", next ? "dark" : "light");
   };
 
   return (
@@ -416,7 +421,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { data: tenantModulesData } = useQuery({
     queryKey: ["tenant-modules", user?.tenantSlug],
     queryFn: () => api.tenantModules(),
-    enabled: Boolean(user) && !platformWorkspace,
+    // The endpoint requires organization.manage; other roles would only get
+    // a 403, so don't ask (navigation then falls back to permission filtering).
+    enabled:
+      Boolean(user) &&
+      !platformWorkspace &&
+      hasPermission(user?.permissions ?? [], PERMISSIONS.organizationManage),
     staleTime: 60_000,
   });
   const enabledModules = useMemo(
@@ -450,8 +460,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // carry the school_health module marker (see NAV_SECTIONS).
   const isSchoolSection = (section: (typeof sections)[number]) =>
     section.items.some((item) => item.module === "school_health");
-  const dataSections = sections.filter((section) => !isSchoolSection(section));
   const schoolSections = sections.filter(isSchoolSection);
+  // School-only accounts (created from Dorcas Health → Users, e.g. a
+  // pharmacy user) hold school permissions and nothing else: they get the
+  // Dorcas Health area alone. Anyone with HRMS-side access keeps both.
+  const effectivePermissions = previewActive
+    ? previewRolePermissions(previewRoleId)
+    : (user?.permissions ?? []);
+  const schoolOnly = isSchoolOnlyAccess(effectivePermissions, schoolSections.length > 0);
+  // A school-only account has no HR overview: land it on the school
+  // dashboard instead of a page whose queries would all be rejected.
+  useEffect(() => {
+    if (schoolOnly && pathname === "/") router.replace("/my-work/dashboard");
+  }, [schoolOnly, pathname, router]);
+  const dataSections = schoolOnly
+    ? []
+    : sections.filter((section) => !isSchoolSection(section));
   const areas = [
     ...(dataSections.length > 0
       ? [
@@ -467,7 +491,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? [
           {
             id: "school",
-            label: "Dorcas Health",
+            label: SCHOOL_HEALTH_LABEL,
             icon: RiHeartPulseLine,
             sections: schoolSections,
           },
@@ -491,7 +515,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const quickHrefs =
     !previewActive && isPlatformWorkspace(user?.tenantSlug)
       ? ["/platform", "/platform/organizations", "/platform/billing", "/platform/monitoring"]
-      : inMyWorkArea
+      : inMyWorkArea || schoolOnly
         ? ["/my-work/dashboard", "/my-work/institutions", "/my-work/students", "/my-work/health-camps"]
         : ["/", "/employees", "/attendance", "/leave"];
   const quickItems = quickHrefs
@@ -585,6 +609,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-background-full">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-background-primary-default focus:px-4 focus:py-2 focus:text-body-2-medium focus:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+      >
+        Skip to content
+      </a>
       <aside
         className={cx(
           "sticky top-3 m-3 hidden h-[calc(100vh-1.5rem)] shrink-0 flex-col overflow-hidden rounded-3xl border border-border-button-white bg-background-secondary-default p-[5px] shadow-sidebar transition-[width] duration-200 ease-out [contain:layout_paint] will-change-[width] lg:flex",
@@ -617,7 +647,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {platformWorkspace && !previewActive
                     ? "Workforce platform"
                     : activeAreaId === "school"
-                      ? "Dorcas Health"
+                      ? SCHOOL_HEALTH_LABEL
                       : "My Profile"}
                 </p>
               </div>
@@ -736,7 +766,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        <main className={cx("flex-1 p-4 sm:p-5 lg:p-6 xl:p-8", "pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 xl:pb-8")}>
+        <main id="main-content" className={cx("flex-1 p-4 sm:p-5 lg:p-6 xl:p-8", "pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 xl:pb-8")}>
           {/* Fluid content on every device: pages use the full available
               width instead of a centered max-width column, so the main
               content is never squeezed between empty margins. */}

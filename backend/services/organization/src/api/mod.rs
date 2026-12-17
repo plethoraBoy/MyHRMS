@@ -536,7 +536,7 @@ async fn metrics(Extension(db): Extension<Db>) -> String {
     let size = db.size();
     let idle = db.num_idle();
     format!(
-        "# TYPE hrms_db_pool_connections gauge\\nhrms_db_pool_connections {size}\\n# TYPE hrms_db_pool_idle gauge\\nhrms_db_pool_idle {idle}\\n"
+        "# TYPE hrms_db_pool_connections gauge\nhrms_db_pool_connections {size}\n# TYPE hrms_db_pool_idle gauge\nhrms_db_pool_idle {idle}\n"
     )
 }
 
@@ -548,21 +548,22 @@ struct ServiceHealthRow {
     status: String,
 }
 
+/// Current deployables and their ports (see docker-compose.yml). The entries
+/// are compose service names, which resolve as DNS names inside the network.
 const SERVICES: &[(&str, u16)] = &[
     ("gateway", 8080),
     ("auth", 8081),
     ("organization", 8082),
-    ("employee", 8083),
-    ("leave", 8084),
-    ("notification", 8085),
-    ("attendance", 8086),
-    ("payroll", 8087),
-    ("recruitment", 8088),
-    ("performance", 8089),
-    ("learning", 8090),
-    ("expense", 8091),
-    ("servicedesk", 8092),
-    ("onboarding", 8093),
+    ("people-workforce", 8083),
+    ("communications", 8085),
+    ("finance-payroll", 8087),
+    ("talent-hiring", 8088),
+    ("work-management", 8094),
+    ("school-core", 8095),
+    ("school-student", 8096),
+    ("school-health", 8097),
+    ("school-pharmacy", 8098),
+    ("school-reporting", 8099),
 ];
 
 async fn platform_openapi() -> Json<serde_json::Value> {

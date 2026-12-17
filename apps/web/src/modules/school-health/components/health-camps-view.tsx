@@ -30,6 +30,7 @@ import {
   useReportHealthCamps,
   useSchools,
 } from "@workspace/api-client/hooks";
+import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
@@ -57,7 +58,7 @@ interface CampReportRow {
 export function HealthCampsView() {
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
-  const { data: schoolsData } = useSchools({ per_page: 100 });
+  const { data: schoolsData } = useSchoolOptions();
   const schools = schoolsData?.data ?? [];
 
   const [draftInstitutionId, setDraftInstitutionId] = useState<string | undefined>(undefined);

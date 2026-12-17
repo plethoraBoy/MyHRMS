@@ -247,7 +247,8 @@ impl PayrollRepository for PgPayrollRepository {
         sqlx::query(
             r#"INSERT INTO payroll.payslips
                (tenant_id, run_id, employee_id, period_year, period_month, gross, deductions, net, currency)
-               SELECT $1, $2, $3, $4, * FROM UNNEST($5::uuid[], $6::numeric[], $7::numeric[], $8::numeric[], $9::text[])
+               SELECT $1, $2, t.employee_id, $3, $4, t.gross, t.deductions, t.net, t.currency
+               FROM UNNEST($5::uuid[], $6::numeric[], $7::numeric[], $8::numeric[], $9::text[])
                  AS t(employee_id, gross, deductions, net, currency)"#,
         )
         .bind(tenant)

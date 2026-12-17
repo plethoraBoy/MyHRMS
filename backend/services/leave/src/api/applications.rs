@@ -44,8 +44,8 @@ pub(super) async fn apply(
     let holidays: std::collections::HashSet<chrono::NaiveDate> = holiday_rows.into_iter().collect();
     let days = policy::working_days_on(body.start_date, body.end_date, &holidays)?;
 
-    let type_row: Option<(Decimal, Option<Decimal>)> = sqlx::query_as(
-        r#"SELECT accrual_per_year, carry_forward_max_days FROM leave.leave_types
+    let type_row: Option<(Decimal, Option<Decimal>, Option<Decimal>)> = sqlx::query_as(
+        r#"SELECT accrual_per_year, carry_forward_max_days, accrual_days_per_month FROM leave.leave_types
            WHERE id = $1 AND (tenant_id IS NULL OR tenant_id = $2)"#,
     )
     .bind(body.leave_type_id)
@@ -53,7 +53,7 @@ pub(super) async fn apply(
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    let (accrual, carry_forward_max) = type_row.ok_or(ApiError::NotFound)?;
+    let (accrual, carry_forward_max, monthly_accrual) = type_row.ok_or(ApiError::NotFound)?;
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
     if let Some(cached) = idempotency::get(&mut *tx, tenant, "leave.apply", &key).await? {
@@ -73,6 +73,7 @@ pub(super) async fn apply(
             accrual_per_year: accrual,
             carry_forward_max,
             joining_date: employee.joining_date,
+            monthly_accrual: monthly_accrual.is_some_and(|days| days > Decimal::ZERO),
         },
     )
     .await?;

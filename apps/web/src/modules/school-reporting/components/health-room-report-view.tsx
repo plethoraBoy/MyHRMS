@@ -30,6 +30,7 @@ import {
   useSchools,
   useStudents,
 } from "@workspace/api-client/hooks";
+import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 
 interface HealthRoomRow {
@@ -154,7 +155,7 @@ function VerticalBars({ data }: { data: { label: string; value: number }[] }) {
 }
 
 export function HealthRoomReportView() {
-  const { data: schoolsData } = useSchools({ per_page: 100 });
+  const { data: schoolsData } = useSchoolOptions();
   const schools = schoolsData?.data ?? [];
   const { data: studentsData } = useStudents({ per_page: 100 });
   const { data: complaintsData } = useComplaints({ per_page: 200 });

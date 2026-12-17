@@ -1,3 +1,4 @@
+mod accrual;
 mod applications;
 mod balances;
 mod catalog;
@@ -5,6 +6,8 @@ mod delegations;
 mod dto;
 mod health;
 mod holidays;
+
+pub use accrual::run_worker as run_accrual_worker;
 
 use axum::Router;
 use axum::extract::Extension;
@@ -32,15 +35,14 @@ pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/api/v1/leave/openapi.json", get(health::openapi_docs))
-
-
-
         .route("/api/v1/leave/types", get(catalog::list_types))
         .route("/api/v1/leave/balances", get(balances::list_balances))
         .route(
             "/api/v1/leave/balances/adjustments",
             post(balances::adjust_balance),
         )
+        .route("/api/v1/leave/accrual/run", post(accrual::run_accrual))
+        .route("/api/v1/leave/accrual/runs", get(accrual::list_runs))
         .route(
             "/api/v1/leave/holidays",
             get(holidays::list_holidays).post(holidays::create_holiday),

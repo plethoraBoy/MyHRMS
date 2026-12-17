@@ -4,12 +4,10 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use hrms_database::{Db, bind_addr, health};
 use hrms_security::JwtConfig;
-
-mod modules;
-mod openapi;
+use hrms_work_management::{api_router, openapi};
 
 async fn openapi_docs() -> axum::Json<serde_json::Value> {
-    crate::openapi::serve().await
+    openapi::serve().await
 }
 
 async fn healthz() -> StatusCode {
@@ -43,10 +41,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .expect("INTERNAL_SERVICE_TOKEN must be set (see .env.example)");
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     let app = Router::new()
-        .merge(hrms_projects::api::domain_router(db.clone(), jwt.clone(), internal_token.clone()))
-        .merge(hrms_servicedesk::api::domain_router(db.clone(), jwt.clone(), internal_token.clone()))
-        .merge(modules::assets::routes(db.clone(), jwt.clone()))
-        .merge(modules::documents::routes(db.clone(), jwt.clone()))
+        .merge(api_router(db.clone(), jwt, internal_token))
         .route("/api/v1/work-management/openapi.json", get(openapi_docs))
         .route("/healthz", get(healthz))
         .route("/health/live", get(healthz))

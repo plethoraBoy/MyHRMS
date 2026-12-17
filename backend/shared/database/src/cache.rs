@@ -41,8 +41,12 @@ impl TenantCache {
     }
 
     pub async fn set<T: Serialize>(&self, key: &str, value: &T, ttl_secs: u64) {
-        let Some(client) = self.client.as_ref() else { return };
-        let Ok(payload) = serde_json::to_string(value) else { return };
+        let Some(client) = self.client.as_ref() else {
+            return;
+        };
+        let Ok(payload) = serde_json::to_string(value) else {
+            return;
+        };
         if let Ok(mut conn) = client.get_multiplexed_async_connection().await {
             let _: () = redis::cmd("SETEX")
                 .arg(key)
@@ -55,9 +59,15 @@ impl TenantCache {
     }
 
     pub async fn delete(&self, key: &str) {
-        let Some(client) = self.client.as_ref() else { return };
+        let Some(client) = self.client.as_ref() else {
+            return;
+        };
         if let Ok(mut conn) = client.get_multiplexed_async_connection().await {
-            let _: () = redis::cmd("DEL").arg(key).query_async(&mut conn).await.unwrap_or(());
+            let _: () = redis::cmd("DEL")
+                .arg(key)
+                .query_async(&mut conn)
+                .await
+                .unwrap_or(());
         }
     }
 }
@@ -70,8 +80,14 @@ mod tests {
     fn cache_keys_are_tenant_namespaced() {
         let a = Uuid::new_v4();
         let b = Uuid::new_v4();
-        assert_eq!(TenantCache::key(a, "departments"), format!("tenant:{a}:departments"));
-        assert_ne!(TenantCache::key(a, "departments"), TenantCache::key(b, "departments"));
+        assert_eq!(
+            TenantCache::key(a, "departments"),
+            format!("tenant:{a}:departments")
+        );
+        assert_ne!(
+            TenantCache::key(a, "departments"),
+            TenantCache::key(b, "departments")
+        );
     }
 
     #[tokio::test]
@@ -79,7 +95,9 @@ mod tests {
         let cache = TenantCache::default();
         assert!(cache.get::<String>("tenant:x:departments").await.is_none());
         // set/delete are no-ops without a client and must not panic.
-        cache.set("tenant:x:departments", &"v".to_string(), 60).await;
+        cache
+            .set("tenant:x:departments", &"v".to_string(), 60)
+            .await;
         cache.delete("tenant:x:departments").await;
     }
 }

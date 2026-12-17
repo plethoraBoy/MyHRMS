@@ -19,6 +19,7 @@ import {
   AirplaneTakeOff01Icon,
   Analytics01Icon,
   ArrowDown01Icon,
+  ArrowLeft01Icon,
   ArrowRight01Icon,
   Attachment01Icon,
   BankIcon,
@@ -31,6 +32,9 @@ import {
   Calendar01Icon,
   CalendarCheck01Icon,
   Chart01Icon,
+  ChartColumnIcon,
+  ChartHistogramIcon,
+  ChartLineData01Icon,
   Cancel01Icon,
   CancelCircleIcon,
   ClipboardIcon,
@@ -53,11 +57,13 @@ import {
   Flag01Icon,
   FlaskConicalIcon,
   FloppyDiskIcon,
+  GiftIcon,
   GitBranchIcon,
   GraduationCapIcon,
   Grid2x2Icon,
   GridViewIcon,
   HeartPulseIcon,
+  HeartHandshakeIcon,
   HierarchyIcon,
   HistoryIcon,
   HourglassIcon,
@@ -90,11 +96,13 @@ import {
   Pdf01Icon,
   Pen01Icon,
   PencilEdit01Icon,
+  PillsTabletIcon,
   PlayIcon,
   Refresh01Icon,
   RupeeCircleIcon,
   School01Icon,
   Settings01Icon,
+  Settings02Icon,
   ShieldCheckIcon,
   ShieldKeyIcon,
   ShieldUserIcon,
@@ -106,6 +114,7 @@ import {
   Sun01Icon,
   Tag01Icon,
   TaskDone01Icon,
+  TentIcon,
   Tick01Icon,
   UnderlineIcon,
   Upload01Icon,
@@ -162,6 +171,7 @@ export const RiAddLine = createHugeIcon(Add01Icon);
 export const RiAlertLine = createHugeIcon(Alert01Icon);
 export const RiApps2Line = createHugeIcon(GridViewIcon);
 export const RiArrowDownSLine = createHugeIcon(ArrowDown01Icon);
+export const RiArrowLeftLine = createHugeIcon(ArrowLeft01Icon);
 export const RiArrowRightLine = createHugeIcon(ArrowRight01Icon);
 export const RiAttachment2 = createHugeIcon(Attachment01Icon);
 export const RiBankLine = createHugeIcon(BankIcon);
@@ -182,6 +192,7 @@ export const RiClipboardLine = createHugeIcon(ClipboardIcon);
 export const RiCloseCircleLine = createHugeIcon(CancelCircleIcon);
 export const RiCloseLine = createHugeIcon(Cancel01Icon);
 export const RiCodeSSlashLine = createHugeIcon(SourceCodeIcon);
+export const RiColumnChartLine = createHugeIcon(ChartColumnIcon);
 export const RiComputerLine = createHugeIcon(ComputerIcon);
 export const RiDashboardLine = createHugeIcon(DashboardSquare01Icon);
 export const RiDatabase2Line = createHugeIcon(Database01Icon);
@@ -201,11 +212,14 @@ export const RiFlagLine = createHugeIcon(Flag01Icon);
 export const RiFlaskLine = createHugeIcon(FlaskConicalIcon);
 export const RiFlightTakeoffLine = createHugeIcon(AirplaneTakeOff01Icon);
 export const RiFlowChart = createHugeIcon(WorkflowSquare01Icon);
+export const RiGiftLine = createHugeIcon(GiftIcon);
 export const RiGitBranchLine = createHugeIcon(GitBranchIcon);
 export const RiGraduationCapLine = createHugeIcon(GraduationCapIcon);
 export const RiGridLine = createHugeIcon(Grid2x2Icon);
 export const RiGroupLine = createHugeIcon(UserGroupIcon);
+export const RiHeartHandshakeLine = createHugeIcon(HeartHandshakeIcon);
 export const RiHeartPulseLine = createHugeIcon(HeartPulseIcon);
+export const RiHistogramLine = createHugeIcon(ChartHistogramIcon);
 export const RiHistoryLine = createHugeIcon(HistoryIcon);
 export const RiHourglassLine = createHugeIcon(HourglassIcon);
 export const RiImageLine = createHugeIcon(Image01Icon);
@@ -216,6 +230,7 @@ export const RiItalic = createHugeIcon(ItalicIcon);
 export const RiKanbanView = createHugeIcon(KanbanIcon);
 export const RiKey2Line = createHugeIcon(Key01Icon);
 export const RiLinksLine = createHugeIcon(Link01Icon);
+export const RiLineChartLine = createHugeIcon(ChartLineData01Icon);
 export const RiListOrdered = createHugeIcon(ListOrderedIcon);
 export const RiLockLine = createHugeIcon(LockIcon);
 export const RiLockPasswordLine = createHugeIcon(PasswordValidationIcon);
@@ -244,6 +259,7 @@ export const RiSave3Line = createHugeIcon(FloppyDiskIcon);
 export const RiSchoolLine = createHugeIcon(School01Icon);
 export const RiSendPlane2Line = createHugeIcon(MailSend01Icon);
 export const RiSendPlaneLine = createHugeIcon(MailSend01Icon);
+export const RiSettings2Line = createHugeIcon(Settings02Icon);
 export const RiSettings3Line = createHugeIcon(Settings01Icon);
 export const RiShieldCheckLine = createHugeIcon(ShieldCheckIcon);
 export const RiShieldKeyholeLine = createHugeIcon(ShieldKeyIcon);
@@ -253,6 +269,8 @@ export const RiStarLine = createHugeIcon(StarIcon);
 export const RiStethoscopeLine = createHugeIcon(StethoscopeIcon);
 export const RiSunLine = createHugeIcon(Sun01Icon);
 export const RiTeamLine = createHugeIcon(UserGroupIcon);
+export const RiTentLine = createHugeIcon(TentIcon);
+export const RiTabletsLine = createHugeIcon(PillsTabletIcon);
 export const RiTimeLine = createHugeIcon(Clock01Icon);
 export const RiUnderline = createHugeIcon(UnderlineIcon);
 export const RiUploadLine = createHugeIcon(Upload01Icon);

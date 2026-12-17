@@ -7,7 +7,6 @@ use axum::routing::get;
 use hrms_database::{Db, bind_addr, health};
 use hrms_security::JwtConfig;
 
-
 async fn openapi_docs() -> axum::Json<serde_json::Value> {
     crate::openapi::serve().await
 }
@@ -42,9 +41,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let internal_token = std::env::var("INTERNAL_SERVICE_TOKEN")
         .expect("INTERNAL_SERVICE_TOKEN must be set (see .env.example)");
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
+    // The outbox consumer is the only reader of shared.outbox_events; without
+    // it domain events never become notifications. Safe in every replica:
+    // process_one locks rows with FOR UPDATE SKIP LOCKED.
+    tokio::spawn(hrms_notification::worker::run(db.clone()));
     let app = Router::new()
-        .merge(hrms_notification::api::domain_router(db.clone(), jwt.clone()))
-        .merge(hrms_connect::api::domain_router(db.clone(), jwt.clone(), internal_token.clone()))
+        .merge(hrms_notification::api::domain_router(
+            db.clone(),
+            jwt.clone(),
+        ))
+        .merge(hrms_connect::api::domain_router(
+            db.clone(),
+            jwt.clone(),
+            internal_token.clone(),
+        ))
         .route("/api/v1/communications/openapi.json", get(openapi_docs))
         .route("/healthz", get(healthz))
         .route("/health/live", get(healthz))

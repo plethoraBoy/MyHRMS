@@ -4,42 +4,30 @@
 Next.js 16 (apps/web)  ──HTTPS + Bearer JWT──▶  API gateway (Rust/Axum, :8080)
                                                   correlation id, CORS, Redis rate limit
                                                         │ path prefix /api/v1/<domain>
-   ┌────────────┬────────────┬────────────┬────────────┼────────────┬────────────┐
-   ▼            ▼            ▼            ▼            ▼            ▼            ▼
-  auth      organization   employee      leave      notification  attendance  payroll
-  :8081        :8082        :8083        :8084        :8085        :8086      :8087
-   │            │            │            │            │            │            │
-   └────────────┴────────────┴──────┬─────┴────────────┴────────────┴────────────┘
-                                   │            (also :8088–:8093: recruitment,
-                                   ▼             performance, learning, expense,
-                        PostgreSQL 17           servicedesk, onboarding)
-                        platform DB + one dedicated database per tenant
+   ┌────────────┬────────────┬────────────┬────────────┼────────────┬─────────────┐
+   ▼            ▼            ▼            ▼            ▼            ▼             ▼
+  auth     organization  people-      comms      finance-     talent-      work-
+ :8081       :8082      workforce   :8085       payroll     hiring     management
+                          :8083                  :8087       :8088       :8094
+   │            │            │            │            │            │             │
+   └────────────┴────────────┴──────┬─────┴────────────┴────────────┴─────────────┘
+                                   │      (also :8095–:8099: school-core, school-student,
+                                   ▼       school-health, school-pharmacy, school-reporting)
+                        PostgreSQL 17
+                        platform DB + one logical database per tenant
                         Redis (gateway rate limiting)
 ```
 
 ## Service boundaries
 
-Each service is an independent binary with its own routes and tables; it is a
-deployment unit and can be scaled, tested and released alone. The gateway owns
-no data and authenticates nothing itself: every downstream service verifies the
-JWT and permissions on its own.
-
-| Service | Port | Data owned |
-|---|---|---|
-| auth | 8081 | `auth.*`, tenant audit |
-| organization | 8082 | `org.*`; platform control plane in the platform DB |
-| employee | 8083 | `emp.*` |
-| leave | 8084 | `leave.*` |
-| notification | 8085 | `notify.*` |
-| attendance | 8086 | `att.*` |
-| payroll | 8087 | `payroll.*` |
-| recruitment | 8088 | `recruit.*` |
-| performance | 8089 | `perf.*` |
-| learning | 8090 | `learn.*` |
-| expense | 8091 | `expense.*` |
-| servicedesk | 8092 | `servicedesk.*` |
-| onboarding | 8093 | `onboarding.*` |
-| gateway | 8080 | none |
+The authoritative deployable → data-ownership table lives in
+[PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md#backend-services-and-ports); the
+merge mapping is in [ARCHITECTURE_CONSOLIDATION.md](ARCHITECTURE_CONSOLIDATION.md).
+Thirteen deployables (eight merged HR/platform binaries, five school services
+and the gateway) each own their routes and schemas; the HR domain crates are
+internal library modules of the merged binaries. The gateway owns no data and
+authenticates nothing itself: every downstream service verifies the JWT and
+permissions on its own.
 
 Cross-service reads go through internal HTTP endpoints protected by
 `x-internal-token` (for example employee → auth for account provisioning,

@@ -3,17 +3,17 @@ mod health;
 use std::collections::{HashMap, HashSet};
 
 use axum::Json;
+use axum::Router;
 use axum::extract::{Extension, Path, Query};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
-use axum::Router;
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
 use hrms_database::{Db, map_db_error};
 use hrms_security::{AuthUser, JwtConfig, require};
 use serde::{Deserialize, Serialize};
-use sqlx::types::Json as SqlxJson;
 use sqlx::FromRow;
+use sqlx::types::Json as SqlxJson;
 use uuid::Uuid;
 
 const ENVELOPE_ALG: &str = "RSA-OAEP-256+AES-256-GCM";
@@ -26,22 +26,27 @@ pub fn domain_router(db: Db, jwt: JwtConfig, _internal_token: String) -> Router 
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/api/v1/connect/openapi.json", get(health::openapi_docs))
-
-
-
         .route("/api/v1/connect/devices", post(register_device))
         .route("/api/v1/connect/devices/me", get(list_my_devices))
         .route("/api/v1/connect/devices/{id}", delete(revoke_device))
         .route("/api/v1/connect/directory", get(directory))
-        .route(
-            "/api/v1/connect/users/{user_id}/devices",
-            get(user_devices),
-        )
+        .route("/api/v1/connect/users/{user_id}/devices", get(user_devices))
         .route(
             "/api/v1/connect/conversations",
             post(create_conversation).get(list_conversations),
         )
-        .route("/api/v1/connect/conversations/{id}", get(get_conversation))
+        .route(
+            "/api/v1/connect/conversations/{id}",
+            get(get_conversation).patch(rename_conversation),
+        )
+        .route(
+            "/api/v1/connect/conversations/{id}/members",
+            post(add_members),
+        )
+        .route(
+            "/api/v1/connect/conversations/{id}/members/{user_id}",
+            delete(remove_member).patch(set_member_role),
+        )
         .route(
             "/api/v1/connect/conversations/{id}/messages",
             post(send_message).get(list_messages),
@@ -90,7 +95,7 @@ struct DeviceCreate {
 #[derive(Debug, Serialize, FromRow)]
 struct DirectoryRow {
     user_id: Uuid,
-    employee_id: Uuid,
+    employee_id: Option<Uuid>,
     name: String,
     has_device: bool,
 }
@@ -112,6 +117,21 @@ struct ConversationCreate {
     other_user_id: Option<Uuid>,
     member_user_ids: Option<Vec<Uuid>>,
     name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ConversationUpdate {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct MembersAdd {
+    user_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MemberRoleUpdate {
+    role: String,
 }
 
 #[derive(Debug, Serialize, FromRow)]
@@ -293,7 +313,14 @@ async fn active_devices(
     Ok(rows.into_iter().collect())
 }
 
-async fn validate_envelope_for(db: &Db, user: &AuthUser, conv: Uuid, env: &serde_json::Value, max_ct: usize, require_meta: bool) -> ApiResult<()> {
+async fn validate_envelope_for(
+    db: &Db,
+    user: &AuthUser,
+    conv: Uuid,
+    env: &serde_json::Value,
+    max_ct: usize,
+    require_meta: bool,
+) -> ApiResult<()> {
     let members = active_members(db, user.tenant_id(), conv).await?;
     let devices = active_devices(db, user.tenant_id(), &members).await?;
     validate_envelope(env, max_ct, require_meta, &members, &devices)
@@ -303,10 +330,12 @@ const CONVERSATION_SELECT: &str = r#"SELECT c.id, c.kind, c.name, c.created_by, 
        COALESCE((
          SELECT jsonb_agg(jsonb_build_object(
              'user_id', m.user_id,
-             'name', COALESCE(NULLIF(trim(e.first_name || ' ' || e.last_name), ''), 'Team member'),
+             'name', COALESCE(NULLIF(trim(e.first_name || ' ' || e.last_name), ''),
+                             NULLIF(trim(u.full_name), ''), u.email, 'Team member'),
              'role', m.role) ORDER BY m.joined_at)
          FROM connect.conversation_members m
          LEFT JOIN emp.employees e ON e.user_id = m.user_id AND e.tenant_id = m.tenant_id
+         LEFT JOIN auth.users u ON u.id = m.user_id AND u.tenant_id = m.tenant_id
          WHERE m.conversation_id = c.id), '[]'::jsonb) AS members
 FROM connect.conversations c"#;
 
@@ -423,14 +452,19 @@ async fn directory(
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<Vec<DirectoryRow>>>> {
     require(&user, "connect.use")?;
+    // Every active account in the tenant can be messaged, not just users with
+    // an HR employee record: school staff are auth users without one (the
+    // employee-only join left the picker empty for them).
     let rows = sqlx::query_as::<_, DirectoryRow>(
-        r#"SELECT e.user_id, e.id AS employee_id,
-                  trim(e.first_name || ' ' || e.last_name) AS name,
+        r#"SELECT u.id AS user_id,
+                  e.id AS employee_id,
+                  COALESCE(NULLIF(trim(e.first_name || ' ' || e.last_name), ''), u.full_name) AS name,
                   EXISTS (SELECT 1 FROM connect.devices d
-                          WHERE d.tenant_id = e.tenant_id AND d.user_id = e.user_id AND d.status = 'active') AS has_device
-           FROM emp.employees e
-           WHERE e.tenant_id = $1 AND e.user_id IS NOT NULL AND e.user_id <> $2
-           ORDER BY e.first_name, e.last_name
+                          WHERE d.tenant_id = u.tenant_id AND d.user_id = u.id AND d.status = 'active') AS has_device
+           FROM auth.users u
+           LEFT JOIN emp.employees e ON e.user_id = u.id AND e.tenant_id = u.tenant_id
+           WHERE u.tenant_id = $1 AND u.id <> $2 AND u.status = 'active'
+           ORDER BY name
            LIMIT 200"#,
     )
     .bind(user.tenant_id())
@@ -443,13 +477,15 @@ async fn directory(
 
 // ---------- conversations ----------
 
-async fn ensure_user_exists(db: &Db, user_id: Uuid) -> ApiResult<()> {
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM auth.users WHERE id = $1)")
-            .bind(user_id)
-            .fetch_one(db)
-            .await
-            .map_err(map_db_error)?;
+async fn ensure_user_exists(db: &Db, tenant_id: Uuid, user_id: Uuid) -> ApiResult<()> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM auth.users WHERE id = $1 AND tenant_id = $2)",
+    )
+    .bind(user_id)
+    .bind(tenant_id)
+    .fetch_one(db)
+    .await
+    .map_err(map_db_error)?;
     if !exists {
         return Err(ApiError::Validation("user not found in your tenant".into()));
     }
@@ -473,7 +509,7 @@ async fn create_conversation(
                     "cannot create a direct conversation with yourself".into(),
                 ));
             }
-            ensure_user_exists(&db, other).await?;
+            ensure_user_exists(&db, user.tenant_id(), other).await?;
             // Reuse the existing direct conversation with exactly this pair.
             let existing: Option<Uuid> = sqlx::query_scalar(
                 r#"SELECT c.id FROM connect.conversations c
@@ -512,17 +548,16 @@ async fn create_conversation(
                 return Err(ApiError::Validation("group is too large".into()));
             }
             for m in &members {
-                ensure_user_exists(&db, *m).await?;
+                ensure_user_exists(&db, user.tenant_id(), *m).await?;
             }
-            let name = body.name.clone().map(|s| {
-                s.trim().chars().take(120).collect::<String>()
-            });
+            let name = body
+                .name
+                .clone()
+                .map(|s| s.trim().chars().take(120).collect::<String>());
             ("group", name, members)
         }
         _ => {
-            return Err(ApiError::Validation(
-                "kind must be direct or group".into(),
-            ));
+            return Err(ApiError::Validation("kind must be direct or group".into()));
         }
     };
 
@@ -580,6 +615,265 @@ async fn load_conversation(db: &Db, user: &AuthUser, id: Uuid) -> ApiResult<Conv
     .ok_or(ApiError::NotFound)
 }
 
+/// Kind and the caller's role in a conversation (None when not a member).
+async fn conversation_access(
+    db: &Db,
+    tenant_id: Uuid,
+    conv_id: Uuid,
+    user_id: Uuid,
+) -> ApiResult<(String, Option<String>)> {
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        r#"SELECT c.kind, m.role
+           FROM connect.conversations c
+           LEFT JOIN connect.conversation_members m
+             ON m.conversation_id = c.id AND m.user_id = $3
+           WHERE c.id = $1 AND c.tenant_id = $2"#,
+    )
+    .bind(conv_id)
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_optional(db)
+    .await
+    .map_err(map_db_error)?;
+    row.ok_or(ApiError::NotFound)
+}
+
+/// Group administration (rename, members, admin role) is owner-only and
+/// groups-only: direct chats are fixed pairs.
+async fn require_group_owner(db: &Db, user: &AuthUser, conv_id: Uuid) -> ApiResult<()> {
+    let (kind, role) = conversation_access(db, user.tenant_id(), conv_id, user.user_id()).await?;
+    if kind != "group" {
+        return Err(ApiError::Validation(
+            "only group conversations can be changed".into(),
+        ));
+    }
+    if role.as_deref() != Some("owner") {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(())
+}
+
+async fn rename_conversation(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ConversationUpdate>,
+) -> ApiResult<Json<ApiResponse<ConversationRow>>> {
+    require(&user, "connect.use")?;
+    let name: String = non_empty(&body.name, "name")?.chars().take(120).collect();
+    require_group_owner(&db, &user, id).await?;
+    sqlx::query(
+        "UPDATE connect.conversations SET name = $1, updated_at = now() WHERE id = $2 AND tenant_id = $3",
+    )
+    .bind(&name)
+    .bind(id)
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(
+        load_conversation(&db, &user, id).await?,
+    )))
+}
+
+async fn add_members(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<MembersAdd>,
+) -> ApiResult<Json<ApiResponse<ConversationRow>>> {
+    require(&user, "connect.use")?;
+    require_group_owner(&db, &user, id).await?;
+    let mut ids = body.user_ids;
+    ids.sort();
+    ids.dedup();
+    ids.retain(|m| *m != user.user_id());
+    if ids.is_empty() {
+        return Err(ApiError::Validation("user_ids is required".into()));
+    }
+    let current: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM connect.conversation_members WHERE conversation_id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    if current as usize + ids.len() > MAX_MEMBERS {
+        return Err(ApiError::Validation("group is too large".into()));
+    }
+    for m in &ids {
+        ensure_user_exists(&db, user.tenant_id(), *m).await?;
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    for m in &ids {
+        sqlx::query(
+            "INSERT INTO connect.conversation_members (tenant_id, conversation_id, user_id, role) \
+             VALUES ($1,$2,$3,'member') ON CONFLICT DO NOTHING",
+        )
+        .bind(user.tenant_id())
+        .bind(id)
+        .bind(m)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    }
+    sqlx::query(
+        "UPDATE connect.conversations SET updated_at = now() WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(
+        load_conversation(&db, &user, id).await?,
+    )))
+}
+
+async fn set_member_role(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path((id, member_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<MemberRoleUpdate>,
+) -> ApiResult<Json<ApiResponse<ConversationRow>>> {
+    require(&user, "connect.use")?;
+    if body.role != "owner" && body.role != "member" {
+        return Err(ApiError::Validation("role must be owner or member".into()));
+    }
+    require_group_owner(&db, &user, id).await?;
+    let target: Option<String> = sqlx::query_scalar(
+        "SELECT role FROM connect.conversation_members WHERE conversation_id = $1 AND user_id = $2 AND tenant_id = $3",
+    )
+    .bind(id)
+    .bind(member_id)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let target = target.ok_or(ApiError::NotFound)?;
+    // Never leave the group without an admin.
+    if body.role == "member" && target == "owner" {
+        let owners: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM connect.conversation_members WHERE conversation_id = $1 AND tenant_id = $2 AND role = 'owner'",
+        )
+        .bind(id)
+        .bind(user.tenant_id())
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if owners <= 1 {
+            return Err(ApiError::Conflict(
+                "there must be at least one group admin".into(),
+            ));
+        }
+    }
+    sqlx::query(
+        "UPDATE connect.conversation_members SET role = $1 WHERE conversation_id = $2 AND user_id = $3 AND tenant_id = $4",
+    )
+    .bind(&body.role)
+    .bind(id)
+    .bind(member_id)
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(
+        load_conversation(&db, &user, id).await?,
+    )))
+}
+
+/// Remove a member from a group. Admins remove anyone; every member can
+/// remove themselves (leave). Removing the last member drops the group, and
+/// the last admin cannot leave while others remain.
+async fn remove_member(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path((id, member_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require(&user, "connect.use")?;
+    let me = user.user_id();
+    let (kind, my_role) = conversation_access(&db, user.tenant_id(), id, me).await?;
+    if kind != "group" {
+        return Err(ApiError::Validation(
+            "only group conversations can be changed".into(),
+        ));
+    }
+    let my_role = my_role.ok_or(ApiError::NotFound)?;
+    let is_self = member_id == me;
+    if !is_self && my_role != "owner" {
+        return Err(ApiError::Forbidden);
+    }
+    let target_role: Option<String> = sqlx::query_scalar(
+        "SELECT role FROM connect.conversation_members WHERE conversation_id = $1 AND user_id = $2 AND tenant_id = $3",
+    )
+    .bind(id)
+    .bind(member_id)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let target_role = target_role.ok_or(ApiError::NotFound)?;
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM connect.conversation_members WHERE conversation_id = $1 AND tenant_id = $2 AND user_id <> $3",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .bind(member_id)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    if remaining == 0 {
+        // Last member gone: the empty group is dropped with its members.
+        sqlx::query("DELETE FROM connect.conversations WHERE id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(user.tenant_id())
+            .execute(&db)
+            .await
+            .map_err(map_db_error)?;
+        return Ok(Json(ApiResponse::new(
+            serde_json::json!({ "removed": true, "conversation_deleted": true }),
+        )));
+    }
+    if target_role == "owner" {
+        let other_owners: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM connect.conversation_members WHERE conversation_id = $1 AND tenant_id = $2 AND role = 'owner' AND user_id <> $3",
+        )
+        .bind(id)
+        .bind(user.tenant_id())
+        .bind(member_id)
+        .fetch_one(&db)
+        .await
+        .map_err(map_db_error)?;
+        if other_owners == 0 {
+            return Err(ApiError::Conflict(
+                "promote another member to group admin first".into(),
+            ));
+        }
+    }
+    sqlx::query(
+        "DELETE FROM connect.conversation_members WHERE conversation_id = $1 AND user_id = $2 AND tenant_id = $3",
+    )
+    .bind(id)
+    .bind(member_id)
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    sqlx::query(
+        "UPDATE connect.conversations SET updated_at = now() WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "removed": true, "conversation_deleted": false }),
+    )))
+}
+
 async fn list_conversations(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -604,7 +898,9 @@ async fn get_conversation(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<ConversationRow>>> {
     require(&user, "connect.use")?;
-    Ok(Json(ApiResponse::new(load_conversation(&db, &user, id).await?)))
+    Ok(Json(ApiResponse::new(
+        load_conversation(&db, &user, id).await?,
+    )))
 }
 
 // ---------- messages & attachments ----------
@@ -621,7 +917,15 @@ async fn send_message(
     if !matches!(kind.as_str(), "chat" | "mail") {
         return Err(ApiError::Validation("kind must be chat or mail".into()));
     }
-    validate_envelope_for(&db, &user, id, &body.envelope, MAX_MESSAGE_CIPHERTEXT, false).await?;
+    validate_envelope_for(
+        &db,
+        &user,
+        id,
+        &body.envelope,
+        MAX_MESSAGE_CIPHERTEXT,
+        false,
+    )
+    .await?;
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, MessageRow>(
         r#"INSERT INTO connect.messages (tenant_id, conversation_id, sender_user_id, kind, envelope)
@@ -636,12 +940,14 @@ async fn send_message(
     .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
-    sqlx::query("UPDATE connect.conversations SET updated_at = now() WHERE id = $1 AND tenant_id = $2")
-        .bind(id)
-        .bind(user.tenant_id())
-        .execute(&mut *tx)
-        .await
-        .map_err(map_db_error)?;
+    sqlx::query(
+        "UPDATE connect.conversations SET updated_at = now() WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
     tx.commit().await.map_err(map_db_error)?;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }
@@ -684,7 +990,15 @@ async fn send_attachment(
             "size_bytes out of range (max 512 KiB in v1)".into(),
         ));
     }
-    validate_envelope_for(&db, &user, id, &body.envelope, MAX_ATTACHMENT_CIPHERTEXT, true).await?;
+    validate_envelope_for(
+        &db,
+        &user,
+        id,
+        &body.envelope,
+        MAX_ATTACHMENT_CIPHERTEXT,
+        true,
+    )
+    .await?;
     let row = sqlx::query_as::<_, AttachmentRow>(
         r#"INSERT INTO connect.attachments (tenant_id, conversation_id, sender_user_id, envelope, size_bytes)
            VALUES ($1,$2,$3,$4,$5)
@@ -748,9 +1062,7 @@ async fn attachment_content(
 
 /// Meetings are deliberately not faked: no SFU/TURN provider is configured
 /// for this deployment, and transport-only WebRTC must not be labelled E2EE.
-async fn meeting_status(
-    user: AuthUser,
-) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+async fn meeting_status(user: AuthUser) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
     require(&user, "connect.use")?;
     Ok(Json(ApiResponse::new(serde_json::json!({
         "available": false,

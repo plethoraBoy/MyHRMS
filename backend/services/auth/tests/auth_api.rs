@@ -375,26 +375,23 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
     // A real tenant_admin login carries its whole seeded permission set:
     // grant_permission refuses permissions the caller lacks, and role
     // grants require the role's permissions to be a subset of the caller's.
+    // Read the seeded set from the database instead of hardcoding it, so the
+    // fixture stays correct as new permissions are granted to the role.
+    let admin_perms: Vec<String> = sqlx::query_scalar(
+        "SELECT rp.permission_code FROM auth.roles r
+         JOIN auth.role_permissions rp ON rp.role_id = r.id
+         WHERE r.name = 'tenant_admin' AND r.tenant_id IS NULL
+         ORDER BY rp.permission_code",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert!(!admin_perms.is_empty(), "tenant_admin role must be seeded");
     let admin_token = token_for(
         tenant,
         admin,
         &["tenant_admin"],
-        &[
-            "employee.view", "employee.create", "employee.update", "employee.status.manage",
-            "organization.manage", "leave.apply", "leave.view", "leave.approve", "audit.view",
-            "reports.export", "attendance.view", "attendance.correct", "attendance.approve",
-            "attendance.manage", "payroll.view", "payroll.manage", "payroll.process",
-            "payroll.approve", "payroll.settings", "recruitment.view", "recruitment.manage",
-            "recruitment.approve", "performance.view", "performance.manage", "performance.review",
-            "learning.view", "learning.manage", "expense.view", "expense.submit",
-            "expense.approve", "expense.manage", "servicedesk.view", "servicedesk.submit",
-            "servicedesk.manage", "onboarding.view", "onboarding.manage", "auth.access.manage",
-            "asset.view", "asset.manage", "workforce.view", "workforce.manage",
-            "engagement.view", "engagement.manage", "benefits.view", "benefits.manage",
-            "documents.view", "documents.manage", "ai.use", "notification.view",
-            "notification.manage", "leave.holidays.manage", "leave.balance.adjust",
-            "projects.view", "projects.manage",
-        ],
+        &admin_perms.iter().map(String::as_str).collect::<Vec<_>>(),
     );
     let employee_token = token_for(tenant, employee, &["employee"], &["leave.apply"]);
 
@@ -407,7 +404,7 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"].as_array().unwrap().len(), 2);
+    assert_eq!(body["data"]["data"].as_array().unwrap().len(), 2);
 
     let (status, _) = send_json(
         app(db.clone()),
@@ -463,7 +460,7 @@ async fn access_management_grants_extra_permissions_into_the_next_login(db: PgPo
         None,
     )
     .await;
-    let row = users["data"]
+    let row = users["data"]["data"]
         .as_array()
         .unwrap()
         .iter()
@@ -593,7 +590,7 @@ async fn authenticated_requests_are_routed_to_the_tenant_database(db: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let emails: Vec<String> = body["data"]
+    let emails: Vec<String> = body["data"]["data"]
         .as_array()
         .unwrap()
         .iter()

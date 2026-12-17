@@ -36,7 +36,7 @@ no drift). Aggregate at gateway `/openapi.json` includes merged-crate specs.
 ## Database ownership
 
 Unchanged: one server; `admin_hrms` = platform control plane (no tenant
-business content); `<slug>_hrms` per tenant via `shared_postgres` provisioning
+business content); `<slug>_tenant_hrms` per tenant via `shared_postgres` provisioning
 default. Domain tables keep their existing schemas (see git history /
 FEATURE_MATRIX). No migration was added for consolidation. Rollback =
 redeploy prior images, schema untouched (docs/implementation guides removed

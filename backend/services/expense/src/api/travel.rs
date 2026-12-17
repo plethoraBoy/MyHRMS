@@ -171,8 +171,11 @@ pub(super) async fn set_travel_status(
                 .await
                 .is_some_and(|manager_user| manager_user == user.user_id());
     match body.status.as_str() {
-        // Completing records the actual cost, so it needs the same approver as approval.
-        "approved" | "rejected" | "completed" if !is_approver => return Err(ApiError::Forbidden),
+        "approved" | "rejected" if !is_approver => return Err(ApiError::Forbidden),
+        // Completing records the trip's actual cost: the traveller owns those
+        // numbers, an approver may also close it out on their behalf.
+        // Approval itself stays approver-only.
+        "completed" if !is_owner && !is_approver => return Err(ApiError::Forbidden),
         "submitted" | "cancelled" if !is_owner && !is_approver => {
             return Err(ApiError::Forbidden);
         }

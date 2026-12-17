@@ -18,3 +18,4 @@
 | [TESTING.md](TESTING.md) | Test layers, commands, manual E2E |
 | [SCOPE.md](SCOPE.md) / [PRODUCT_INVENTORY.md](PRODUCT_INVENTORY.md) | Product scope and inventory |
 | [UX_AUDIT.md](UX_AUDIT.md) | Interface audit notes |
+| [audit/](audit/SYSTEM_AUDIT.md) | 2026-12-17 full audit: system, database, security, architecture, performance, UI/UX, feature gaps, roadmap, progress |

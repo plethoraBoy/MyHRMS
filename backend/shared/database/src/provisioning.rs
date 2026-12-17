@@ -394,11 +394,11 @@ async fn create_tenant_database(
             .map_err(|e| e.to_string())?;
     let sql = if role_exists {
         format!(
-            "ALTER ROLE \"{role}\" WITH LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE"
+            "ALTER ROLE \"{role}\" WITH LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 50"
         )
     } else {
         format!(
-            "CREATE ROLE \"{role}\" WITH LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE"
+            "CREATE ROLE \"{role}\" WITH LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 50"
         )
     };
     sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -488,19 +488,17 @@ pub(crate) async fn provision_server(
         .map_err(|e| e.to_string())?
         {
             Some(id) => id,
-            None => {
-                sqlx::query_scalar(
-                    "INSERT INTO shared.database_servers (tenant_id, provider, host, port, status)
+            None => sqlx::query_scalar(
+                "INSERT INTO shared.database_servers (tenant_id, provider, host, port, status)
                      VALUES ($1, $2, $3, $4, 'provisioning') RETURNING id",
-                )
-                .bind(tenant_id)
-                .bind(&provider)
-                .bind(&ep.host)
-                .bind(ep.port)
-                .fetch_one(master)
-                .await
-                .map_err(|e| e.to_string())?
-            }
+            )
+            .bind(tenant_id)
+            .bind(&provider)
+            .bind(&ep.host)
+            .bind(ep.port)
+            .fetch_one(master)
+            .await
+            .map_err(|e| e.to_string())?,
         };
         sqlx::query(
             "UPDATE shared.database_servers SET status='provisioning', provider=$2, updated_at=now() WHERE id=$1",

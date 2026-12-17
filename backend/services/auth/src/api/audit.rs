@@ -12,7 +12,22 @@ pub(super) async fn audit(
     user: AuthUser,
     Extension(db): Extension<Db>,
     axum::extract::Query(query): axum::extract::Query<AuditQuery>,
-) -> ApiResult<Json<ApiResponse<Vec<(Option<Uuid>, String, String, DateTime<Utc>, Option<Uuid>, Option<String>, Option<String>, serde_json::Value)>>>> {
+) -> ApiResult<
+    Json<
+        ApiResponse<
+            Vec<(
+                Option<Uuid>,
+                String,
+                String,
+                DateTime<Utc>,
+                Option<Uuid>,
+                Option<String>,
+                Option<String>,
+                serde_json::Value,
+            )>,
+        >,
+    >,
+> {
     hrms_security::require(&user, "audit.view")?;
     let (page, per_page) = query.page.validated()?;
     let total: i64 = sqlx::query_scalar(

@@ -16,6 +16,11 @@
   all domain schemas. Routing: signed JWT `tid` → `TenantPools` →
   `pool_for_tenant`; suspended tenants are refused, unmapped tenants fail
   closed outside explicit legacy mode.
+  The default provider is `shared_postgres`: one shared PostgreSQL server
+  hosts every tenant database, each with a dedicated least-privilege role and
+  encrypted credentials. Dedicated servers per organization (RDS, Azure,
+  GCP, self-hosted) remain a future option behind the same provider
+  abstraction; they are not part of the current scope.
 - **Redis**: gateway rate limiting only (with per-instance fallback).
 
 ## Schema ownership (per database, one ordered migration history)

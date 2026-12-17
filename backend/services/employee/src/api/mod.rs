@@ -28,9 +28,6 @@ pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     Router::new()
         .route("/api/v1/employees/openapi.json", get(health::openapi_docs))
-
-
-
         .route(
             "/api/v1/employees",
             post(employees::create_employee).get(employees::list_employees),

@@ -1,5 +1,7 @@
-# Starts every HRMS backend service detached with logs in .logs/.
+# Starts every HRMS backend deployable detached with logs in .logs/.
 # Usage: powershell -File scripts/dev-backend.ps1
+# The HR domains (employee, leave, attendance, payroll, ...) are internal
+# modules of the merged binaries below - they are not separate processes.
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $logDir = Join-Path $root ".logs"
@@ -13,28 +15,28 @@ Get-Content (Join-Path $root ".env") | ForEach-Object {
 $env:DATABASE_URL = "postgres://$($vars.POSTGRES_USER):$($vars.POSTGRES_PASSWORD)@localhost:$($vars.POSTGRES_PORT)/$($vars.POSTGRES_DB)"
 foreach ($key in @(
     "JWT_SECRET", "JWT_ISSUER", "ACCESS_TOKEN_TTL_SECONDS", "INTERNAL_SERVICE_TOKEN",
-    "REDIS_URL", "CORS_ORIGINS", "HRMS_SECRET_KEY", "AUTH_URL", "ORG_URL", "EMPLOYEE_URL", "LEAVE_URL", "NOTIFICATION_URL",
-    "ATTENDANCE_URL", "PAYROLL_URL", "RECRUITMENT_URL", "PERFORMANCE_URL", "LEARNING_URL", "EXPENSE_URL", "SERVICEDESK_URL", "ONBOARDING_URL", "GATEWAY_ADDR", "AUTH_ADDR", "ORG_ADDR", "EMPLOYEE_ADDR",
-    "LEAVE_ADDR", "NOTIFICATION_ADDR", "ATTENDANCE_ADDR", "PAYROLL_ADDR", "RECRUITMENT_ADDR", "PERFORMANCE_ADDR", "LEARNING_ADDR", "EXPENSE_ADDR", "SERVICEDESK_ADDR", "ONBOARDING_ADDR"
+    "REDIS_URL", "CORS_ORIGINS", "HRMS_SECRET_KEY", "AUTH_URL", "ORG_URL",
+    "PLATFORM_TENANT_SLUG", "TENANT_DB_PROVIDER"
 )) {
     if ($vars.ContainsKey($key)) { Set-Item "env:$key" $vars[$key] }
 }
 
+# Same ports as docker-compose.yml, so the gateway's upstream defaults and
+# the frontend's NEXT_PUBLIC_API_BASE_URL keep working.
 $services = @(
-    @{ name = "auth"; crate = "hrms-auth" },
-    @{ name = "organization"; crate = "hrms-organization" },
-    @{ name = "employee"; crate = "hrms-employee" },
-    @{ name = "leave"; crate = "hrms-leave" },
-    @{ name = "notification"; crate = "hrms-notification" },
-    @{ name = "attendance"; crate = "hrms-attendance" },
-    @{ name = "payroll"; crate = "hrms-payroll" },
-    @{ name = "recruitment"; crate = "hrms-recruitment" },
-    @{ name = "performance"; crate = "hrms-performance" },
-    @{ name = "learning"; crate = "hrms-learning" },
-    @{ name = "expense"; crate = "hrms-expense" },
-    @{ name = "servicedesk"; crate = "hrms-servicedesk" },
-    @{ name = "onboarding"; crate = "hrms-onboarding" },
-    @{ name = "gateway"; crate = "hrms-gateway" }
+    @{ name = "auth"; crate = "hrms-auth"; addr = "0.0.0.0:8081" },
+    @{ name = "organization"; crate = "hrms-organization"; addr = "0.0.0.0:8082" },
+    @{ name = "people-workforce"; crate = "hrms-people-workforce"; addr = "0.0.0.0:8083" },
+    @{ name = "communications"; crate = "hrms-communications"; addr = "0.0.0.0:8085" },
+    @{ name = "finance-payroll"; crate = "hrms-finance-payroll"; addr = "0.0.0.0:8087" },
+    @{ name = "talent-hiring"; crate = "hrms-talent-hiring"; addr = "0.0.0.0:8088" },
+    @{ name = "work-management"; crate = "hrms-work-management"; addr = "0.0.0.0:8094" },
+    @{ name = "school-core"; crate = "hrms-school-core"; addr = "0.0.0.0:8095" },
+    @{ name = "school-student"; crate = "hrms-school-student"; addr = "0.0.0.0:8096" },
+    @{ name = "school-health"; crate = "hrms-school-health"; addr = "0.0.0.0:8097" },
+    @{ name = "school-pharmacy"; crate = "hrms-school-pharmacy"; addr = "0.0.0.0:8098" },
+    @{ name = "school-reporting"; crate = "hrms-school-reporting"; addr = "0.0.0.0:8099" },
+    @{ name = "gateway"; crate = "hrms-gateway"; addr = "0.0.0.0:8080" }
 )
 
 foreach ($service in $services) {
@@ -43,12 +45,15 @@ foreach ($service in $services) {
         Write-Output "$($service.name): already running (pid $($existing.Id -join ','))"
         continue
     }
+    # Each deployable needs its own bind address; the others inherit .env.
+    $env:BIND_ADDR = $service.addr
     Start-Process -FilePath "cargo" `
         -ArgumentList @("run", "-q", "-p", $service.crate) `
         -WorkingDirectory (Join-Path $root "backend") `
         -RedirectStandardOutput (Join-Path $logDir "$($service.name).out.log") `
         -RedirectStandardError (Join-Path $logDir "$($service.name).err.log") `
         -WindowStyle Hidden
-    Write-Output "$($service.name): starting"
+    Write-Output "$($service.name): starting on $($service.addr)"
 }
+Remove-Item Env:BIND_ADDR
 Write-Output "Logs: $logDir"

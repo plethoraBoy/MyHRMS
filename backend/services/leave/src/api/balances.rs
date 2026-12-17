@@ -65,6 +65,8 @@ pub(super) struct OpeningBalanceParams {
     pub accrual_per_year: Decimal,
     pub carry_forward_max: Option<Decimal>,
     pub joining_date: Option<chrono::NaiveDate>,
+    /// The leave type accrues monthly: no annual opening, carry-forward only.
+    pub monthly_accrual: bool,
 }
 
 pub(super) async fn ensure_opening_balance(
@@ -79,6 +81,7 @@ pub(super) async fn ensure_opening_balance(
         accrual_per_year,
         carry_forward_max,
         joining_date,
+        monthly_accrual,
     } = params;
     let previous: Option<Decimal> = sqlx::query_scalar(
         r#"SELECT balance_days FROM leave.leave_balances
@@ -97,6 +100,7 @@ pub(super) async fn ensure_opening_balance(
         year,
         carry_forward_max,
         previous,
+        monthly_accrual,
     );
     sqlx::query(
         r#"INSERT INTO leave.leave_balances
@@ -145,8 +149,8 @@ pub(super) async fn adjust_balance(
     // Resolve the employee (and joining date for a possible opening row)
     // before opening the transaction: never hold locks across HTTP calls.
     let employee = resolve_employee_by_id(&clients, tenant, body.employee_id).await?;
-    let type_row: Option<(Decimal, Option<Decimal>)> = sqlx::query_as(
-        r#"SELECT accrual_per_year, carry_forward_max_days FROM leave.leave_types
+    let type_row: Option<(Decimal, Option<Decimal>, Option<Decimal>)> = sqlx::query_as(
+        r#"SELECT accrual_per_year, carry_forward_max_days, accrual_days_per_month FROM leave.leave_types
            WHERE id = $1 AND (tenant_id IS NULL OR tenant_id = $2)"#,
     )
     .bind(body.leave_type_id)
@@ -154,7 +158,7 @@ pub(super) async fn adjust_balance(
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    let (accrual, carry_max) = type_row.ok_or(ApiError::NotFound)?;
+    let (accrual, carry_max, monthly_accrual) = type_row.ok_or(ApiError::NotFound)?;
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
     if let Some(cached) = idempotency::get(&mut *tx, tenant, "leave.balance.adjust", &key).await? {
@@ -170,6 +174,7 @@ pub(super) async fn adjust_balance(
             accrual_per_year: accrual,
             carry_forward_max: carry_max,
             joining_date: employee.joining_date,
+            monthly_accrual: monthly_accrual.is_some_and(|days| days > Decimal::ZERO),
         },
     )
     .await?;
