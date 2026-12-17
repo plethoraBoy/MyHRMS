@@ -237,6 +237,7 @@ export function AttendanceView() {
           <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
             {[
               { label: "Worked", value: duration(totals?.worked_minutes ?? 0) },
+              { label: "Overtime", value: duration(totals?.overtime_minutes ?? 0) },
               { label: "Present", value: String(totals?.present_days ?? 0) },
               { label: "Half days", value: String(totals?.half_days ?? 0) },
               { label: "Absent", value: String(totals?.absent_days ?? 0) },

@@ -169,6 +169,7 @@ export interface AttendanceSummary {
   records: AttendanceRecord[];
   totals: {
     worked_minutes: number;
+    overtime_minutes: number;
     present_days: number;
     half_days: number;
     absent_days: number;

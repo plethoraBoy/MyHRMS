@@ -220,12 +220,16 @@ pub(super) async fn summary(
     .ok_or(ApiError::Internal)?;
 
     // Totals over the whole month computed in SQL: the previous version
-    // fetched every raw row into Rust just to sum it.
-    let totals: (i64, i64, i64, i64) = sqlx::query_as(
+    // fetched every raw row into Rust just to sum it. Overtime is the sum of
+    // each day's excess over the scheduled shift length.
+    let attendance_policy = load_policy(&db, user.tenant_id()).await?;
+    let shift = policy::shift_minutes(&attendance_policy);
+    let totals: (i64, i64, i64, i64, i64) = sqlx::query_as(
         r#"SELECT COALESCE(sum(worked_minutes), 0)::bigint,
                   count(*) FILTER (WHERE status = 'present'),
                   count(*) FILTER (WHERE status = 'half_day'),
-                  count(*) FILTER (WHERE status = 'absent')
+                  count(*) FILTER (WHERE status = 'absent'),
+                  COALESCE(sum(GREATEST(worked_minutes - $7, 0)), 0)::bigint
            FROM att.attendance_records
            WHERE tenant_id = $1
              AND ($2::boolean = true OR employee_id = ANY($3))
@@ -238,6 +242,7 @@ pub(super) async fn summary(
     .bind(query.employee_id)
     .bind(start)
     .bind(end)
+    .bind(shift)
     .fetch_one(&db)
     .await
     .map_err(map_db_error)?;
@@ -265,12 +270,13 @@ pub(super) async fn summary(
     .await
     .map_err(map_db_error)?;
 
-    let (total_minutes, present_days, half_days, absent_days) = totals;
+    let (total_minutes, present_days, half_days, absent_days, overtime) = totals;
     Ok(Json(ApiResponse::new(serde_json::json!({
         "month": month,
         "records": rows,
         "totals": {
             "worked_minutes": total_minutes,
+            "overtime_minutes": overtime,
             "present_days": present_days,
             "half_days": half_days,
             "absent_days": absent_days,

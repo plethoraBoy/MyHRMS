@@ -46,6 +46,21 @@ pub fn worked_minutes(
     (check_out - check_in).num_minutes().max(0)
 }
 
+/// Scheduled shift length in minutes; overnight shifts (end before start)
+/// wrap past midnight. Equal times mean no scheduled shift (length 0).
+pub fn shift_minutes(policy: &Policy) -> i64 {
+    let minutes = policy
+        .shift_end
+        .signed_duration_since(policy.shift_start)
+        .num_minutes();
+    if minutes < 0 { minutes + 24 * 60 } else { minutes }
+}
+
+/// Minutes worked beyond the scheduled shift; 0 while within it.
+pub fn overtime_minutes(policy: &Policy, worked: i64) -> i64 {
+    (worked - shift_minutes(policy)).max(0)
+}
+
 pub fn validate_times(
     in_at: Option<chrono::DateTime<chrono::Utc>>,
     out_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -101,5 +116,32 @@ mod tests {
         assert!(!validate_times(Some(end), Some(start)));
         assert!(validate_times(None, Some(end)));
         let _: DateTime<Utc> = start;
+    }
+
+    #[test]
+    fn shift_length_handles_overnight_and_empty_shifts() {
+        let policy = Policy::default(); // 09:30 -> 18:30
+        assert_eq!(shift_minutes(&policy), 540);
+        let overnight = Policy {
+            shift_start: t(22, 0),
+            shift_end: t(6, 0),
+            ..Policy::default()
+        };
+        assert_eq!(shift_minutes(&overnight), 480);
+        let empty = Policy {
+            shift_start: t(9, 0),
+            shift_end: t(9, 0),
+            ..Policy::default()
+        };
+        assert_eq!(shift_minutes(&empty), 0);
+    }
+
+    #[test]
+    fn overtime_only_counts_beyond_the_shift() {
+        let policy = Policy::default(); // 9h shift
+        assert_eq!(overtime_minutes(&policy, 480), 0);
+        assert_eq!(overtime_minutes(&policy, 540), 0);
+        assert_eq!(overtime_minutes(&policy, 600), 60);
+        assert_eq!(overtime_minutes(&policy, 0), 0);
     }
 }

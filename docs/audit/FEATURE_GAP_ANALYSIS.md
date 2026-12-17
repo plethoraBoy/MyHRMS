@@ -30,7 +30,7 @@ IMPROVEMENT = works but below standard.
 | Organization masters: companies, departments, locations, designations, positions | COMPLETE | locations/designations gateway route was BROKEN → fixed |
 | Employee lifecycle, history, transfer, separation, import/export, custom fields, bulk ops | COMPLETE | 3 integration suites |
 | Leave: apply/approve/cancel, balances, holidays, working days, carry-forward, HR adjustments, delegation | PARTIAL | daily operations complete; **monthly accrual and half-day leave added 2026-12-17/18** (idempotent ledger, per-type cap, worker + API; single-day half-day counts 0.5 with UI). Still missing: expiry, partial-day on multi-day ranges, encashment, multi-level chains |
-| Attendance: check-in/out, policy, corrections, summaries | PARTIAL | no shifts/rosters, timesheets, overtime calculation |
+| Attendance: check-in/out, policy, corrections, summaries | PARTIAL | overtime is now computed per day in the monthly summary (2026-12-18). Still missing: shift rosters, timesheets, overtime approval/rates |
 | Payroll: components, salaries, runs (process/approve/finalize/reverse), payslips, benefits, statutory config | PARTIAL | no country statutory engines, no bank/accounting exports (a CSV register per run was added 2026-12-18), no reconciliation; maker-checker present via separate permissions. Payslip generation was broken at runtime (period year bound to employee_id) and is fixed. |
 | Recruitment: requisitions, candidates, stages, interviews, offers | COMPLETE | no external job-board publishing |
 | Performance: cycles, goals, competencies, reviews, feedback, engagement, skills, succession | COMPLETE | |
