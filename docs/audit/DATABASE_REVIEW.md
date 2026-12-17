@@ -139,7 +139,7 @@ Priorities reflect risk × value. Each is a separate new migration.
 | 6 | High | next | `UNIQUE (tenant_id, case_number)` on `school.op_cases` (dedupe first); active-enrollment uniqueness |
 | 7 | High | next | Stock consistency trigger for `school` pharmacy quantities + non-negative CHECKs |
 | 8 | Medium | next | FKs from plan/module references after orphan cleanup |
-| 9 | Medium | next | Cross-tenant role-assignment guard trigger |
+| 9 | Medium | `0072_cross_tenant_and_duplicate_guards.sql` | **Implemented this pass** (cross-tenant role-assignment trigger, open asset-assignment unique, active device fingerprint unique) |
 | 10 | Low | next | Drop `holidays_tenant_date_idx`, `designations_tenant_idx` |
 | 11 | Low | next | CHECK constraints on platform status columns; currency normalization |
 

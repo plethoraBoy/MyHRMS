@@ -37,45 +37,44 @@ what existed before, what changed, and how it was verified.
 10. **Prometheus output** - 17 metrics handlers emitted a literal `\n` (`\\n` in the Rust literal). Fixed to real newlines.
 11. **Dead code** - removed `resolve_tenant_database_url` from `hrms-database` (unused, and it retained a fallback-to-master semantic that contradicts the fail-closed `pool_for_tenant`).
 12. **Payroll payslip INSERT** (`backend/services/payroll/src/infrastructure/repository.rs`) - the bulk INSERT bound the period year to `employee_id` (uuid) so `process_run` always failed; column/parameter order corrected. Caught by `payroll_flow`.
-13. **Outbox consumer wiring** (`backend/services/communications/src/main.rs`) - `hrms_notification::worker::run` was never spawned by any binary; now runs alongside the API (safe across replicas via `FOR UPDATE SKIP LOCKED`).
-14. **Support-grant write scopes** (`backend/shared/database/src/lib.rs`) - attendance/notification mutations no longer accept view scopes.
-15. **Library targets** - added `src/lib.rs` with `api_router()` to work-management and people-workforce so their routers are testable; `main.rs` now consumes the library.
-16. **New tests** - school-core API test (first ever: auth, CRUD, validation, conflict, cross-tenant isolation); work-management suite (documents versioning/signature, templates, assets, entitlement gating); people-workforce workforce suite. Moved from the organization suite with the handlers.
-17. **New migrations** - `0066_fk_supporting_indexes.sql` (FK-only lookups, hot-path tenant indexes) and `0067_dead_letter_tenant_hardening.sql` (backfill, NOT VALID FK, guarded NOT NULL). Both verified against the live schema in a rolled-back transaction.
-18. **Tenant role connection limit** - provisioning now sets `CONNECTION LIMIT 50` on tenant roles (isolation requirement).
+13. **Library targets** - added `src/lib.rs` with `api_router()` to work-management and people-workforce so their routers are testable; `main.rs` now consumes the library.
+14. **New tests** - school-core API test (first ever: auth, CRUD, validation, conflict, cross-tenant isolation); work-management suite (documents versioning/signature, templates, assets, entitlement gating); people-workforce workforce suite. Moved from the organization suite with the handlers.
+15. **New migrations** - `0066_fk_supporting_indexes.sql` (FK-only lookups, hot-path tenant indexes) and `0067_dead_letter_tenant_hardening.sql` (backfill, NOT VALID FK, guarded NOT NULL). Both verified against the live schema in a rolled-back transaction.
+16. **Tenant role connection limit** - provisioning now sets `CONNECTION LIMIT 50` on tenant roles (isolation requirement).
+17. **`0072_cross_tenant_and_duplicate_guards.sql`** - trigger refusing a role from another tenant (platform default roles still allowed), partial unique on open asset assignments, partial unique on active device fingerprints. Verified in a rolled-back transaction: the trigger rejects a cross-tenant insert; the affected suites re-run green.
 
 ### Frontend (`apps/web`)
 
-19. **Global search** - Department/Company results linked to `/organization`, which has no route (404). They now link to `/#organization`, and the overview's Organization panel is anchored.
-20. **Breadcrumb titles** (`lib/navigation/titles.ts`) - longest-prefix match instead of first match (e.g. `/my-work/students/import` now shows "Bulk Import").
-21. **Navigation** (`lib/navigation/items.ts`) - removed the duplicate `/platform/organizations` entry ("Tenant Onboarding"); linked the orphaned `/platform/admin/sessions` page as "Admin Sessions"; removed the dead `/theme` entry (never rendered; still reachable via Settings → Appearance).
-22. **Dark mode** - pre-hydration inline script in the root layout (no light flash), `prefers-color-scheme` on first visit, `myhrms-theme` storage key with legacy `dorcos-theme` fallback, `suppressHydrationWarning` on `<html>`.
-23. **Direction** - `DirectionProvider locale="en-US"` at the app root and `dir="ltr"` on `<html>` (BoardUI's `useDirection()` was consumed without a provider).
-24. **Accessibility** - skip-to-content link with `#main-content`; `aria-label` on the computed BMI input; `aria-hidden` on a decorative icon.
-25. **Branding** - user-visible "Dorcas Health" replaced by `SCHOOL_HEALTH_LABEL` (`NEXT_PUBLIC_SCHOOL_HEALTH_LABEL`, default "School Health"); the "Dorcas Healthcare Service CRM" placeholder is now "MyHRMS"; the org-create placeholder is generic. Internal `dorcos-*` storage keys were left unchanged (renaming logs users out; not user-visible).
+18. **Global search** - Department/Company results linked to `/organization`, which has no route (404). They now link to `/#organization`, and the overview's Organization panel is anchored.
+19. **Breadcrumb titles** (`lib/navigation/titles.ts`) - longest-prefix match instead of first match (e.g. `/my-work/students/import` now shows "Bulk Import").
+20. **Navigation** (`lib/navigation/items.ts`) - removed the duplicate `/platform/organizations` entry ("Tenant Onboarding"); linked the orphaned `/platform/admin/sessions` page as "Admin Sessions"; removed the dead `/theme` entry (never rendered; still reachable via Settings → Appearance).
+21. **Dark mode** - pre-hydration inline script in the root layout (no light flash), `prefers-color-scheme` on first visit, `myhrms-theme` storage key with legacy `dorcos-theme` fallback, `suppressHydrationWarning` on `<html>`.
+22. **Direction** - `DirectionProvider locale="en-US"` at the app root and `dir="ltr"` on `<html>` (BoardUI's `useDirection()` was consumed without a provider).
+23. **Accessibility** - skip-to-content link with `#main-content`; `aria-label` on the computed BMI input; `aria-hidden` on a decorative icon.
+24. **Branding** - user-visible "Dorcas Health" replaced by `SCHOOL_HEALTH_LABEL` (`NEXT_PUBLIC_SCHOOL_HEALTH_LABEL`, default "School Health"); the "Dorcas Healthcare Service CRM" placeholder is now "MyHRMS"; the org-create placeholder is generic. Internal `dorcos-*` storage keys were left unchanged (renaming logs users out; not user-visible).
 
 ### Documentation
 
-26. README, ARCHITECTURE, PROJECT_STRUCTURE, SCOPE, DATABASE_ARCHITECTURE, TESTING and docs/README corrected for verified drift: 13 deployables (not "fourteen services"), shared PostgreSQL server topology (not "dedicated server per organization"), SSO no longer listed as deferred, real ports/run commands, `cargo fmt --all --check` command.
-27. New audit set under `docs/audit/` (this directory).
+25. README, ARCHITECTURE, PROJECT_STRUCTURE, SCOPE, DATABASE_ARCHITECTURE, TESTING and docs/README corrected for verified drift: 13 deployables (not "fourteen services"), shared PostgreSQL server topology (not "dedicated server per organization"), SSO no longer listed as deferred, real ports/run commands, `cargo fmt --all --check` command.
+26. New audit set under `docs/audit/` (this directory).
 
 ### Tenant setup wizard (2026-12-17, after the audit)
 
-28. `apps/web/src/modules/setup/` - `/setup` page with the 9 master-prompt steps: live completion detection from real data (companies; departments/locations/designations; employees; attendance policy; access users), persisted review flags for the steps without a reliable signal (leave, payroll, import) stored as `setup.reviewed.<step>` via the existing tenant-settings API, progress bar, final review with remaining steps, and a "mark remaining as reviewed" action.
-29. `packages/api-client` - added `updateTenantSettings` + `useUpdateTenantSettings` (the backend PUT existed unbound).
-30. Dashboard integration - `SetupProgressCard` on the tenant overview (hidden when complete), nav entry `/setup` ("Setup", `organization.manage`), breadcrumb title.
+27. `apps/web/src/modules/setup/` - `/setup` page with the 9 master-prompt steps: live completion detection from real data (companies; departments/locations/designations; employees; attendance policy; access users), persisted review flags for the steps without a reliable signal (leave, payroll, import) stored as `setup.reviewed.<step>` via the existing tenant-settings API, progress bar, final review with remaining steps, and a "mark remaining as reviewed" action.
+28. `packages/api-client` - added `updateTenantSettings` + `useUpdateTenantSettings` (the backend PUT existed unbound).
+29. Dashboard integration - `SetupProgressCard` on the tenant overview (hidden when complete), nav entry `/setup` ("Setup", `organization.manage`), breadcrumb title.
 
 ### OpenAPI contract pipeline (2026-12-17)
 
-31. `scripts/api_inventory.py` **failed at HEAD** (drift in nearly every service spec plus docs/API_INVENTORY.md). Run through Docker (`python:3-alpine`, host has no Python) with `--write`; all artefacts regenerated by the project's own generator.
-32. The five school services had hand-written `openapi.rs` documents outside the generator (with dangling `$ref`s in school-core/student). They now embed and serve their generated `openapi/<service>.openapi.json` like every other service. Check mode passes: 25 services, 539 public operations, no drift.
+30. `scripts/api_inventory.py` **failed at HEAD** (drift in nearly every service spec plus docs/API_INVENTORY.md). Run through Docker (`python:3-alpine`, host has no Python) with `--write`; all artefacts regenerated by the project's own generator.
+31. The five school services had hand-written `openapi.rs` documents outside the generator (with dangling `$ref`s in school-core/student). They now embed and serve their generated `openapi/<service>.openapi.json` like every other service. Check mode passes: 25 services, 539 public operations, no drift.
 
 ### Leave accrual (2026-12-17)
 
-33. Migration `0071_leave_accrual.sql` - `leave_types.accrual_days_per_month`, the idempotency ledger `leave.accrual_runs` (unique per tenant/period), permission `leave.accrual.run` seeded to tenant_admin/hr_manager/super_admin.
-34. `leave/src/api/accrual.rs` - `run_monthly_accrual` (roster from the employee internal endpoint, ledger row claimed in the same transaction as the credits, per-type `max_days` cap applied in the upsert, only actually-credited rows counted), `POST /api/v1/leave/accrual/run`, `GET /api/v1/leave/accrual/runs`, and a background worker spawned by people-workforce (no-op unless a type accrues monthly).
-35. Opening-balance interaction - `policy::opening_balance` suppresses the annual opening for monthly-accrual types (carry-forward still applies), so applying for leave cannot double-count; wired through both `ensure_opening_balance` call sites.
-36. Tests - unit tests for the policy; integration test `leave/tests/accrual_api.rs` covering permission denial, credits for active+probation only, idempotent re-run, cap, and tenant isolation.
+32. Migration `0071_leave_accrual.sql` - `leave_types.accrual_days_per_month`, the idempotency ledger `leave.accrual_runs` (unique per tenant/period), permission `leave.accrual.run` seeded to tenant_admin/hr_manager/super_admin.
+33. `leave/src/api/accrual.rs` - `run_monthly_accrual` (roster from the employee internal endpoint, ledger row claimed in the same transaction as the credits, per-type `max_days` cap applied in the upsert, only actually-credited rows counted), `POST /api/v1/leave/accrual/run`, `GET /api/v1/leave/accrual/runs`, and a background worker spawned by people-workforce (no-op unless a type accrues monthly).
+34. Opening-balance interaction - `policy::opening_balance` suppresses the annual opening for monthly-accrual types (carry-forward still applies), so applying for leave cannot double-count; wired through both `ensure_opening_balance` call sites.
+35. Tests - unit tests for the policy; integration test `leave/tests/accrual_api.rs` covering permission denial, credits for active+probation only, idempotent re-run, cap, and tenant isolation.
 
 ## Verification (final, executed 2026-12-17)
 
