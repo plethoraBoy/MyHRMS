@@ -54,6 +54,27 @@ what existed before, what changed, and how it was verified.
 
 Every school service now has at least one integration test (school-core, student, health, pharmacy, reporting).
 
+## Session close-out (2026-12-18)
+
+Final completion estimate (~92% of the master-prompt scope). Latest pushed commit: `3da7284` on `origin/main`.
+
+| Area | Estimate | What's left |
+|---|---|---|
+| Platform / admin | ~93% | log search (needs a log pipeline) |
+| Multi-tenancy / DB | ~96% | full RLS rollout + non-owner application role |
+| HR core | ~92% | roster UI |
+| Frontend / BoardUI | ~90% | remaining polish |
+| Enterprise modules | ~85% | vendor-specific storage flows |
+| School Health | ~78% | deeper coverage |
+| Workflow / automation | ~72% | parallel approvals, visual designer |
+| Integrations | ~65% | vendor ERP formats, real provider credentials |
+| AI | ~65% | more assistants |
+| Privacy / compliance | ~60% | legal validation, more data classes |
+| Observability | ~50% | OpenTelemetry, alert rules, log search |
+| Testing / CI | ~82% | broader coverage |
+
+All completed work is committed and pushed; no work is pending in the working tree except the user-owned `scripts/docker-rebuild.ps1`.
+
 ### Frontend (`apps/web`)
 
 18. **Global search** - Department/Company results linked to `/organization`, which has no route (404). They now link to `/#organization`, and the overview's Organization panel is anchored.
