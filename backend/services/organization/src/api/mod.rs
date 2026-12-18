@@ -18,12 +18,14 @@ mod platform_organizations;
 use platform_infrastructure::*;
 use platform_organizations::*;
 
+mod accounting;
 mod ai;
 mod billing;
 mod builders;
 mod module_management;
 mod modules;
 mod privacy;
+pub use privacy::retention_tick;
 mod search;
 mod settings;
 mod support;
@@ -112,7 +114,7 @@ fn platform_permission_for(method: &axum::http::Method, path: &str) -> &'static 
                 "platform.infrastructure.manage"
             }
         }
-        "invoices" | "subscriptions" => {
+        "invoices" | "subscriptions" | "accounting" => {
             if read {
                 "platform.billing.view"
             } else {
@@ -458,6 +460,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             get(list_invoices).post(create_invoice),
         )
         .route("/api/v1/platform/invoices/export", get(export_invoices))
+        .route(
+            "/api/v1/platform/accounting/export",
+            get(accounting::export_accounting_journal),
+        )
         .route(
             "/api/v1/platform/invoices/{id}",
             get(invoice).patch(update_invoice_status),

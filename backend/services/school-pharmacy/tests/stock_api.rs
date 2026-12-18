@@ -326,3 +326,577 @@ async fn stock_receipt_and_issue_keep_batch_balance_and_ledger_in_sync(db: PgPoo
     assert_eq!(report["data"]["rows"][0]["balance_quantity"], 11);
     assert_eq!(report["data"]["rows"][0]["batch_quantity"], 9);
 }
+
+// ------------------------------------------------- DB-level consistency
+
+async fn seed_medicine_row(db: &PgPool, tenant: Uuid, name: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO school.medicines (tenant_id, name) VALUES ($1, $2) RETURNING id",
+    )
+    .bind(tenant)
+    .bind(name)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+async fn seed_location_row(db: &PgPool, tenant: Uuid, code: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO school.inventory_locations (tenant_id, name, code) \
+         VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(tenant)
+    .bind(code)
+    .bind(code)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+async fn balance_of(
+    db: &PgPool,
+    tenant: Uuid,
+    medicine: Uuid,
+    location: Option<Uuid>,
+) -> Option<i32> {
+    sqlx::query_scalar(
+        "SELECT quantity FROM school.stock_balances \
+         WHERE tenant_id = $1 AND medicine_id = $2 AND location_id IS NOT DISTINCT FROM $3",
+    )
+    .bind(tenant)
+    .bind(medicine)
+    .bind(location)
+    .fetch_optional(db)
+    .await
+    .unwrap()
+}
+
+async fn batch_sum(db: &PgPool, tenant: Uuid, medicine: Uuid, location: Option<Uuid>) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COALESCE(sum(quantity), 0)::bigint FROM school.medicine_batches \
+         WHERE tenant_id = $1 AND medicine_id = $2 \
+           AND location_id IS NOT DISTINCT FROM $3 AND is_active",
+    )
+    .bind(tenant)
+    .bind(medicine)
+    .bind(location)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+async fn latest_ledger_balance(db: &PgPool, tenant: Uuid, medicine: Uuid) -> Option<i32> {
+    sqlx::query_scalar(
+        "SELECT balance_after FROM school.stock_transactions \
+         WHERE tenant_id = $1 AND medicine_id = $2 ORDER BY performed_at DESC, id DESC LIMIT 1",
+    )
+    .bind(tenant)
+    .bind(medicine)
+    .fetch_optional(db)
+    .await
+    .unwrap()
+}
+
+fn db_message(err: sqlx::Error) -> String {
+    match err {
+        sqlx::Error::Database(e) => e.message().to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Receipt, issue (single batch and FEFO across batches) and adjustment
+/// paths leave every quantity store in step, and an unattached adjustment
+/// stays a reported divergence instead of a rejected write.
+#[sqlx::test(migrations = "../../migrations")]
+async fn stock_write_paths_keep_batch_balance_and_ledger_in_step(db: PgPool) {
+    let tenant = seed_tenant(&db, "pharma-sync").await;
+    let user = seed_user(&db, tenant, "admin@pharma-sync.local").await;
+    let admin = token(
+        tenant,
+        user,
+        &[
+            "school.medicines.manage",
+            "school.medicines.view",
+            "school.stock.manage",
+            "school.stock.view",
+        ],
+    );
+
+    let (status, medicine) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/medicines",
+        &admin,
+        Some(json!({ "name": "Amoxicillin 250mg" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{medicine}");
+    let medicine_id = Uuid::parse_str(medicine["data"]["id"].as_str().unwrap()).unwrap();
+
+    let (status, location) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/inventory-locations",
+        &admin,
+        Some(json!({ "name": "Main store", "code": "MAIN" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{location}");
+    let location_id = Uuid::parse_str(location["data"]["id"].as_str().unwrap()).unwrap();
+
+    // Creating a batch moves the balance with it.
+    let (status, batch) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/pharmacy/medicines/{medicine_id}/batches"),
+        &admin,
+        Some(json!({
+            "batch_number": "B-1", "quantity": 10,
+            "received_date": "2026-01-01", "expiry_date": "2027-01-01",
+            "location_id": location_id
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{batch}");
+    let batch_id = batch["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        balance_of(&db, tenant, medicine_id, Some(location_id)).await,
+        Some(10)
+    );
+    assert_eq!(
+        batch_sum(&db, tenant, medicine_id, Some(location_id)).await,
+        10
+    );
+
+    // Receipt into the batch.
+    let (status, receipt) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/receipts",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "batch_id": batch_id,
+            "location_id": location_id, "quantity": 5
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{receipt}");
+    assert_eq!(
+        balance_of(&db, tenant, medicine_id, Some(location_id)).await,
+        Some(15)
+    );
+    assert_eq!(
+        batch_sum(&db, tenant, medicine_id, Some(location_id)).await,
+        15
+    );
+    assert_eq!(
+        latest_ledger_balance(&db, tenant, medicine_id).await,
+        Some(15)
+    );
+
+    // Issue from the batch.
+    let (status, issue) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/issues",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "batch_id": batch_id,
+            "location_id": location_id, "quantity": 7
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{issue}");
+    assert_eq!(
+        balance_of(&db, tenant, medicine_id, Some(location_id)).await,
+        Some(8)
+    );
+    assert_eq!(
+        batch_sum(&db, tenant, medicine_id, Some(location_id)).await,
+        8
+    );
+    assert_eq!(
+        latest_ledger_balance(&db, tenant, medicine_id).await,
+        Some(8)
+    );
+
+    // A second, earlier-expiring batch: a batch-less issue consumes both
+    // batches (FEFO) while the balance falls by the total.
+    let (status, batch2) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/pharmacy/medicines/{medicine_id}/batches"),
+        &admin,
+        Some(json!({
+            "batch_number": "B-2", "quantity": 6,
+            "received_date": "2026-02-01", "expiry_date": "2026-06-01",
+            "location_id": location_id
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{batch2}");
+    assert_eq!(
+        batch_sum(&db, tenant, medicine_id, Some(location_id)).await,
+        14
+    );
+    assert_eq!(
+        balance_of(&db, tenant, medicine_id, Some(location_id)).await,
+        Some(14)
+    );
+
+    let (status, issue) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/issues",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "location_id": location_id, "quantity": 9
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{issue}");
+    assert_eq!(
+        balance_of(&db, tenant, medicine_id, Some(location_id)).await,
+        Some(5)
+    );
+    assert_eq!(
+        batch_sum(&db, tenant, medicine_id, Some(location_id)).await,
+        5
+    );
+    assert_eq!(
+        latest_ledger_balance(&db, tenant, medicine_id).await,
+        Some(5)
+    );
+
+    // A batch-attributed adjustment moves both stores.
+    let (status, adjustment) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/adjustments",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "batch_id": batch_id,
+            "location_id": location_id, "quantity_delta": 2, "reason": "Count correction"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{adjustment}");
+    assert_eq!(
+        balance_of(&db, tenant, medicine_id, Some(location_id)).await,
+        Some(7)
+    );
+    assert_eq!(
+        batch_sum(&db, tenant, medicine_id, Some(location_id)).await,
+        7
+    );
+    assert_eq!(
+        latest_ledger_balance(&db, tenant, medicine_id).await,
+        Some(7)
+    );
+
+    // An unattached adjustment is allowed: it moves the balance and the
+    // ledger only, and reconciliation reports the batch delta.
+    let (status, _) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/adjustments",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "location_id": location_id,
+            "quantity_delta": 3, "reason": "Shrinkage"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        balance_of(&db, tenant, medicine_id, Some(location_id)).await,
+        Some(10)
+    );
+    assert_eq!(
+        batch_sum(&db, tenant, medicine_id, Some(location_id)).await,
+        7
+    );
+    assert_eq!(
+        latest_ledger_balance(&db, tenant, medicine_id).await,
+        Some(10)
+    );
+
+    let (status, report) = send(
+        app(db.clone()),
+        "GET",
+        "/api/v1/pharmacy/stock/reconciliation",
+        &admin,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    assert_eq!(report["data"]["mismatch_count"], 1, "{report}");
+
+    // A later batch-attributed write moves both stores by the same delta and
+    // preserves the unattached divergence instead of silently resetting it.
+    let (status, receipt) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/receipts",
+        &admin,
+        Some(json!({ "medicine_id": medicine_id, "batch_id": batch_id, "quantity": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{receipt}");
+    assert_eq!(
+        balance_of(&db, tenant, medicine_id, Some(location_id)).await,
+        Some(11)
+    );
+    assert_eq!(
+        batch_sum(&db, tenant, medicine_id, Some(location_id)).await,
+        8
+    );
+    assert_eq!(
+        latest_ledger_balance(&db, tenant, medicine_id).await,
+        Some(11)
+    );
+}
+
+/// A named batch is authoritative for its location: writes at another
+/// location are refused instead of moving the wrong balance row, and an
+/// omitted location falls back to the batch's location.
+#[sqlx::test(migrations = "../../migrations")]
+async fn named_batch_location_is_authoritative(db: PgPool) {
+    let tenant = seed_tenant(&db, "pharma-loc").await;
+    let user = seed_user(&db, tenant, "admin@pharma-loc.local").await;
+    let admin = token(
+        tenant,
+        user,
+        &[
+            "school.medicines.manage",
+            "school.medicines.view",
+            "school.stock.manage",
+            "school.stock.view",
+        ],
+    );
+
+    let (_, medicine) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/medicines",
+        &admin,
+        Some(json!({ "name": "Cetirizine 10mg" })),
+    )
+    .await;
+    let medicine_id = medicine["data"]["id"].as_str().unwrap().to_string();
+    let location_a = seed_location_row(&db, tenant, "SHELF-A").await;
+    let location_b = seed_location_row(&db, tenant, "SHELF-B").await;
+
+    let (status, batch) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/pharmacy/medicines/{medicine_id}/batches"),
+        &admin,
+        Some(json!({
+            "batch_number": "LOC-1", "quantity": 10,
+            "received_date": "2026-01-01", "expiry_date": "2027-01-01",
+            "location_id": location_a
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{batch}");
+    let batch_id = batch["data"]["id"].as_str().unwrap().to_string();
+
+    // Receipt at the wrong location is refused and changes nothing.
+    let (status, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/receipts",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "batch_id": batch_id,
+            "location_id": location_b, "quantity": 1
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // Issue at the wrong location is refused.
+    let (status, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/issues",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "batch_id": batch_id,
+            "location_id": location_b, "quantity": 1
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // Adjustment at the wrong location is refused.
+    let (status, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/adjustments",
+        &admin,
+        Some(json!({
+            "medicine_id": medicine_id, "batch_id": batch_id,
+            "location_id": location_b, "quantity_delta": 1, "reason": "Wrong shelf"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // Without a location the batch's location is used.
+    let (status, receipt) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/receipts",
+        &admin,
+        Some(json!({ "medicine_id": medicine_id, "batch_id": batch_id, "quantity": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{receipt}");
+    assert_eq!(
+        balance_of(
+            &db,
+            tenant,
+            Uuid::parse_str(&medicine_id).unwrap(),
+            Some(location_a)
+        )
+        .await,
+        Some(11)
+    );
+    assert_eq!(
+        balance_of(
+            &db,
+            tenant,
+            Uuid::parse_str(&medicine_id).unwrap(),
+            Some(location_b)
+        )
+        .await,
+        None
+    );
+}
+
+/// Direct SQL that would break an invariant is rejected by the database.
+#[sqlx::test(migrations = "../../migrations")]
+async fn direct_sql_stock_violations_are_rejected(db: PgPool) {
+    let tenant = seed_tenant(&db, "pharma-guard").await;
+    let user = seed_user(&db, tenant, "guard@pharma-guard.local").await;
+    let medicine = seed_medicine_row(&db, tenant, "Ibuprofen 400mg").await;
+    let location = seed_location_row(&db, tenant, "GUARD-A").await;
+
+    sqlx::query(
+        "INSERT INTO school.stock_balances (tenant_id, medicine_id, location_id, quantity) \
+         VALUES ($1, $2, $3, 10)",
+    )
+    .bind(tenant)
+    .bind(medicine)
+    .bind(location)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // A ledger row must match the balance it claims.
+    let err = sqlx::query(
+        "INSERT INTO school.stock_transactions \
+         (tenant_id, medicine_id, location_id, transaction_type, quantity, balance_after, performed_by) \
+         VALUES ($1, $2, $3, 'adjustment', 1, 9, $4)",
+    )
+    .bind(tenant)
+    .bind(medicine)
+    .bind(location)
+    .bind(user)
+    .execute(&db)
+    .await
+    .unwrap_err();
+    assert!(
+        db_message(err).contains("balance_after"),
+        "ledger mismatch must name balance_after"
+    );
+
+    // The truthful row is accepted.
+    sqlx::query(
+        "INSERT INTO school.stock_transactions \
+         (tenant_id, medicine_id, location_id, transaction_type, quantity, balance_after, performed_by) \
+         VALUES ($1, $2, $3, 'adjustment', 1, 10, $4)",
+    )
+    .bind(tenant)
+    .bind(medicine)
+    .bind(location)
+    .bind(user)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // A batch write moves the balance by the same delta.
+    let batch: Uuid = sqlx::query_scalar(
+        "INSERT INTO school.medicine_batches \
+         (tenant_id, medicine_id, batch_number, quantity, received_date, expiry_date, location_id) \
+         VALUES ($1, $2, 'GUARD-B1', 5, CURRENT_DATE, CURRENT_DATE + 30, $3) RETURNING id",
+    )
+    .bind(tenant)
+    .bind(medicine)
+    .bind(location)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        balance_of(&db, tenant, medicine, Some(location)).await,
+        Some(15)
+    );
+    sqlx::query("UPDATE school.medicine_batches SET quantity = quantity - 5 WHERE id = $1")
+        .bind(batch)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        balance_of(&db, tenant, medicine, Some(location)).await,
+        Some(10)
+    );
+
+    // A ledger row cannot name a batch stored at another location.
+    let err = sqlx::query(
+        "INSERT INTO school.stock_transactions \
+         (tenant_id, medicine_id, batch_id, location_id, transaction_type, quantity, balance_after, performed_by) \
+         VALUES ($1, $2, $3, NULL, 'adjustment', 5, 0, $4)",
+    )
+    .bind(tenant)
+    .bind(medicine)
+    .bind(batch)
+    .bind(user)
+    .execute(&db)
+    .await
+    .unwrap_err();
+    assert!(
+        db_message(err).contains("stored at location"),
+        "batch attribution must be checked"
+    );
+
+    // Negative quantities are rejected in both stores.
+    let err = sqlx::query("UPDATE school.stock_balances SET quantity = -1 WHERE tenant_id = $1")
+        .bind(tenant)
+        .execute(&db)
+        .await
+        .unwrap_err();
+    assert!(
+        db_message(err).contains("must not be negative"),
+        "negative balances must be rejected"
+    );
+    let err = sqlx::query("UPDATE school.medicine_batches SET quantity = -1 WHERE id = $1")
+        .bind(batch)
+        .execute(&db)
+        .await
+        .unwrap_err();
+    assert!(!db_message(err).is_empty());
+
+    // A balance-only move (what an unattached adjustment does) is allowed;
+    // it is a reported divergence, not a database violation.
+    sqlx::query("UPDATE school.stock_balances SET quantity = quantity + 4 WHERE tenant_id = $1")
+        .bind(tenant)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        balance_of(&db, tenant, medicine, Some(location)).await,
+        Some(14)
+    );
+}

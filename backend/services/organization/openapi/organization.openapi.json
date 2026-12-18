@@ -2823,6 +2823,57 @@
         ]
       }
     },
+    "/api/v1/platform/accounting/export": {
+      "get": {
+        "summary": "Export accounting journal",
+        "operationId": "export_accounting_journal_get_api_v1_platform_accounting_export",
+        "responses": {
+          "200": {
+            "description": "Success envelope: { data, meta? }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "platform.billing.view"
+        ]
+      }
+    },
     "/api/v1/platform/announcements": {
       "get": {
         "summary": "List announcements",
@@ -11606,6 +11657,98 @@
         ]
       }
     },
+    "/api/v1/privacy/requests/{id}/execute": {
+      "post": {
+        "summary": "Execute request",
+        "operationId": "execute_request_post_api_v1_privacy_requests_id_execute",
+        "responses": {
+          "200": {
+            "description": "Success envelope: { data, meta? }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "x-required-permissions": [
+          "privacy.manage"
+        ]
+      }
+    },
     "/api/v1/privacy/retention-policies": {
       "get": {
         "summary": "List retention policies",
@@ -11659,6 +11802,77 @@
       "put": {
         "summary": "Upsert retention policy",
         "operationId": "upsert_retention_policy_put_api_v1_privacy_retention_policies",
+        "responses": {
+          "200": {
+            "description": "Success envelope: { data, meta? }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "privacy.manage"
+        ]
+      }
+    },
+    "/api/v1/privacy/retention/run": {
+      "post": {
+        "summary": "Run retention now",
+        "operationId": "run_retention_now_post_api_v1_privacy_retention_run",
         "responses": {
           "200": {
             "description": "Success envelope: { data, meta? }",

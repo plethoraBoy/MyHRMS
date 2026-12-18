@@ -681,9 +681,10 @@ async fn create_medicine_batch(
         _ => map_db_error(e),
     })?;
 
-    // Create/update stock balance (NULL location = unassigned stock).
+    // The medicine_batches trigger maintains the stock balance (NULL
+    // location = unassigned stock); read it for the ledger row.
     let location_id = body.location_id;
-    let existing: Option<i32> = sqlx::query_scalar(
+    let balance_after: i32 = sqlx::query_scalar(
         "SELECT quantity FROM school.stock_balances WHERE medicine_id = $1 AND tenant_id = $2 AND location_id IS NOT DISTINCT FROM $3 FOR UPDATE",
     )
     .bind(medicine_id)
@@ -691,37 +692,8 @@ async fn create_medicine_batch(
     .bind(location_id)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(map_db_error)?;
-
-    let balance_after = match existing {
-        Some(current) => {
-            let after = current + body.quantity;
-            sqlx::query(
-                "UPDATE school.stock_balances SET quantity = $1, updated_at = now() WHERE medicine_id = $2 AND tenant_id = $3 AND location_id IS NOT DISTINCT FROM $4",
-            )
-            .bind(after)
-            .bind(medicine_id)
-            .bind(user.tenant_id())
-            .bind(location_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_db_error)?;
-            after
-        }
-        None => {
-            sqlx::query(
-                "INSERT INTO school.stock_balances (tenant_id, medicine_id, location_id, quantity, reserved, updated_at) VALUES ($1,$2,$3,$4,0,now())",
-            )
-            .bind(user.tenant_id())
-            .bind(medicine_id)
-            .bind(location_id)
-            .bind(body.quantity)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_db_error)?;
-            body.quantity
-        }
-    };
+    .map_err(map_db_error)?
+    .unwrap_or(0);
 
     sqlx::query(
         r#"INSERT INTO school.stock_transactions
@@ -876,10 +848,38 @@ async fn create_stock_receipt(
     }
 
     let unit_price = body.unit_price.unwrap_or(Decimal::ZERO);
-    let location_id = body.location_id;
     let medicine_id = body.medicine_id;
+    let mut location_id = body.location_id;
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
+
+    // A named batch is authoritative for the medicine and the location: the
+    // medicine_batches trigger moves the balance at the batch's location.
+    if let Some(bid) = body.batch_id {
+        let batch: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT medicine_id, location_id FROM school.medicine_batches WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(bid)
+        .bind(user.tenant_id())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        let (batch_medicine, batch_location) =
+            batch.ok_or_else(|| ApiError::Validation("batch not found".into()))?;
+        if batch_medicine != medicine_id {
+            return Err(ApiError::Validation(
+                "batch belongs to another medicine".into(),
+            ));
+        }
+        if let Some(requested) = location_id
+            && Some(requested) != batch_location
+        {
+            return Err(ApiError::Validation(
+                "batch is stored at another location".into(),
+            ));
+        }
+        location_id = batch_location;
+    }
 
     // Get or create batch if not specified
     let batch_id = match body.batch_id {
@@ -938,7 +938,7 @@ async fn create_stock_receipt(
     if body.batch_id.is_some()
         && let Some(bid) = batch_id
     {
-        sqlx::query(
+        let updated = sqlx::query(
             "UPDATE school.medicine_batches SET quantity = quantity + $1 WHERE id = $2 AND tenant_id = $3 AND medicine_id = $4",
         )
         .bind(body.quantity)
@@ -947,49 +947,26 @@ async fn create_stock_receipt(
         .bind(medicine_id)
         .execute(&mut *tx)
         .await
-        .map_err(map_db_error)?;
+        .map_err(map_db_error)?
+        .rows_affected();
+        if updated != 1 {
+            return Err(ApiError::Validation(
+                "batch not found for this medicine".into(),
+            ));
+        }
     }
 
-    // Update stock balance
-    let existing: Option<i32> = sqlx::query_scalar(
-        "SELECT quantity FROM school.stock_balances WHERE medicine_id = $1 AND tenant_id = $2 AND location_id IS NOT DISTINCT FROM $3",
+    // The batch trigger maintains the balance; read it for the ledger row.
+    let new_balance: i32 = sqlx::query_scalar(
+        "SELECT quantity FROM school.stock_balances WHERE medicine_id = $1 AND tenant_id = $2 AND location_id IS NOT DISTINCT FROM $3 FOR UPDATE",
     )
     .bind(medicine_id)
     .bind(user.tenant_id())
     .bind(location_id)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(map_db_error)?;
-
-    let new_balance = match existing {
-        Some(current) => current + body.quantity,
-        None => {
-            sqlx::query(
-                "INSERT INTO school.stock_balances (tenant_id, medicine_id, location_id, quantity, reserved, updated_at) VALUES ($1,$2,$3,$4,0,now())",
-            )
-            .bind(user.tenant_id())
-            .bind(medicine_id)
-            .bind(location_id)
-            .bind(body.quantity)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_db_error)?;
-            body.quantity
-        }
-    };
-
-    if let Some(_current) = existing {
-        sqlx::query(
-            "UPDATE school.stock_balances SET quantity = $1, updated_at = now() WHERE medicine_id = $2 AND tenant_id = $3 AND location_id IS NOT DISTINCT FROM $4",
-        )
-        .bind(new_balance)
-        .bind(medicine_id)
-        .bind(user.tenant_id())
-        .bind(location_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_db_error)?;
-    }
+    .map_err(map_db_error)?
+    .ok_or(ApiError::Internal)?;
 
     // Insert receipt
     let row = sqlx::query_as::<_, StockReceipt>(
@@ -1084,9 +1061,37 @@ async fn create_stock_issue(
     }
 
     let medicine_id = body.medicine_id;
-    let location_id = body.location_id;
+    let mut location_id = body.location_id;
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
+
+    // A named batch is authoritative for the location; the balance locked
+    // below is the one the batch trigger will move.
+    if let Some(bid) = body.batch_id {
+        let batch: Option<(Uuid, Option<Uuid>, bool)> = sqlx::query_as(
+            "SELECT medicine_id, location_id, is_active FROM school.medicine_batches WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(bid)
+        .bind(user.tenant_id())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        let (batch_medicine, batch_location, is_active) = batch
+            .ok_or_else(|| ApiError::Validation("batch not found for this medicine".into()))?;
+        if batch_medicine != medicine_id || !is_active {
+            return Err(ApiError::Validation(
+                "batch not found for this medicine".into(),
+            ));
+        }
+        if let Some(requested) = location_id
+            && Some(requested) != batch_location
+        {
+            return Err(ApiError::Validation(
+                "batch is stored at another location".into(),
+            ));
+        }
+        location_id = batch_location;
+    }
 
     // Lock stock balance row
     let current: Option<i32> = sqlx::query_scalar(
@@ -1110,11 +1115,12 @@ async fn create_stock_issue(
     let effective_batch_id: Option<Uuid> = match body.batch_id {
         Some(bid) => {
             let avail: Option<i32> = sqlx::query_scalar(
-                "SELECT quantity FROM school.medicine_batches WHERE id = $1 AND tenant_id = $2 AND medicine_id = $3 AND is_active = true FOR UPDATE",
+                "SELECT quantity FROM school.medicine_batches WHERE id = $1 AND tenant_id = $2 AND medicine_id = $3 AND is_active = true AND location_id IS NOT DISTINCT FROM $4 FOR UPDATE",
             )
             .bind(bid)
             .bind(user.tenant_id())
             .bind(medicine_id)
+            .bind(location_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(map_db_error)?;
@@ -1177,24 +1183,8 @@ async fn create_stock_issue(
         }
     };
 
-    // Update stock balance
-    match current {
-        Some(_) => {
-            sqlx::query(
-                "UPDATE school.stock_balances SET quantity = $1, updated_at = now() WHERE medicine_id = $2 AND tenant_id = $3 AND location_id IS NOT DISTINCT FROM $4",
-            )
-            .bind(new_balance)
-            .bind(medicine_id)
-            .bind(user.tenant_id())
-            .bind(location_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_db_error)?;
-        }
-        None => {
-            return Err(ApiError::Validation("no stock balance exists".into()));
-        }
-    }
+    // The batch trigger has already moved the locked balance by the
+    // allocated quantity; new_balance is its value at commit.
 
     // Insert issue
     let row = sqlx::query_as::<_, StockIssue>(
@@ -1288,9 +1278,37 @@ async fn create_stock_adjustment(
     }
 
     let medicine_id = body.medicine_id;
-    let location_id = body.location_id;
+    let mut location_id = body.location_id;
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
+
+    // A named batch is authoritative for the location; the balance locked
+    // below is the one the batch trigger will move.
+    if let Some(batch_id) = body.batch_id {
+        let batch: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT medicine_id, location_id FROM school.medicine_batches WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(batch_id)
+        .bind(user.tenant_id())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        let (batch_medicine, batch_location) =
+            batch.ok_or_else(|| ApiError::Validation("batch not found".into()))?;
+        if batch_medicine != medicine_id {
+            return Err(ApiError::Validation(
+                "batch belongs to another medicine".into(),
+            ));
+        }
+        if let Some(requested) = location_id
+            && Some(requested) != batch_location
+        {
+            return Err(ApiError::Validation(
+                "batch is stored at another location".into(),
+            ));
+        }
+        location_id = batch_location;
+    }
 
     let current: Option<i32> = sqlx::query_scalar(
         "SELECT quantity FROM school.stock_balances WHERE medicine_id = $1 AND tenant_id = $2 AND location_id IS NOT DISTINCT FROM $3 FOR UPDATE",
@@ -1303,17 +1321,18 @@ async fn create_stock_adjustment(
     .map_err(map_db_error)?;
 
     let current_qty = current.unwrap_or(0);
-    let new_balance = current_qty + body.quantity_delta;
 
-    if new_balance < 0 {
+    if current_qty + body.quantity_delta < 0 {
         return Err(ApiError::Validation(
             "adjustment would result in negative stock".into(),
         ));
     }
 
-    // An adjustment attributed to a batch must move that batch too, or the
-    // batch and balance quantities silently diverge.
-    if let Some(batch_id) = body.batch_id {
+    // A batch-attributed adjustment moves the batch and the trigger moves the
+    // balance with it. An unattached adjustment moves only the balance (and
+    // the ledger); reconciliation reports that batch/balance delta instead of
+    // the database forbidding it.
+    let new_balance = if let Some(batch_id) = body.batch_id {
         let updated = sqlx::query(
             "UPDATE school.medicine_batches SET quantity = quantity + $1 \
              WHERE id = $2 AND tenant_id = $3 AND medicine_id = $4 AND quantity + $1 >= 0",
@@ -1331,38 +1350,49 @@ async fn create_stock_adjustment(
                 "batch not found or adjustment would make it negative".into(),
             ));
         }
-    }
-
-    match current {
-        Some(_) => {
-            sqlx::query(
-                "UPDATE school.stock_balances SET quantity = $1, updated_at = now() WHERE medicine_id = $2 AND tenant_id = $3 AND location_id IS NOT DISTINCT FROM $4",
-            )
-            .bind(new_balance)
-            .bind(medicine_id)
-            .bind(user.tenant_id())
-            .bind(location_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_db_error)?;
-        }
-        None => {
-            if body.quantity_delta > 0 {
+        let balance: Option<i32> = sqlx::query_scalar(
+            "SELECT quantity FROM school.stock_balances WHERE medicine_id = $1 AND tenant_id = $2 AND location_id IS NOT DISTINCT FROM $3 FOR UPDATE",
+        )
+        .bind(medicine_id)
+        .bind(user.tenant_id())
+        .bind(location_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        balance.unwrap_or(0)
+    } else {
+        match current {
+            Some(_) => {
                 sqlx::query(
-                    "INSERT INTO school.stock_balances (tenant_id, medicine_id, location_id, quantity, reserved, updated_at) VALUES ($1,$2,$3,$4,0,now())",
+                    "UPDATE school.stock_balances SET quantity = $1, updated_at = now() WHERE medicine_id = $2 AND tenant_id = $3 AND location_id IS NOT DISTINCT FROM $4",
                 )
-                .bind(user.tenant_id())
+                .bind(current_qty + body.quantity_delta)
                 .bind(medicine_id)
+                .bind(user.tenant_id())
                 .bind(location_id)
-                .bind(body.quantity_delta)
                 .execute(&mut *tx)
                 .await
                 .map_err(map_db_error)?;
-            } else {
-                return Err(ApiError::Validation("no stock balance exists".into()));
+            }
+            None => {
+                if body.quantity_delta > 0 {
+                    sqlx::query(
+                        "INSERT INTO school.stock_balances (tenant_id, medicine_id, location_id, quantity, reserved, updated_at) VALUES ($1,$2,$3,$4,0,now())",
+                    )
+                    .bind(user.tenant_id())
+                    .bind(medicine_id)
+                    .bind(location_id)
+                    .bind(body.quantity_delta)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_db_error)?;
+                } else {
+                    return Err(ApiError::Validation("no stock balance exists".into()));
+                }
             }
         }
-    }
+        current_qty + body.quantity_delta
+    };
 
     let row = sqlx::query_as::<_, StockAdjustment>(
         r#"INSERT INTO school.stock_adjustments
@@ -1667,7 +1697,7 @@ async fn create_inventory_location(
     let row = sqlx::query_as::<_, InventoryLocation>(
         r#"INSERT INTO school.inventory_locations
            (tenant_id, institution_id, name, code, description, is_active, created_at)
-           VALUES ($1,$2,$3,$4,true,now())
+           VALUES ($1,$2,$3,$4,$5,true,now())
            RETURNING id, tenant_id, institution_id, name, code, description, is_active, created_at"#,
     )
     .bind(user.tenant_id())

@@ -2,6 +2,7 @@
 
 pub mod entities;
 pub mod india_statutory;
+pub mod journal;
 pub mod money;
 
 pub use entities::{

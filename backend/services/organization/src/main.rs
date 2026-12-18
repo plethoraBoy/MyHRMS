@@ -20,6 +20,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     });
+    // Retention execution: applies configured retention policies per tenant
+    // database. The run ledger makes repeated passes idempotent.
+    let retention_db = db.clone();
+    let retention_pools = hrms_database::TenantPools::new(db.clone(), 2);
+    tokio::spawn(async move {
+        let interval = std::env::var("RETENTION_WORKER_INTERVAL_SECS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|seconds| *seconds > 0)
+            .unwrap_or(3600);
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(interval));
+        loop {
+            ticker.tick().await;
+            api::retention_tick(&retention_db, &retention_pools).await;
+        }
+    });
     let app = api::router(db, jwt, internal_token).layer(axum::Extension(pools));
     let addr = bind_addr("0.0.0.0:8082");
     let listener = tokio::net::TcpListener::bind(&addr).await?;

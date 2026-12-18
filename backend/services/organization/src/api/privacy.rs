@@ -1,18 +1,19 @@
-//! Privacy lifecycle foundation: data-subject request workflow, consent
-//! records and retention configuration.
+//! Privacy lifecycle and execution: data-subject request workflow, consent
+//! records, retention configuration and the execution of both.
 //!
-//! This is operational tooling, not a compliance claim: fulfilling a request
-//! records a decision, it does not automatically erase or export data, and
-//! the retention values are configuration that an operator must apply.
-//! Every mutation is written to `shared.audit_logs` in the same transaction.
+//! This is operational tooling, not a compliance claim: executing an erasure
+//! anonymizes the subject's personal data (it never deletes business rows),
+//! access/export execution only records a note pointing at the data export
+//! tooling, and retention is applied only to the data classes this service
+//! knows how to prune. Every mutation is written to `shared.audit_logs`.
 
 use axum::extract::{Extension, Path, Query};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, non_empty};
-use hrms_database::{Db, map_db_error};
-use hrms_security::{AuthUser, require};
+use hrms_database::{Db, TenantPools, map_db_error};
+use hrms_security::{AuthUser, hash_password, require};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -46,6 +47,11 @@ pub(super) fn routes() -> Router {
             "/api/v1/privacy/requests/{id}",
             get(get_request).patch(update_request),
         )
+        .route(
+            "/api/v1/privacy/requests/{id}/execute",
+            post(execute_request),
+        )
+        .route("/api/v1/privacy/retention/run", post(run_retention_now))
         .route(
             "/api/v1/privacy/consents",
             get(list_consents).put(upsert_consent),
@@ -128,11 +134,14 @@ pub(super) struct PrivacyRequestRow {
     created_by: Option<Uuid>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    executed_at: Option<DateTime<Utc>>,
+    execution_note: Option<String>,
+    erasure_targets: serde_json::Value,
 }
 
 const REQUEST_COLUMNS: &str = "id, tenant_id, request_type, subject_user_id, subject_email, \
      status, details, legal_hold, due_at, decided_by, decided_at, decision_note, created_by, \
-     created_at, updated_at";
+     created_at, updated_at, executed_at, execution_note, erasure_targets";
 
 #[derive(Debug, Deserialize)]
 pub(super) struct RequestFilters {
@@ -389,6 +398,282 @@ pub(super) async fn update_request(
     Ok(Json(ApiResponse::with_meta(row, notice_meta())))
 }
 
+// ------------------------------------------------------------- execution
+
+/// Executes a fulfilled request exactly once. Access/export and correction
+/// only record a note: the actual export/correction happens through the
+/// existing tooling. Erasure anonymizes the subject's personal data in place
+/// instead of deleting rows, so business records stay intact.
+pub(super) async fn execute_request(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<PrivacyRequestRow>>> {
+    require(&user, "privacy.manage")?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    // Lock the request so two executions cannot both anonymize the subject.
+    let request = sqlx::query_as::<_, PrivacyRequestRow>(sqlx::AssertSqlSafe(format!(
+        "SELECT {REQUEST_COLUMNS} FROM shared.privacy_requests \
+         WHERE id = $1 AND tenant_id = $2 FOR UPDATE"
+    )))
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+
+    if request.legal_hold {
+        return Err(ApiError::Conflict(
+            "a request under legal hold cannot be executed; release the hold first".into(),
+        ));
+    }
+    if request.status != "fulfilled" {
+        return Err(ApiError::Conflict(
+            "only a fulfilled request can be executed".into(),
+        ));
+    }
+    // Idempotent replay: the first execution's stored outcome is returned
+    // unchanged, with no second mutation and no second audit row.
+    if request.executed_at.is_some() {
+        tx.rollback().await.map_err(map_db_error)?;
+        return Ok(Json(ApiResponse::with_meta(request, notice_meta())));
+    }
+
+    let (execution_note, erasure_targets) = match request.request_type.as_str() {
+        "erasure" => execute_erasure(&mut tx, user.tenant_id(), &request).await?,
+        "access" | "export" => (
+            "Execution recorded only: assemble the subject's data with the existing tenant \
+             data export tooling and deliver it out of band. This action does not generate a file."
+                .to_string(),
+            serde_json::json!([]),
+        ),
+        "correction" => (
+            "Execution recorded only: apply the correction through the manual correction \
+             workflow (the normal HR record update endpoints)."
+                .to_string(),
+            serde_json::json!([]),
+        ),
+        other => {
+            return Err(ApiError::Validation(format!(
+                "request_type {other} cannot be executed"
+            )));
+        }
+    };
+
+    let row = sqlx::query_as::<_, PrivacyRequestRow>(sqlx::AssertSqlSafe(format!(
+        "UPDATE shared.privacy_requests \
+         SET executed_at = now(), execution_note = $3, erasure_targets = $4::jsonb, \
+             updated_at = now() \
+         WHERE id = $1 AND tenant_id = $2 \
+         RETURNING {REQUEST_COLUMNS}"
+    )))
+    .bind(id)
+    .bind(user.tenant_id())
+    .bind(&execution_note)
+    .bind(&erasure_targets)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+
+    audit_privacy(
+        &mut tx,
+        &user,
+        "privacy.request_executed",
+        id,
+        serde_json::json!({
+            "request_type": row.request_type,
+            "targets": erasure_targets.as_array().map(Vec::len).unwrap_or(0),
+        }),
+    )
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(Json(ApiResponse::with_meta(row, notice_meta())))
+}
+
+fn details_uuid(details: &serde_json::Value, key: &str) -> Option<Uuid> {
+    details
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .and_then(|value| Uuid::parse_str(value).ok())
+}
+
+/// Anonymizes the subject in place. Rows are never deleted: foreign keys from
+/// payroll, leave and documents keep holding while identifying columns are
+/// replaced. `emp.employees` has no email/phone columns in this schema, so the
+/// contact identity is erased on `auth.users` (the login) instead.
+async fn execute_erasure(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    request: &PrivacyRequestRow,
+) -> ApiResult<(String, serde_json::Value)> {
+    let mut targets: Vec<serde_json::Value> = Vec::new();
+    let mut user_id = request
+        .subject_user_id
+        .or_else(|| details_uuid(&request.details, "user_id"))
+        .or_else(|| details_uuid(&request.details, "subject_user_id"));
+    let mut employee_id = details_uuid(&request.details, "employee_id");
+
+    // Resolve employee -> user and user -> employee so either identifier is
+    // enough; a details id that matches no tenant row is dropped, not trusted.
+    if let Some(employee) = employee_id {
+        let linked: Option<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT user_id FROM emp.employees WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(employee)
+        .bind(tenant_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(map_db_error)?;
+        match linked {
+            Some(linked) => user_id = user_id.or(linked),
+            None => employee_id = None,
+        }
+    }
+    if employee_id.is_none()
+        && let Some(uid) = user_id
+    {
+        employee_id = sqlx::query_scalar(
+            "SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2",
+        )
+        .bind(uid)
+        .bind(tenant_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(map_db_error)?;
+    }
+    if user_id.is_none()
+        && let Some(email) = &request.subject_email
+    {
+        user_id = sqlx::query_scalar(
+            "SELECT id FROM auth.users WHERE tenant_id = $1 AND lower(email) = lower($2)",
+        )
+        .bind(tenant_id)
+        .bind(email)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(map_db_error)?;
+        if employee_id.is_none()
+            && let Some(uid) = user_id
+        {
+            employee_id = sqlx::query_scalar(
+                "SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2",
+            )
+            .bind(uid)
+            .bind(tenant_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(map_db_error)?;
+        }
+    }
+
+    let mut employee_rows = 0u64;
+    if let Some(employee) = employee_id {
+        employee_rows = sqlx::query(
+            "UPDATE emp.employees \
+             SET first_name = 'Erased', middle_name = 'Erased', last_name = 'Erased', \
+                 date_of_birth = NULL \
+             WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(employee)
+        .bind(tenant_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_db_error)?
+        .rows_affected();
+        targets.push(serde_json::json!({
+            "target": "emp.employees",
+            "employee_id": employee,
+            "rows": employee_rows,
+            "fields": ["first_name", "middle_name", "last_name", "date_of_birth"],
+        }));
+    }
+
+    let mut user_rows = 0u64;
+    if let Some(uid) = user_id {
+        // A hash of a random value nobody knows: the stored credential can
+        // never match a login attempt.
+        let unusable_hash = hash_password(&Uuid::new_v4().to_string())?;
+        let erased_email = format!("erased-{uid}@invalid");
+        user_rows = sqlx::query(
+            r#"UPDATE auth.users
+               SET email = $3, full_name = 'Erased User', status = 'suspended',
+                   password_hash = $4, password_changed_at = now(),
+                   failed_attempts = 0, locked_until = NULL,
+                   mfa_secret = NULL, mfa_enabled = false, mfa_recovery_codes = '{}',
+                   sso_subject = NULL
+               WHERE id = $1 AND tenant_id = $2"#,
+        )
+        .bind(uid)
+        .bind(tenant_id)
+        .bind(&erased_email)
+        .bind(&unusable_hash)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_db_error)?
+        .rows_affected();
+        targets.push(serde_json::json!({
+            "target": "auth.users",
+            "user_id": uid,
+            "rows": user_rows,
+            "fields": ["email", "full_name", "status", "password_hash", "mfa", "sso_subject"],
+        }));
+
+        // Open sessions are cancelled, not deleted: refresh tokens are the
+        // login session, connect devices the mail/chat session, and pending
+        // signature requests the open document workflow.
+        let refresh_tokens = sqlx::query(
+            "UPDATE auth.refresh_tokens SET revoked_at = now() \
+             WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(uid)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_db_error)?
+        .rows_affected();
+        targets.push(serde_json::json!({
+            "target": "auth.refresh_tokens", "user_id": uid, "revoked": refresh_tokens,
+        }));
+
+        let devices = sqlx::query(
+            "UPDATE connect.devices SET status = 'revoked' \
+             WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
+        )
+        .bind(tenant_id)
+        .bind(uid)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_db_error)?
+        .rows_affected();
+        targets.push(serde_json::json!({
+            "target": "connect.devices", "user_id": uid, "revoked": devices,
+        }));
+
+        let signatures = sqlx::query(
+            "UPDATE org.document_signature_requests SET status = 'declined' \
+             WHERE tenant_id = $1 AND requested_from_user_id = $2 AND status = 'pending'",
+        )
+        .bind(tenant_id)
+        .bind(uid)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_db_error)?
+        .rows_affected();
+        targets.push(serde_json::json!({
+            "target": "org.document_signature_requests", "user_id": uid, "declined": signatures,
+        }));
+    }
+
+    let note = if employee_rows > 0 || user_rows > 0 {
+        "Erasure executed: personal data anonymized in place, login disabled and open \
+         sessions cancelled. Business records were kept."
+    } else {
+        "Erasure executed: no matching employee or user was found in this tenant; nothing \
+         was anonymized."
+    };
+    Ok((note.to_string(), serde_json::Value::Array(targets)))
+}
+
 // -------------------------------------------------------------- consents
 
 #[derive(Serialize, FromRow)]
@@ -598,4 +883,221 @@ pub(super) async fn upsert_retention_policy(
     .await?;
     tx.commit().await.map_err(map_db_error)?;
     Ok(Json(ApiResponse::with_meta(row, notice_meta())))
+}
+
+// --------------------------------------------------- retention execution
+
+/// The defined set of data classes retention may prune. Anything else is
+/// skipped and reported: deleting a class nobody defined a handler for would
+/// be guessing at what the data means.
+const SUPPORTED_DATA_CLASSES: &[&str] = &["audit_logs", "notifications", "dead_letters"];
+
+/// Tenant-scoped delete for one supported data class, cutoff bound as $2.
+fn retention_delete(data_class: &str) -> Option<&'static str> {
+    match data_class {
+        "audit_logs" => {
+            Some("DELETE FROM shared.audit_logs WHERE tenant_id = $1 AND created_at < $2")
+        }
+        "notifications" => {
+            Some("DELETE FROM notify.notifications WHERE tenant_id = $1 AND created_at < $2")
+        }
+        "dead_letters" => {
+            Some("DELETE FROM notify.dead_letters WHERE tenant_id = $1 AND created_at < $2")
+        }
+        _ => None,
+    }
+}
+
+#[derive(Serialize, FromRow)]
+pub(super) struct RetentionRunRow {
+    id: Uuid,
+    tenant_id: Uuid,
+    data_class: String,
+    period_start: NaiveDate,
+    rows_affected: i64,
+    status: String,
+    error: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+const RETENTION_RUN_COLUMNS: &str =
+    "id, tenant_id, data_class, period_start, rows_affected, status, error, created_at";
+
+/// Effective policy per data class: the tenant override wins over the
+/// platform default (tenant_id NULL).
+const EFFECTIVE_POLICIES: &str = "SELECT DISTINCT ON (data_class) data_class, retain_days \
+     FROM shared.retention_policies \
+     WHERE tenant_id = $1 OR tenant_id IS NULL \
+     ORDER BY data_class, tenant_id NULLS LAST";
+
+pub(super) async fn run_retention_now(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<RetentionRunRow>>>> {
+    require(&user, "privacy.manage")?;
+    let runs = run_retention(&db, user.tenant_id(), Some(user.user_id())).await?;
+    Ok(Json(ApiResponse::with_meta(runs, notice_meta())))
+}
+
+/// Applies every configured policy once per tenant, class and UTC day. The
+/// ledger's unique key makes a repeated call (API or worker) replay the
+/// recorded outcome instead of deleting again, and each executed class is
+/// audited in the same transaction as its delete.
+pub async fn run_retention(
+    db: &Db,
+    tenant_id: Uuid,
+    actor: Option<Uuid>,
+) -> ApiResult<Vec<RetentionRunRow>> {
+    let policies: Vec<(String, i32)> = sqlx::query_as(EFFECTIVE_POLICIES)
+        .bind(tenant_id)
+        .fetch_all(db)
+        .await
+        .map_err(map_db_error)?;
+    let period_start = Utc::now().date_naive();
+    let mut runs = Vec::with_capacity(policies.len());
+    for (data_class, retain_days) in policies {
+        let mut tx = db.begin().await.map_err(map_db_error)?;
+        let run_id: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO shared.retention_runs (tenant_id, data_class, period_start, status) \
+             VALUES ($1, $2, $3, 'running') \
+             ON CONFLICT (tenant_id, data_class, period_start) DO NOTHING \
+             RETURNING id",
+        )
+        .bind(tenant_id)
+        .bind(&data_class)
+        .bind(period_start)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        let Some(run_id) = run_id else {
+            // Already executed today: replay the recorded outcome.
+            let existing = sqlx::query_as::<_, RetentionRunRow>(sqlx::AssertSqlSafe(format!(
+                "SELECT {RETENTION_RUN_COLUMNS} FROM shared.retention_runs \
+                 WHERE tenant_id = $1 AND data_class = $2 AND period_start = $3"
+            )))
+            .bind(tenant_id)
+            .bind(&data_class)
+            .bind(period_start)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+            tx.rollback().await.map_err(map_db_error)?;
+            runs.push(existing);
+            continue;
+        };
+
+        // The delete runs inside a savepoint so a failure is recorded in the
+        // ledger instead of aborting it: the run row and its audit entry still
+        // commit, and the error stays visible to the operator.
+        let (status, rows_affected, error) = match retention_delete(&data_class) {
+            Some(statement) => {
+                sqlx::query("SAVEPOINT retention_delete")
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_db_error)?;
+                let cutoff = Utc::now() - chrono::Duration::days(i64::from(retain_days));
+                match sqlx::query(statement)
+                    .bind(tenant_id)
+                    .bind(cutoff)
+                    .execute(&mut *tx)
+                    .await
+                {
+                    Ok(done) => {
+                        sqlx::query("RELEASE SAVEPOINT retention_delete")
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(map_db_error)?;
+                        ("succeeded", done.rows_affected() as i64, None)
+                    }
+                    Err(failure) => {
+                        sqlx::query("ROLLBACK TO SAVEPOINT retention_delete")
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(map_db_error)?;
+                        (
+                            "failed",
+                            0,
+                            Some(format!("retention delete failed: {failure}")),
+                        )
+                    }
+                }
+            }
+            // Never guess what an unknown class means: record it as skipped.
+            None => (
+                "skipped",
+                0,
+                Some(format!(
+                    "unknown data class {data_class:?}; supported: {}",
+                    SUPPORTED_DATA_CLASSES.join(", ")
+                )),
+            ),
+        };
+        sqlx::query(
+            "UPDATE shared.retention_runs \
+             SET status = $2, rows_affected = $3, error = $4 WHERE id = $1",
+        )
+        .bind(run_id)
+        .bind(status)
+        .bind(rows_affected)
+        .bind(&error)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        sqlx::query(
+            "INSERT INTO shared.audit_logs \
+                 (tenant_id, actor_id, action, entity_type, entity_id, metadata) \
+             VALUES ($1, $2, 'privacy.retention_run', 'privacy', $3, $4::jsonb)",
+        )
+        .bind(tenant_id)
+        .bind(actor)
+        .bind(run_id)
+        .bind(serde_json::json!({
+            "data_class": data_class,
+            "period_start": period_start.to_string(),
+            "rows_affected": rows_affected,
+            "status": status,
+        }))
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        let row = sqlx::query_as::<_, RetentionRunRow>(sqlx::AssertSqlSafe(format!(
+            "SELECT {RETENTION_RUN_COLUMNS} FROM shared.retention_runs WHERE id = $1"
+        )))
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        tx.commit().await.map_err(map_db_error)?;
+        runs.push(row);
+    }
+    Ok(runs)
+}
+
+/// Background pass spawned from main: applies retention in every active
+/// tenant's database. Overlap with an API-triggered run is safe because the
+/// ledger's unique key lets each (tenant, class, day) execute only once.
+pub async fn retention_tick(master: &Db, pools: &TenantPools) {
+    let tenants: Vec<Uuid> =
+        match sqlx::query_scalar("SELECT id FROM org.tenants WHERE status = 'active'")
+            .fetch_all(master)
+            .await
+        {
+            Ok(tenants) => tenants,
+            Err(error) => {
+                tracing::warn!(%error, "retention pass: cannot list tenants");
+                return;
+            }
+        };
+    for tenant_id in tenants {
+        match pools.pool_for(tenant_id).await {
+            Ok(pool) => {
+                if let Err(error) = run_retention(&pool, tenant_id, None).await {
+                    tracing::warn!(%tenant_id, %error, "retention pass failed; will retry");
+                }
+            }
+            Err(error) => {
+                tracing::debug!(%tenant_id, %error, "retention pass: tenant database unavailable")
+            }
+        }
+    }
 }

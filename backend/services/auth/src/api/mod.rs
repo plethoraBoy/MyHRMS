@@ -3,6 +3,7 @@ mod audit;
 mod dto;
 mod health;
 mod internal;
+mod scim;
 mod session;
 mod sso;
 
@@ -21,6 +22,7 @@ pub use dto::{
     AdminCreateUserRequest, AuditQuery, CreateUserRequest, LoginOutcome, LoginRequest,
     LoginResponse, MfaSetupRequiredResponse,
 };
+pub use scim::ScimToken;
 
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
@@ -101,6 +103,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         )
         .merge(crate::mfa::routes())
         .merge(sso::routes())
+        .merge(scim::routes())
         .route("/internal/users", post(internal::internal_create_user))
         .route(
             "/internal/users/{id}",

@@ -1,6 +1,7 @@
 mod benefits;
 mod dto;
 mod health;
+mod journal;
 mod masters;
 mod payslip_pdf;
 mod payslips;
@@ -67,6 +68,10 @@ pub fn domain_router_with_employee_url(
         .route(
             "/api/v1/payroll/runs/{id}/payslips.csv",
             get(payslips::export_run_payslips),
+        )
+        .route(
+            "/api/v1/payroll/runs/{id}/journal.csv",
+            get(journal::export_run_journal),
         )
         .route(
             "/api/v1/payroll/cycles",

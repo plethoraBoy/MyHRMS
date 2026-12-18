@@ -73,6 +73,57 @@
     }
   },
   "paths": {
+    "/api/v1/platform/accounting/export": {
+      "get": {
+        "summary": "Export accounting journal",
+        "operationId": "export_accounting_journal_get_api_v1_platform_accounting_export",
+        "responses": {
+          "200": {
+            "description": "Success envelope: { data, meta? }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "platform.billing.view"
+        ]
+      }
+    },
     "/api/v1/platform/announcements": {
       "get": {
         "summary": "List announcements",
