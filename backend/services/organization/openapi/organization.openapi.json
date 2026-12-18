@@ -177,6 +177,78 @@
         ]
       }
     },
+    "/api/v1/ai/attendance-insight": {
+      "post": {
+        "summary": "Attendance insight",
+        "operationId": "attendance_insight_post_api_v1_ai_attendance_insight",
+        "responses": {
+          "200": {
+            "description": "Success envelope: { data, meta? }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "ai.use",
+          "attendance.view"
+        ]
+      }
+    },
     "/api/v1/ai/attrition": {
       "get": {
         "summary": "Attrition",
@@ -635,6 +707,78 @@
         },
         "x-required-permissions": [
           "ai.use"
+        ]
+      }
+    },
+    "/api/v1/ai/leave-policy-explain": {
+      "post": {
+        "summary": "Leave policy explain",
+        "operationId": "leave_policy_explain_post_api_v1_ai_leave_policy_explain",
+        "responses": {
+          "200": {
+            "description": "Success envelope: { data, meta? }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "ai.use",
+          "leave.view"
         ]
       }
     },
@@ -1236,6 +1380,57 @@
         "x-required-permissions": [
           "ai.use",
           "engagement.manage"
+        ]
+      }
+    },
+    "/api/v1/ai/usage": {
+      "get": {
+        "summary": "Get usage",
+        "operationId": "get_usage_get_api_v1_ai_usage",
+        "responses": {
+          "200": {
+            "description": "Success envelope: { data, meta? }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "ai.use"
         ]
       }
     },

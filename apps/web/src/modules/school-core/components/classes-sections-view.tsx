@@ -22,7 +22,8 @@ import {
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -117,7 +118,7 @@ export function ClassesSectionsView() {
 
   // Classes for the selected institution (paged master list + full list
   // for the section/class pickers).
-  const { data: classesData, isLoading: classesLoading } = useClasses({
+  const { data: classesData, isLoading: classesLoading, isError: classesError, refetch: refetchClasses } = useClasses({
     institution_id: institutionId,
     page,
     per_page: perPage,
@@ -135,7 +136,7 @@ export function ClassesSectionsView() {
     }
   }, [allClasses, selectedClassId]);
 
-  const { data: sectionsData, isLoading: sectionsLoading } = useQuery({
+  const { data: sectionsData, isLoading: sectionsLoading, isError: sectionsError, refetch: refetchSections } = useQuery({
     queryKey: ["sections", selectedClassId, page, perPage],
     queryFn: () =>
       api.sections({ class_id: selectedClassId as string, page, per_page: perPage }),
@@ -223,6 +224,8 @@ export function ClassesSectionsView() {
   const masterTotal = masterData?.meta?.total ?? 0;
   const totalPages = Math.max(Math.ceil(masterTotal / perPage), 1);
   const masterLoading = isClasses ? classesLoading : sectionsLoading;
+  const masterError = isClasses ? classesError : sectionsError;
+  const refetchMaster = isClasses ? refetchClasses : refetchSections;
 
   const needle = search.trim().toLowerCase();
   const allMasterRows = (masterData?.data ?? []).map((row: any) => ({ ...row }));
@@ -336,16 +339,6 @@ export function ClassesSectionsView() {
     },
   ];
 
-  const pageButtonClass = (active: boolean, disabled: boolean) =>
-    cx(
-      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
-      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-      active
-        ? "border-accent-600 bg-accent-800 text-text-white"
-        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
-    );
-
   const switchType = (next: StructureTab) => {
     setTypeTab(next);
     setSubTab(next === "school" ? "classes" : next === "college" ? "departments" : "courses");
@@ -416,6 +409,7 @@ export function ClassesSectionsView() {
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
                     <Select
+                      aria-label="Institution"
                       selectedKey={institutionId ?? ""}
                       onSelectionChange={(key) => {
                         setInstitutionId(key ? String(key) : undefined);
@@ -432,15 +426,15 @@ export function ClassesSectionsView() {
                   </div>
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Class Name *</label>
-                    <Input value={className} onChange={(value: string) => setClassName(value)} placeholder="e.g. Class 6" />
+                    <Input aria-label="Class Name" value={className} onChange={(value: string) => setClassName(value)} placeholder="e.g. Class 6" />
                   </div>
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Display Order</label>
-                    <Input value={classLevel} onChange={(value: string) => setClassLevel(value)} type="number" />
+                    <Input aria-label="Display Order" value={classLevel} onChange={(value: string) => setClassLevel(value)} type="number" />
                   </div>
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
-                    <Input value={classCode} onChange={(value: string) => setClassCode(value)} placeholder="e.g. CLS-6" />
+                    <Input aria-label="Code" value={classCode} onChange={(value: string) => setClassCode(value)} placeholder="e.g. CLS-6" />
                   </div>
                   <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
                     <Button
@@ -461,6 +455,7 @@ export function ClassesSectionsView() {
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Class *</label>
                     <Select
+                      aria-label="Class"
                       selectedKey={selectedClassId ?? ""}
                       onSelectionChange={(key) => {
                         setSelectedClassId(key ? String(key) : undefined);
@@ -477,11 +472,11 @@ export function ClassesSectionsView() {
                   </div>
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Section Name *</label>
-                    <Input value={sectionName} onChange={(value: string) => setSectionName(value)} placeholder="e.g. Section A" />
+                    <Input aria-label="Section Name" value={sectionName} onChange={(value: string) => setSectionName(value)} placeholder="e.g. Section A" />
                   </div>
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
-                    <Input value={sectionCode} onChange={(value: string) => setSectionCode(value)} placeholder="e.g. A" />
+                    <Input aria-label="Code" value={sectionCode} onChange={(value: string) => setSectionCode(value)} placeholder="e.g. A" />
                   </div>
                   <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
                     <Button
@@ -551,6 +546,13 @@ export function ClassesSectionsView() {
                     columns={isClasses ? classColumns : sectionColumns}
                     rows={rows}
                     rowId={(row: any) => row.id}
+                    error={masterError ? (
+                      <ErrorState
+                        title={`Could not load ${isClasses ? "classes" : "sections"}`}
+                        message={`The ${isClasses ? "classes" : "sections"} request failed. Try again.`}
+                        retry={<Button variant="secondary" size="small" onClick={() => void refetchMaster()}>Try again</Button>}
+                      />
+                    ) : undefined}
                     empty={
                       <EmptyState
                         title={isClasses ? "No classes yet" : "No sections yet"}
@@ -566,23 +568,13 @@ export function ClassesSectionsView() {
                       ? "Showing 0 of 0 entries"
                       : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, masterTotal)} of ${masterTotal} entries`}
                   </p>
-                  <nav aria-label="Master list pages" className="flex items-center gap-1.5">
-                    <button type="button" aria-label="First page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage(1)}>
-                      «
-                    </button>
-                    <button type="button" aria-label="Previous page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage((c) => Math.max(c - 1, 1))}>
-                      ‹
-                    </button>
-                    <span aria-current="page" className={pageButtonClass(true, false)}>
-                      {page}
-                    </span>
-                    <button type="button" aria-label="Next page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage((c) => Math.min(c + 1, totalPages))}>
-                      ›
-                    </button>
-                    <button type="button" aria-label="Last page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage(totalPages)}>
-                      »
-                    </button>
-                  </nav>
+                  <Pagination
+                    aria-label="Master list pages"
+                    page={page}
+                    totalPages={totalPages}
+                    onChange={setPage}
+                    className="w-auto"
+                  />
                 </div>
               </div>
             </SectionCard>
@@ -632,23 +624,23 @@ export function ClassesSectionsView() {
           <div className="space-y-4">
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Name</label>
-              <Input value={editName} onChange={(value: string) => setEditName(value)} />
+              <Input aria-label="Name" value={editName} onChange={(value: string) => setEditName(value)} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
-                <Input value={editCode} onChange={(value: string) => setEditCode(value)} />
+                <Input aria-label="Code" value={editCode} onChange={(value: string) => setEditCode(value)} />
               </div>
               {isClasses && (
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Display Order</label>
-                  <Input value={editLevel} onChange={(value: string) => setEditLevel(value)} type="number" />
+                  <Input aria-label="Display Order" value={editLevel} onChange={(value: string) => setEditLevel(value)} type="number" />
                 </div>
               )}
             </div>
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-              <Select selectedKey={editStatus} onSelectionChange={(key) => setEditStatus(key as string)} className="w-full">
+              <Select aria-label="Status" selectedKey={editStatus} onSelectionChange={(key) => setEditStatus(key as string)} className="w-full">
                 <SelectItem id="active">Active</SelectItem>
                 <SelectItem id="inactive">Inactive</SelectItem>
               </Select>

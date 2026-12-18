@@ -17,9 +17,11 @@ import {
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { LinkButton } from "@workspace/ui/components/base/buttons/link-button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
@@ -29,7 +31,6 @@ import { useSchools } from "@workspace/api-client/hooks";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { cx } from "@workspace/ui/utils/cx";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "info" | "neutral"> = {
@@ -83,7 +84,7 @@ export function InstitutionsView() {
   const [perPage, setPerPage] = useState(25);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
-  const { data, isLoading } = useSchools({
+  const { data, isLoading, isError, refetch } = useSchools({
     page,
     per_page: perPage,
     search: debouncedSearch.trim() || undefined,
@@ -209,13 +210,9 @@ export function InstitutionsView() {
       id: "name",
       header: "Name",
       cell: (row: any) => (
-        <button
-          type="button"
-          onClick={() => fillForm(row, "view")}
-          className="text-body-2-medium text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring rounded-sm"
-        >
+        <LinkButton variant="primary" size="small" onClick={() => fillForm(row, "view")}>
           {row.name}
-        </button>
+        </LinkButton>
       ),
     },
     { id: "type", header: "Type", cell: (row: any) => <TypeBadge type={institutionType(row)} /> },
@@ -302,16 +299,6 @@ export function InstitutionsView() {
     },
   ];
 
-  const pageButtonClass = (active: boolean, disabled: boolean) =>
-    cx(
-      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
-      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-      active
-        ? "border-accent-600 bg-accent-800 text-text-white"
-        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
-    );
-
   return (
     <SectionCard className="p-5">
       <div className="flex flex-col gap-4">
@@ -382,6 +369,13 @@ export function InstitutionsView() {
             columns={columns}
             rows={rows}
             rowId={(row: any) => row.id}
+            error={isError ? (
+              <ErrorState
+                title="Could not load institutions"
+                message="The institutions request failed. Try again."
+                retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+              />
+            ) : undefined}
             empty={<EmptyState title="No institutions" body="Create your first institution." />}
           />
         )}
@@ -393,47 +387,13 @@ export function InstitutionsView() {
               ? "Showing 0 of 0 entries"
               : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} entries`}
           </p>
-          <nav aria-label="Institutions pages" className="flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-label="First page"
-              className={pageButtonClass(false, page <= 1)}
-              disabled={page <= 1}
-              onClick={() => setPage(1)}
-            >
-              «
-            </button>
-            <button
-              type="button"
-              aria-label="Previous page"
-              className={pageButtonClass(false, page <= 1)}
-              disabled={page <= 1}
-              onClick={() => setPage((current) => Math.max(current - 1, 1))}
-            >
-              ‹
-            </button>
-            <span aria-current="page" className={pageButtonClass(true, false)}>
-              {page}
-            </span>
-            <button
-              type="button"
-              aria-label="Next page"
-              className={pageButtonClass(false, page >= totalPages)}
-              disabled={page >= totalPages}
-              onClick={() => setPage((current) => Math.min(current + 1, totalPages))}
-            >
-              ›
-            </button>
-            <button
-              type="button"
-              aria-label="Last page"
-              className={pageButtonClass(false, page >= totalPages)}
-              disabled={page >= totalPages}
-              onClick={() => setPage(totalPages)}
-            >
-              »
-            </button>
-          </nav>
+          <Pagination
+            aria-label="Institutions pages"
+            page={page}
+            totalPages={totalPages}
+            onChange={setPage}
+            className="w-auto"
+          />
         </div>
       </div>
 
@@ -443,6 +403,7 @@ export function InstitutionsView() {
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Name</label>
                 <Input
+                  aria-label="Name"
                   value={name}
                   onChange={(value: string) => setName(value)}
                   isDisabled={viewMode || Boolean(editingId)}
@@ -451,6 +412,7 @@ export function InstitutionsView() {
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
                 <Input
+                  aria-label="Code"
                   value={code}
                   onChange={(value: string) => setCode(value)}
                   isDisabled={viewMode || Boolean(editingId)}
@@ -460,6 +422,7 @@ export function InstitutionsView() {
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Type</label>
                   <Select
+                    aria-label="Type"
                     selectedKey={type}
                     onSelectionChange={(key) => setType(key as string)}
                     className="w-full"
@@ -473,6 +436,7 @@ export function InstitutionsView() {
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
                   <Select
+                    aria-label="Status"
                     selectedKey={status}
                     onSelectionChange={(key) => setStatus(key as string)}
                     className="w-full"
@@ -486,11 +450,12 @@ export function InstitutionsView() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">City</label>
-                  <Input value={city} onChange={(value: string) => setCity(value)} isDisabled={viewMode} />
+                  <Input aria-label="City" value={city} onChange={(value: string) => setCity(value)} isDisabled={viewMode} />
                 </div>
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">State</label>
                   <Input
+                    aria-label="State"
                     value={stateName}
                     onChange={(value: string) => setStateName(value)}
                     isDisabled={viewMode}
@@ -503,6 +468,7 @@ export function InstitutionsView() {
                     Contact Person
                   </label>
                   <Input
+                    aria-label="Contact Person"
                     value={contactPerson}
                     onChange={(value: string) => setContactPerson(value)}
                     isDisabled={viewMode}
@@ -511,6 +477,7 @@ export function InstitutionsView() {
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Coordinator</label>
                   <Input
+                    aria-label="Coordinator"
                     value={coordinator}
                     onChange={(value: string) => setCoordinator(value)}
                     isDisabled={viewMode}

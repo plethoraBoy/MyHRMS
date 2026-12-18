@@ -15,7 +15,8 @@ import {
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -39,7 +40,7 @@ type StockTab = "receive" | "issue" | "adjust";
 export function StockView() {
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
-  const { data: medicinesData, isLoading: medicinesLoading } = useMedicines({ per_page: 100 });
+  const { data: medicinesData, isLoading: medicinesLoading, isError: medicinesError, refetch: refetchMedicines } = useMedicines({ per_page: 100 });
   const { data: balancesData } = useStockBalances({ per_page: 200 });
   const { data: locationsData } = useInventoryLocations();
   const { data: schoolsData } = useSchoolOptions();
@@ -281,16 +282,6 @@ export function StockView() {
     },
   ];
 
-  const pageButtonClass = (active: boolean, disabled: boolean) =>
-    cx(
-      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
-      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-      active
-        ? "border-accent-600 bg-accent-800 text-text-white"
-        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
-    );
-
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
@@ -421,6 +412,24 @@ export function StockView() {
               columns={columns}
               rows={rows}
               rowId={(row: any) => row.id}
+              error={medicinesError || batchesQuery.isError ? (
+                <ErrorState
+                  title="Could not load stock"
+                  message="The stock request failed. Try again."
+                  retry={
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      onClick={() => {
+                        void refetchMedicines();
+                        void batchesQuery.refetch();
+                      }}
+                    >
+                      Try again
+                    </Button>
+                  }
+                />
+              ) : undefined}
               empty={<EmptyState title="No stock batches" body="Receive stock to begin tracking inventory." />}
             />
           )}
@@ -431,13 +440,13 @@ export function StockView() {
                 ? "Showing 0 of 0 entries"
                 : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
             </p>
-            <nav aria-label="Medicine stock pages" className="flex items-center gap-1.5">
-              <button type="button" aria-label="First page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage(1)}>«</button>
-              <button type="button" aria-label="Previous page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage((c) => Math.max(c - 1, 1))}>‹</button>
-              <span aria-current="page" className={pageButtonClass(true, false)}>{page}</span>
-              <button type="button" aria-label="Next page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage((c) => Math.min(c + 1, totalPages))}>›</button>
-              <button type="button" aria-label="Last page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage(totalPages)}>»</button>
-            </nav>
+            <Pagination
+              aria-label="Medicine stock pages"
+              page={page}
+              totalPages={totalPages}
+              onChange={setPage}
+              className="w-auto"
+            />
           </div>
         </div>
       </SectionCard>
@@ -469,6 +478,7 @@ export function StockView() {
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Medicine *</label>
               <Select
+                aria-label="Medicine"
                 selectedKey={medicineId}
                 onSelectionChange={(key) => {
                   setMedicineId(key ? String(key) : "");
@@ -485,7 +495,7 @@ export function StockView() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Location</label>
-                <Select selectedKey={locationId} onSelectionChange={(key) => setLocationId(key ? String(key) : "")} className="w-full">
+                <Select aria-label="Location" selectedKey={locationId} onSelectionChange={(key) => setLocationId(key ? String(key) : "")} className="w-full">
                   <SelectItem id="">—</SelectItem>
                   {locations.map((location) => (
                     <SelectItem key={location.id} id={location.id}>{location.name}</SelectItem>
@@ -494,7 +504,7 @@ export function StockView() {
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Batch</label>
-                <Select selectedKey={batchId} onSelectionChange={(key) => setBatchId(key ? String(key) : "")} className="w-full">
+                <Select aria-label="Batch" selectedKey={batchId} onSelectionChange={(key) => setBatchId(key ? String(key) : "")} className="w-full">
                   <SelectItem id="">—</SelectItem>
                   {formBatches.map((batch) => (
                     <SelectItem key={batch.id} id={batch.id}>
@@ -508,23 +518,23 @@ export function StockView() {
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">
                 {tab === "adjust" ? "Quantity Delta (+/-) *" : "Quantity *"}
               </label>
-              <Input value={quantity} onChange={(v: string) => setQuantity(v)} type="number" />
+              <Input aria-label="Quantity" value={quantity} onChange={(v: string) => setQuantity(v)} type="number" />
             </div>
             {tab === "adjust" && (
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Reason *</label>
-                <Input value={reason} onChange={(v: string) => setReason(v)} placeholder="e.g. Damaged stock" />
+                <Input aria-label="Reason" value={reason} onChange={(v: string) => setReason(v)} placeholder="e.g. Damaged stock" />
               </div>
             )}
             {tab === "receive" && (
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Invoice Ref</label>
-                <Input value={invoiceRef} onChange={(v: string) => setInvoiceRef(v)} />
+                <Input aria-label="Invoice Ref" value={invoiceRef} onChange={(v: string) => setInvoiceRef(v)} />
               </div>
             )}
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Notes</label>
-              <Input value={notes} onChange={(v: string) => setNotes(v)} />
+              <Input aria-label="Notes" value={notes} onChange={(v: string) => setNotes(v)} />
             </div>
           </div>
         </ModalHeader>

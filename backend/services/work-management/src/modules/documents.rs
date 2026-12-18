@@ -3,6 +3,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Extension, Path, Query};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Utc};
 use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
@@ -12,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::modules::document_store::{DocumentStorage, PresignedUrl};
+use crate::modules::document_store::{DocumentStorage, MalwareScanning, PresignedUrl, ScanOutcome};
 
 /// JSON bodies are capped at 2 MB service-wide; decoded content must fit
 /// comfortably inside that (base64 inflates by ~4/3). Object storage with
@@ -22,6 +23,13 @@ const MAX_TEXT_CHARS: usize = 200_000;
 /// Lifetime of a presigned object URL: long enough for one transfer, short
 /// enough that a leaked URL is not a lasting grant.
 const SIGNED_URL_TTL_SECONDS: u64 = 900;
+
+/// Setting key for the per-tenant document storage quota. The platform value
+/// is the default, a tenant value in `org.tenant_settings` overrides it, and
+/// 0 (or a negative value) means unlimited.
+const DOCUMENT_QUOTA_SETTING: &str = "storage.document_quota_bytes";
+/// Built-in fallback when neither the platform nor the tenant configures one.
+const DEFAULT_DOCUMENT_QUOTA_BYTES: i64 = 1024 * 1024 * 1024;
 
 #[derive(Debug, Serialize, FromRow)]
 pub(super) struct DocumentRow {
@@ -45,6 +53,73 @@ pub(super) struct VersionRow {
     pub change_note: String,
     pub created_by_user_id: Uuid,
     pub created_at: DateTime<Utc>,
+    /// `unscanned`, `clean` or `infected` (infected rows are never stored).
+    pub scan_status: String,
+    pub scan_signature: String,
+    pub scanned_at: Option<DateTime<Utc>>,
+}
+
+/// Upload failures that need status codes the shared [`ApiError`] does not
+/// model: quota exhaustion is 413, an unavailable scanner is 503.
+#[derive(Debug)]
+pub(super) enum UploadError {
+    Api(ApiError),
+    QuotaExceeded { used: i64, limit: i64 },
+    Infected { signature: String },
+    ScanUnavailable(String),
+}
+
+impl From<ApiError> for UploadError {
+    fn from(error: ApiError) -> Self {
+        Self::Api(error)
+    }
+}
+
+impl IntoResponse for UploadError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Api(error) => error.into_response(),
+            Self::QuotaExceeded { used, limit } => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(serde_json::json!({
+                    "error": {
+                        "code": "DOCUMENT_QUOTA_EXCEEDED",
+                        "message": format!(
+                            "document storage quota exceeded: {used} of {limit} bytes already used"
+                        ),
+                        "used_bytes": used,
+                        "limit_bytes": limit,
+                    }
+                })),
+            )
+                .into_response(),
+            Self::Infected { signature } => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({
+                    "error": {
+                        "code": "DOCUMENT_INFECTED",
+                        "message": format!(
+                            "document rejected: malware detected ({signature}); nothing was stored"
+                        ),
+                        "signature": signature,
+                    }
+                })),
+            )
+                .into_response(),
+            Self::ScanUnavailable(detail) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({
+                    "error": {
+                        "code": "SCAN_UNAVAILABLE",
+                        "message": format!(
+                            "document could not be scanned and was not stored: {detail}"
+                        ),
+                    }
+                })),
+            )
+                .into_response(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, FromRow)]
@@ -121,6 +196,100 @@ fn extract_text(mime_type: &str, content: &[u8]) -> String {
         .collect()
 }
 
+/// Runs the configured scanner before any bytes are stored. Infected content
+/// is rejected with its signature; a scanner failure fails closed.
+async fn scan_content(
+    scanner: &MalwareScanning,
+    content: &[u8],
+) -> Result<ScanOutcome, UploadError> {
+    let outcome = scanner
+        .scan(content)
+        .await
+        .map_err(|error| UploadError::ScanUnavailable(error.to_string()))?;
+    if let ScanOutcome::Infected { signature } = &outcome {
+        return Err(UploadError::Infected {
+            signature: signature.clone(),
+        });
+    }
+    Ok(outcome)
+}
+
+/// Effective quota in bytes: the first parseable value of tenant override then
+/// platform default wins, falling back to the built-in default. Malformed
+/// values are ignored; 0 or negative means unlimited.
+fn effective_document_quota(tenant: Option<&str>, platform: Option<&str>) -> i64 {
+    for raw in [tenant, platform].into_iter().flatten() {
+        if let Ok(value) = raw.trim().parse::<i64>() {
+            return value.max(0);
+        }
+    }
+    DEFAULT_DOCUMENT_QUOTA_BYTES
+}
+
+/// Resolves the tenant's effective quota: override in `org.tenant_settings`,
+/// then the platform default in `shared.platform_settings`.
+async fn document_quota_bytes(db: &Db, tenant_id: Uuid) -> ApiResult<i64> {
+    let tenant_value: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM org.tenant_settings WHERE tenant_id = $1 AND key = $2",
+    )
+    .bind(tenant_id)
+    .bind(DOCUMENT_QUOTA_SETTING)
+    .fetch_optional(db)
+    .await
+    .map_err(map_db_error)?;
+    let platform_value: Option<String> =
+        sqlx::query_scalar("SELECT value FROM shared.platform_settings WHERE key = $1")
+            .bind(DOCUMENT_QUOTA_SETTING)
+            .fetch_optional(db)
+            .await
+            .map_err(map_db_error)?;
+    Ok(effective_document_quota(
+        tenant_value.as_deref(),
+        platform_value.as_deref(),
+    ))
+}
+
+/// Bytes actually held for one tenant: every stored version, not just the
+/// current one, because old versions keep their content.
+async fn used_document_bytes<'e, E>(executor: E, tenant_id: Uuid) -> ApiResult<i64>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query_scalar(
+        r#"SELECT COALESCE(SUM(size_bytes), 0)::bigint
+           FROM org.document_versions WHERE tenant_id = $1"#,
+    )
+    .bind(tenant_id)
+    .fetch_one(executor)
+    .await
+    .map_err(map_db_error)
+}
+
+/// Checks `incoming` bytes fit inside the tenant quota inside the caller's
+/// transaction. The advisory lock serializes concurrent uploads for the tenant
+/// so the sum check cannot be raced past the limit; an over-quota upload
+/// returns before any row is written, so rollback leaves nothing stored.
+async fn enforce_document_quota(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    limit: i64,
+    incoming: i64,
+) -> Result<(), UploadError> {
+    if limit <= 0 {
+        return Ok(());
+    }
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(tenant_id.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(map_db_error)?;
+    let used = used_document_bytes(&mut **tx, tenant_id).await?;
+    if used.saturating_add(incoming) > limit {
+        return Err(UploadError::QuotaExceeded { used, limit });
+    }
+    Ok(())
+}
+
 async fn load_document(db: &Db, tenant_id: Uuid, id: Uuid) -> ApiResult<DocumentRow> {
     sqlx::query_as::<_, DocumentRow>(
         r#"SELECT id, name, category, mime_type, size_bytes, current_version,
@@ -138,12 +307,16 @@ async fn load_document(db: &Db, tenant_id: Uuid, id: Uuid) -> ApiResult<Document
 pub(super) async fn create_document(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(scanner): Extension<MalwareScanning>,
     Json(body): Json<DocumentCreate>,
-) -> ApiResult<(StatusCode, Json<ApiResponse<DocumentRow>>)> {
+) -> Result<(StatusCode, Json<ApiResponse<DocumentRow>>), UploadError> {
     require(&user, "documents.manage")?;
     let content = decode_content(&body.content_base64)?;
+    let outcome = scan_content(&scanner, &content).await?;
+    let quota = document_quota_bytes(&db, user.tenant_id()).await?;
     let text = extract_text(&body.mime_type, &content);
     let mut tx = db.begin().await.map_err(map_db_error)?;
+    enforce_document_quota(&mut tx, user.tenant_id(), quota, content.len() as i64).await?;
     let id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO org.documents
            (tenant_id, name, category, mime_type, size_bytes, owner_employee_id, text_content, created_by_user_id)
@@ -160,10 +333,12 @@ pub(super) async fn create_document(
     .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
+    let scanned_at = (outcome != ScanOutcome::NotScanned).then(Utc::now);
     sqlx::query(
         r#"INSERT INTO org.document_versions
-           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id)
-           VALUES ($1,$2,1,$3,$4,$5,$6)"#,
+           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id,
+            scan_status, scan_signature, scanned_at)
+           VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8,$9)"#,
     )
     .bind(user.tenant_id())
     .bind(id)
@@ -171,6 +346,9 @@ pub(super) async fn create_document(
     .bind(content.len() as i64)
     .bind(body.change_note.unwrap_or_else(|| "initial upload".into()))
     .bind(user.user_id())
+    .bind(outcome.status())
+    .bind(outcome.signature())
+    .bind(scanned_at)
     .execute(&mut *tx)
     .await
     .map_err(map_db_error)?;
@@ -244,6 +422,33 @@ pub(super) async fn list_documents(
     Ok(Json(ApiResponse::new(rows)))
 }
 
+#[derive(Debug, Serialize)]
+pub(super) struct DocumentUsage {
+    pub used_bytes: i64,
+    /// `null` when the tenant has no limit (quota 0 or negative).
+    pub limit_bytes: Option<i64>,
+    /// Share of the limit already used, rounded to two decimals.
+    pub percent: Option<f64>,
+}
+
+/// Current tenant's storage consumption against its effective quota.
+pub(super) async fn document_usage(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<DocumentUsage>>> {
+    require(&user, "documents.view")?;
+    let used_bytes = used_document_bytes(&db, user.tenant_id()).await?;
+    let quota = document_quota_bytes(&db, user.tenant_id()).await?;
+    let limit_bytes = (quota > 0).then_some(quota);
+    let percent = limit_bytes
+        .map(|limit| ((used_bytes as f64) * 100.0 / (limit as f64) * 100.0).round() / 100.0);
+    Ok(Json(ApiResponse::new(DocumentUsage {
+        used_bytes,
+        limit_bytes,
+        percent,
+    })))
+}
+
 pub(super) async fn list_versions(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -253,7 +458,8 @@ pub(super) async fn list_versions(
     let doc = load_document(&db, user.tenant_id(), id).await?;
     ensure_document_visible(&db, &user, &doc).await?;
     let rows = sqlx::query_as::<_, VersionRow>(
-        r#"SELECT id, document_id, version, size_bytes, change_note, created_by_user_id, created_at
+        r#"SELECT id, document_id, version, size_bytes, change_note, created_by_user_id, created_at,
+                  scan_status, scan_signature, scanned_at
            FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2
            ORDER BY version DESC"#,
     )
@@ -268,11 +474,14 @@ pub(super) async fn list_versions(
 pub(super) async fn add_version(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(scanner): Extension<MalwareScanning>,
     Path(id): Path<Uuid>,
     Json(body): Json<VersionCreate>,
-) -> ApiResult<(StatusCode, Json<ApiResponse<VersionRow>>)> {
+) -> Result<(StatusCode, Json<ApiResponse<VersionRow>>), UploadError> {
     require(&user, "documents.manage")?;
     let content = decode_content(&body.content_base64)?;
+    let outcome = scan_content(&scanner, &content).await?;
+    let quota = document_quota_bytes(&db, user.tenant_id()).await?;
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let current: Option<(String, i32)> = sqlx::query_as(
         "SELECT mime_type, current_version FROM org.documents WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
@@ -283,12 +492,16 @@ pub(super) async fn add_version(
     .await
     .map_err(map_db_error)?;
     let (mime_type, version) = current.ok_or(ApiError::NotFound)?;
+    enforce_document_quota(&mut tx, user.tenant_id(), quota, content.len() as i64).await?;
     let next = version + 1;
+    let scanned_at = (outcome != ScanOutcome::NotScanned).then(Utc::now);
     let row = sqlx::query_as::<_, VersionRow>(
         r#"INSERT INTO org.document_versions
-           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7)
-           RETURNING id, document_id, version, size_bytes, change_note, created_by_user_id, created_at"#,
+           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id,
+            scan_status, scan_signature, scanned_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           RETURNING id, document_id, version, size_bytes, change_note, created_by_user_id, created_at,
+                     scan_status, scan_signature, scanned_at"#,
     )
     .bind(user.tenant_id())
     .bind(id)
@@ -297,6 +510,9 @@ pub(super) async fn add_version(
     .bind(content.len() as i64)
     .bind(body.change_note.unwrap_or_default())
     .bind(user.user_id())
+    .bind(outcome.status())
+    .bind(outcome.signature())
+    .bind(scanned_at)
     .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
@@ -618,9 +834,10 @@ pub(super) async fn list_templates(
 pub(super) async fn generate_from_template(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(scanner): Extension<MalwareScanning>,
     Path(id): Path<Uuid>,
     Json(body): Json<TemplateGenerate>,
-) -> ApiResult<(StatusCode, Json<ApiResponse<DocumentRow>>)> {
+) -> Result<(StatusCode, Json<ApiResponse<DocumentRow>>), UploadError> {
     require(&user, "documents.manage")?;
     let template: Option<(String, String)> = sqlx::query_as(
         "SELECT category, body_template FROM org.document_templates WHERE id = $1 AND tenant_id = $2",
@@ -637,9 +854,13 @@ pub(super) async fn generate_from_template(
     if content.len() > MAX_CONTENT_BYTES {
         return Err(ApiError::Validation(
             "generated document exceeds the upload size limit".into(),
-        ));
+        )
+        .into());
     }
+    let outcome = scan_content(&scanner, content).await?;
+    let quota = document_quota_bytes(&db, user.tenant_id()).await?;
     let mut tx = db.begin().await.map_err(map_db_error)?;
+    enforce_document_quota(&mut tx, user.tenant_id(), quota, content.len() as i64).await?;
     let doc_id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO org.documents
            (tenant_id, name, category, mime_type, size_bytes, owner_employee_id, text_content, created_by_user_id)
@@ -655,16 +876,21 @@ pub(super) async fn generate_from_template(
     .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
+    let scanned_at = (outcome != ScanOutcome::NotScanned).then(Utc::now);
     sqlx::query(
         r#"INSERT INTO org.document_versions
-           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id)
-           VALUES ($1,$2,1,$3,$4,'generated from template',$5)"#,
+           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id,
+            scan_status, scan_signature, scanned_at)
+           VALUES ($1,$2,1,$3,$4,'generated from template',$5,$6,$7,$8)"#,
     )
     .bind(user.tenant_id())
     .bind(doc_id)
     .bind(content)
     .bind(content.len() as i64)
     .bind(user.user_id())
+    .bind(outcome.status())
+    .bind(outcome.signature())
+    .bind(scanned_at)
     .execute(&mut *tx)
     .await
     .map_err(map_db_error)?;
@@ -691,19 +917,61 @@ mod template_tests {
     }
 }
 
+#[cfg(test)]
+mod quota_tests {
+    use super::{DEFAULT_DOCUMENT_QUOTA_BYTES, effective_document_quota};
+
+    #[test]
+    fn tenant_override_wins_over_platform_and_default() {
+        assert_eq!(effective_document_quota(Some("10"), Some("20")), 10);
+        assert_eq!(effective_document_quota(None, Some("20")), 20);
+        assert_eq!(
+            effective_document_quota(None, None),
+            DEFAULT_DOCUMENT_QUOTA_BYTES
+        );
+    }
+
+    #[test]
+    fn malformed_values_fall_through_and_zero_means_unlimited() {
+        assert_eq!(effective_document_quota(Some("lots"), Some("20")), 20);
+        assert_eq!(
+            effective_document_quota(Some("lots"), Some("also lots")),
+            DEFAULT_DOCUMENT_QUOTA_BYTES
+        );
+        assert_eq!(effective_document_quota(Some("0"), Some("20")), 0);
+        assert_eq!(effective_document_quota(Some("-5"), None), 0);
+    }
+}
+
 /// Routes extracted from the organization service during consolidation;
 /// identical paths/methods/handlers, layered like the other domain routers.
+/// The malware scanner comes from the environment (`CLAMAV_HOST`).
 #[allow(clippy::items_after_test_module)]
 pub fn routes(
     db: hrms_database::Db,
     jwt: hrms_security::JwtConfig,
     storage: DocumentStorage,
 ) -> axum::Router {
+    routes_with_scanner(db, jwt, storage, MalwareScanning::from_env())
+}
+
+/// Same router with an explicit scanner, for callers (and tests) that decide
+/// how uploads are inspected.
+pub fn routes_with_scanner(
+    db: hrms_database::Db,
+    jwt: hrms_security::JwtConfig,
+    storage: DocumentStorage,
+    scanner: MalwareScanning,
+) -> axum::Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     axum::Router::new()
         .route(
             "/api/v1/documents",
             axum::routing::post(create_document).get(list_documents),
+        )
+        .route(
+            "/api/v1/documents/usage",
+            axum::routing::get(document_usage),
         )
         .route(
             "/api/v1/documents/signature-requests/mine",
@@ -750,5 +1018,6 @@ pub fn routes(
         .layer(axum::Extension(db))
         .layer(axum::Extension(jwt))
         .layer(axum::Extension(storage))
+        .layer(axum::Extension(scanner))
         .layer(axum::Extension(pools))
 }

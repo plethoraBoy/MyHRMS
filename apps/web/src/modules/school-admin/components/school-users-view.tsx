@@ -7,7 +7,8 @@ import { RiAddLine, RiDeleteBinLine, RiEditLine, RiTeamLine } from "@/lib/icons"
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -19,7 +20,6 @@ import { useAccessRoles, useAccessUsers } from "@workspace/api-client/hooks";
 import { api } from "@workspace/api-client/client";
 import { useAuth } from "@/stores/auth-store";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { cx } from "@workspace/ui/utils/cx";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 function roleLabel(role: string): string {
@@ -41,7 +41,7 @@ export function SchoolUsersView() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
 
-  const { data, isLoading } = useAccessUsers({
+  const { data, isLoading, isError, refetch } = useAccessUsers({
     page,
     per_page: perPage,
     search: debouncedSearch.trim() || undefined,
@@ -194,16 +194,6 @@ export function SchoolUsersView() {
     },
   ];
 
-  const pageButtonClass = (active: boolean, disabled: boolean) =>
-    cx(
-      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
-      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-      active
-        ? "border-accent-600 bg-accent-800 text-text-white"
-        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
-    );
-
   const roleOptions = useMemo(() => roles, [roles]);
 
   return (
@@ -264,6 +254,13 @@ export function SchoolUsersView() {
               columns={columns}
               rows={rows}
               rowId={(row: any) => row.id}
+              error={isError ? (
+                <ErrorState
+                  title="Could not load users"
+                  message="The users request failed. Try again."
+                  retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+                />
+              ) : undefined}
               empty={<EmptyState title="No users" body="No school users found." />}
             />
           )}
@@ -274,13 +271,13 @@ export function SchoolUsersView() {
                 ? "Showing 0 of 0 entries"
                 : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
             </p>
-            <nav aria-label="Users pages" className="flex items-center gap-1.5">
-              <button type="button" aria-label="First page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage(1)}>«</button>
-              <button type="button" aria-label="Previous page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage((c) => Math.max(c - 1, 1))}>‹</button>
-              <span aria-current="page" className={pageButtonClass(true, false)}>{page}</span>
-              <button type="button" aria-label="Next page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage((c) => Math.min(c + 1, totalPages))}>›</button>
-              <button type="button" aria-label="Last page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage(totalPages)}>»</button>
-            </nav>
+            <Pagination
+              aria-label="Users pages"
+              page={page}
+              totalPages={totalPages}
+              onChange={setPage}
+              className="w-auto"
+            />
           </div>
         </div>
       </SectionCard>
@@ -290,16 +287,16 @@ export function SchoolUsersView() {
           <div className="space-y-4">
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Full Name *</label>
-              <Input value={fullName} onChange={(v: string) => setFullName(v)} isDisabled={Boolean(editingId)} />
+              <Input aria-label="Full Name" value={fullName} onChange={(v: string) => setFullName(v)} isDisabled={Boolean(editingId)} />
             </div>
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Email *</label>
-              <Input value={email} onChange={(v: string) => setEmail(v)} isDisabled={Boolean(editingId)} placeholder="name@school.edu" />
+              <Input aria-label="Email" value={email} onChange={(v: string) => setEmail(v)} isDisabled={Boolean(editingId)} placeholder="name@school.edu" />
             </div>
             {!editingId && (
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Password *</label>
-                <Input value={password} onChange={(v: string) => setPassword(v)} type="password" />
+                <Input aria-label="Password" value={password} onChange={(v: string) => setPassword(v)} type="password" />
               </div>
             )}
             <div>
@@ -328,7 +325,7 @@ export function SchoolUsersView() {
             {editingId && (
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-                <Select selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "active")} className="w-full">
+                <Select aria-label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "active")} className="w-full">
                   <SelectItem id="active">Active</SelectItem>
                   <SelectItem id="suspended">Suspended</SelectItem>
                 </Select>

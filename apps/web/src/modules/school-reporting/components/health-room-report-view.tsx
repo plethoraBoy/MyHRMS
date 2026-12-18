@@ -16,7 +16,7 @@ import {
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -169,7 +169,7 @@ export function HealthRoomReportView() {
   const [appliedFrom, setAppliedFrom] = useState("");
   const [appliedTo, setAppliedTo] = useState("");
 
-  const { data: opCasesData } = useOPCases({
+  const { data: opCasesData, isError: opCasesError, refetch: refetchOpCases } = useOPCases({
     per_page: 200,
     institution_id: appliedInstitutionId,
     from: appliedFrom || undefined,
@@ -191,7 +191,7 @@ export function HealthRoomReportView() {
       api.classes({ institution_id: appliedInstitutionId as string, per_page: 100 }),
     enabled: Boolean(appliedInstitutionId),
   });
-  const { data: trendData, isLoading: trendLoading } = useReportHealthRoom({
+  const { data: trendData, isLoading: trendLoading, isError: trendError, refetch: refetchTrend } = useReportHealthRoom({
     from: appliedFrom || thirtyDaysAgo,
     to: appliedTo || today,
   });
@@ -433,19 +433,29 @@ export function HealthRoomReportView() {
 
       {/* Trend + complaint distribution */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
-        <LineChart
-          className="xl:col-span-2"
-          title="OP Visits Trend (Last 30 Days)"
-          description="Cases opened and closed per day."
-          data={trendPoints}
-          series={[
-            { key: "opened", label: "Opened", color: "var(--color-accent-700)" },
-            { key: "closed", label: "Closed" },
-          ]}
-          showArea
-          height={320}
-          loading={trendLoading}
-        />
+        {trendError ? (
+          <SectionCard className="p-5 xl:col-span-2">
+            <ErrorState
+              title="Could not load OP visit trend"
+              message="The health room report request failed. Try again."
+              retry={<Button variant="secondary" size="small" onClick={() => void refetchTrend()}>Try again</Button>}
+            />
+          </SectionCard>
+        ) : (
+          <LineChart
+            className="xl:col-span-2"
+            title="OP Visits Trend (Last 30 Days)"
+            description="Cases opened and closed per day."
+            data={trendPoints}
+            series={[
+              { key: "opened", label: "Opened", color: "var(--color-accent-700)" },
+              { key: "closed", label: "Closed" },
+            ]}
+            showArea
+            height={320}
+            loading={trendLoading}
+          />
+        )}
         <SectionCard title="Complaint Distribution" className="p-5">
           <Donut data={complaintCounts} centerLabel="complaints" />
         </SectionCard>
@@ -496,6 +506,13 @@ export function HealthRoomReportView() {
             ]}
             rows={frequentVisitors}
             rowId={(row: any) => row.studentId}
+            error={opCasesError ? (
+              <ErrorState
+                title="Could not load OP visitors"
+                message="The OP cases request failed. Try again."
+                retry={<Button variant="secondary" size="small" onClick={() => void refetchOpCases()}>Try again</Button>}
+              />
+            ) : undefined}
             empty={<EmptyState title="No OP visitors yet" />}
           />
         </SectionCard>

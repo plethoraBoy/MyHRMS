@@ -3,9 +3,11 @@ mod audit;
 mod dto;
 mod health;
 mod internal;
+mod saml;
 mod scim;
 mod session;
 mod sso;
+mod sso_identity;
 
 use axum::Router;
 use axum::extract::Extension;
@@ -103,6 +105,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         )
         .merge(crate::mfa::routes())
         .merge(sso::routes())
+        .merge(saml::routes())
         .merge(scim::routes())
         .route("/internal/users", post(internal::internal_create_user))
         .route(

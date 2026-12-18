@@ -17,8 +17,10 @@ import {
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { LinkButton } from "@workspace/ui/components/base/buttons/link-button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { BarList } from "@workspace/ui/components/application/charts/charts/traffic-charts";
@@ -154,7 +156,7 @@ export function InstitutionTypesReportView() {
   });
   const academicYears = yearsData?.data ?? [];
 
-  const { data, isLoading } = useReportInstitutionTypes({
+  const { data, isLoading, isError, refetch } = useReportInstitutionTypes({
     academic_year_id: appliedYearId,
   });
   const rows = (data?.data ?? []) as unknown as InstitutionRow[];
@@ -254,29 +256,20 @@ export function InstitutionTypesReportView() {
     URL.revokeObjectURL(url);
   };
 
-  const pageButtonClass = (active: boolean, disabled: boolean) =>
-    cx(
-      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
-      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-      active
-        ? "border-accent-600 bg-accent-800 text-text-white"
-        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
-    );
-
   const columns: DataTableColumn<any>[] = [
     {
       id: "name", isRowHeader: true,
       header: "Name",
       cell: (row: any) => (
-        <button
-          type="button"
+        <LinkButton
+          variant="primary"
+          size="small"
           onClick={() => router.push("/my-work/institutions")}
-          className="block max-w-[220px] truncate rounded-sm text-left text-body-2-medium text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+          className="max-w-[220px] truncate text-left"
           title={row.institution_name}
         >
           {row.institution_name}
-        </button>
+        </LinkButton>
       ),
     },
     { id: "students", header: "Students", cell: (row: any) => row.total_students.toLocaleString() },
@@ -581,6 +574,13 @@ export function InstitutionTypesReportView() {
                 columns={columns}
                 rows={pagedKindRows}
                 rowId={(row: any) => row.institution_id}
+                error={isError ? (
+                  <ErrorState
+                    title="Could not load institution overview"
+                    message="The institution report request failed. Try again."
+                    retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+                  />
+                ) : undefined}
                 empty={
                   <EmptyState
                     title={`No ${KIND_META[kindTab].label.toLowerCase()} yet`}
@@ -595,13 +595,13 @@ export function InstitutionTypesReportView() {
                     ? "Showing 0 of 0 entries"
                     : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, kindTotal)} of ${kindTotal} ${kindTotal === 1 ? "entry" : "entries"}`}
                 </p>
-                <nav aria-label="Institution pages" className="flex items-center gap-1.5">
-                  <button type="button" aria-label="First page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage(1)}>«</button>
-                  <button type="button" aria-label="Previous page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage((c) => Math.max(c - 1, 1))}>‹</button>
-                  <span aria-current="page" className={pageButtonClass(true, false)}>{page}</span>
-                  <button type="button" aria-label="Next page" className={pageButtonClass(false, page >= kindTotalPages)} disabled={page >= kindTotalPages} onClick={() => setPage((c) => Math.min(c + 1, kindTotalPages))}>›</button>
-                  <button type="button" aria-label="Last page" className={pageButtonClass(false, page >= kindTotalPages)} disabled={page >= kindTotalPages} onClick={() => setPage(kindTotalPages)}>»</button>
-                </nav>
+                <Pagination
+                  aria-label="Institution pages"
+                  page={page}
+                  totalPages={kindTotalPages}
+                  onChange={setPage}
+                  className="w-auto"
+                />
               </div>
             </div>
 

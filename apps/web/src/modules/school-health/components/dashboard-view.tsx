@@ -24,7 +24,7 @@ import { SCHOOL_HEALTH_LABEL } from "@/lib/navigation";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { LineChart } from "@workspace/ui/components/application/charts/charts/revenue-charts";
@@ -196,7 +196,7 @@ function ComplaintDonut({
 export function SchoolHealthDashboardView() {
   const permissions = useAuth((state) => state.user?.permissions) ?? [];
   const can = (permission: string) => hasPermission(permissions, permission);
-  const { data: dashboardRes } = useSchoolDashboard();
+  const { data: dashboardRes, isError: dashboardError, refetch: refetchDashboard } = useSchoolDashboard();
   const dashboard = dashboardRes?.data;
   // Everything below the charts only loads once the user scrolls near it.
   const belowFold = useInView<HTMLDivElement>();
@@ -224,7 +224,7 @@ export function SchoolHealthDashboardView() {
 
   // Aggregates (complaints, frequent visitors, recent) use a bounded
   // 200-case server fetch; today/month KPIs come from the trend report.
-  const { data: opCasesData, isLoading: opLoading } = useOPCases(
+  const { data: opCasesData, isLoading: opLoading, isError: opError, refetch: refetchOpCases } = useOPCases(
     {
       per_page: 200,
       institution_id: appliedInstitutionId,
@@ -249,23 +249,23 @@ export function SchoolHealthDashboardView() {
 
   const today = toISODate(new Date());
   const thirtyDaysAgo = toISODate(new Date(Date.now() - 29 * 86_400_000));
-  const { data: trendData, isLoading: trendLoading } = useReportHealthRoom(
+  const { data: trendData, isLoading: trendLoading, isError: trendError, refetch: refetchTrend } = useReportHealthRoom(
     {
       from: thirtyDaysAgo < `${today.slice(0, 7)}-01` ? thirtyDaysAgo : `${today.slice(0, 7)}-01`,
       to: today,
     },
     can(PERMISSIONS.schoolHealthRecordsView),
   );
-  const { data: institutionData, isLoading: institutionLoading } =
+  const { data: institutionData, isLoading: institutionLoading, isError: institutionError, refetch: refetchInstitutions } =
     useReportInstitutionTypes(
       { institution_id: appliedInstitutionId },
       can(PERMISSIONS.schoolReportsView),
     );
-  const { data: campReportData, isLoading: campReportLoading } = useReportHealthCamps(
+  const { data: campReportData, isLoading: campReportLoading, isError: campReportError, refetch: refetchCampReport } = useReportHealthCamps(
     { institution_id: appliedInstitutionId },
     belowFold.inView && can(PERMISSIONS.schoolHealthCampsView),
   );
-  const { data: medicineData, isLoading: medicineLoading } = useReportMedicines(
+  const { data: medicineData, isLoading: medicineLoading, isError: medicineError, refetch: refetchMedicines } = useReportMedicines(
     {},
     belowFold.inView && can(PERMISSIONS.schoolMedicinesView),
   );
@@ -419,6 +419,13 @@ export function SchoolHealthDashboardView() {
       </SectionCard>
 
       {/* KPIs */}
+      {dashboardError ? (
+        <ErrorState
+          title="Could not load dashboard"
+          message="The dashboard request failed. Try again."
+          retry={<Button variant="secondary" size="small" onClick={() => void refetchDashboard()}>Try again</Button>}
+        />
+      ) : (
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <KpiCard label="Total Institutions" value={dashboard?.total_institutions ?? 0} icon={RiBuilding2Line} />
         <KpiCard label="Total Students" value={dashboard?.total_students ?? 0} icon={RiGraduationCapLine} />
@@ -447,9 +454,17 @@ export function SchoolHealthDashboardView() {
           tone="danger"
         />
       </div>
+      )}
 
       {/* Charts */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        {trendError ? (
+          <ErrorState
+            title="Could not load OP visits trend"
+            message="The health room report request failed. Try again."
+            retry={<Button variant="secondary" size="small" onClick={() => void refetchTrend()}>Try again</Button>}
+          />
+        ) : (
         <LineChart
           className="xl:col-span-2"
           title="OP Visits Trend (Last 30 Days)"
@@ -463,6 +478,14 @@ export function SchoolHealthDashboardView() {
           height={280}
           loading={trendLoading}
         />
+        )}
+        {institutionError ? (
+          <ErrorState
+            title="Could not load institution visits"
+            message="The institution report request failed. Try again."
+            retry={<Button variant="secondary" size="small" onClick={() => void refetchInstitutions()}>Try again</Button>}
+          />
+        ) : (
         <BarList
           title="Institution-wise OP Visits"
           description="Total OP cases per institution."
@@ -470,6 +493,7 @@ export function SchoolHealthDashboardView() {
           formatValue={(value) => String(value)}
           loading={institutionLoading}
         />
+        )}
       </div>
 
       {/* Sentinel: the sections below load their data when this scrolls near. */}
@@ -478,7 +502,13 @@ export function SchoolHealthDashboardView() {
       {/* Recent OP cases + low stock */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
         <SectionCard title="Recent OP Cases" className="p-5">
-          {recentOpCases.length > 0 ? (
+          {opError ? (
+            <ErrorState
+              title="Could not load OP cases"
+              message="The OP cases request failed. Try again."
+              retry={<Button variant="secondary" size="small" onClick={() => void refetchOpCases()}>Try again</Button>}
+            />
+          ) : recentOpCases.length > 0 ? (
             <DataTable flush
               aria-label="Recent OP Cases"
               columns={[
@@ -536,7 +566,13 @@ export function SchoolHealthDashboardView() {
         </SectionCard>
 
         <SectionCard title="Low Stock & Expiring Medicines" className="p-5">
-          {flaggedMedicines.length > 0 ? (
+          {medicineError ? (
+            <ErrorState
+              title="Could not load medicines"
+              message="The medicines report request failed. Try again."
+              retry={<Button variant="secondary" size="small" onClick={() => void refetchMedicines()}>Try again</Button>}
+            />
+          ) : flaggedMedicines.length > 0 ? (
             <ul className="flex flex-col divide-y divide-separator-border">
               {flaggedMedicines.slice(0, 8).map((medicine) => (
                 <li
@@ -669,7 +705,13 @@ export function SchoolHealthDashboardView() {
           <ComplaintDonut data={complaintCounts} />
         </SectionCard>
         <SectionCard title="Health Camp Completion" className="p-5">
-          {campCompletion.length > 0 ? (
+          {campReportError ? (
+            <ErrorState
+              title="Could not load health camp completion"
+              message="The health camps report request failed. Try again."
+              retry={<Button variant="secondary" size="small" onClick={() => void refetchCampReport()}>Try again</Button>}
+            />
+          ) : campCompletion.length > 0 ? (
             <DataTable flush
               aria-label="Health Camp Completion"
               columns={[

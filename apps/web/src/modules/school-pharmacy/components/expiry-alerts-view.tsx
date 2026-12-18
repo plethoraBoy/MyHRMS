@@ -5,11 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Button } from "@workspace/ui/components/base/buttons/button";
 import { useExpiryAlerts } from "@workspace/api-client/hooks";
 
 export function ExpiryAlertsView() {
-  const { data } = useExpiryAlerts();
+  const { data, isError, refetch } = useExpiryAlerts();
 
   const rows = data?.data?.expiring ?? [];
 
@@ -18,7 +19,13 @@ export function ExpiryAlertsView() {
       <PageHeader title="Expiry Alerts" description="Medicine batches expiring within 30 days." />
 
       <SectionCard className="p-5">
-        {rows.length > 0 ? (
+        {isError ? (
+          <ErrorState
+            title="Could not load expiry alerts"
+            message="The expiry alerts request failed. Try again."
+            retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+          />
+        ) : rows.length > 0 ? (
           <DataTable
             aria-label="Expiry Alerts"
             columns={[

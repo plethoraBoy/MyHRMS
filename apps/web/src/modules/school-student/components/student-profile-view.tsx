@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { formatDate } from "@workspace/shared/format";
 import { useStudent, useStudentEnrollments, useStudentGuardians, useStudentHealthRecord, useStudentAssessments } from "@workspace/api-client/hooks";
@@ -14,7 +14,7 @@ import { useStudent, useStudentEnrollments, useStudentGuardians, useStudentHealt
 export function StudentProfileView({ studentId }: { studentId: string }) {
   const router = useRouter();
 
-  const { data: studentRes } = useStudent(studentId ? studentId : null);
+  const { data: studentRes, isError, refetch } = useStudent(studentId ? studentId : null);
   const student = studentRes?.data;
   const { data: enrollmentsRes } = useStudentEnrollments(studentId ? studentId : null);
   const { data: guardiansRes } = useStudentGuardians(studentId ? studentId : null);
@@ -25,6 +25,16 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
   const healthRecord = healthRecordRes?.data;
   const assessments = assessmentsRes?.data ?? [];
 
+  if (isError)
+    return (
+      <div className="p-6">
+        <ErrorState
+          title="Could not load student"
+          message="The student profile request failed. Try again."
+          retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+        />
+      </div>
+    );
   if (!student) return <div className="p-6">Loading…</div>;
 
   return (

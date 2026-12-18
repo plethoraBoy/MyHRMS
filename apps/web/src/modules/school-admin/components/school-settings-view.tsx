@@ -12,6 +12,7 @@ import {
 } from "@/lib/icons";
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
@@ -111,7 +112,7 @@ function ImageUploadCard({
 export function SchoolSettingsView() {
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
-  const { data } = useTenantSettings();
+  const { data, isError, refetch } = useTenantSettings();
   const settings = data?.data ?? {};
 
   const [name, setName] = useState("");
@@ -195,6 +196,16 @@ export function SchoolSettingsView() {
     saveMutate.mutate({ [key]: value });
   };
 
+  if (isError) {
+    return (
+      <ErrorState
+        title="Could not load organization settings"
+        message="The organization settings request failed. Try again."
+        retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+      />
+    );
+  }
+
   return (
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1fr_380px]">
       {/* Profile */}
@@ -210,6 +221,7 @@ export function SchoolSettingsView() {
                 Organization Name *
               </label>
               <Input
+                aria-label="Organization Name"
                 value={name}
                 onChange={(v: string) => setName(v)}
                 placeholder={user?.tenantSlug ?? "Organization name"}
@@ -217,22 +229,22 @@ export function SchoolSettingsView() {
             </div>
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Email</label>
-              <Input value={email} onChange={(v: string) => setEmail(v)} placeholder="info@example.com" />
+              <Input aria-label="Email" value={email} onChange={(v: string) => setEmail(v)} placeholder="info@example.com" />
             </div>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Phone</label>
-              <Input value={phone} onChange={(v: string) => setPhone(v)} />
+              <Input aria-label="Phone" value={phone} onChange={(v: string) => setPhone(v)} />
             </div>
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Mobile</label>
-              <Input value={mobile} onChange={(v: string) => setMobile(v)} />
+              <Input aria-label="Mobile" value={mobile} onChange={(v: string) => setMobile(v)} />
             </div>
           </div>
           <div>
             <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Website</label>
-            <Input value={website} onChange={(v: string) => setWebsite(v)} placeholder="https://" />
+            <Input aria-label="Website" value={website} onChange={(v: string) => setWebsite(v)} placeholder="https://" />
           </div>
           <Textarea label="Address" value={address} onChange={(v: string) => setAddress(v)} rows={3} />
           <Textarea

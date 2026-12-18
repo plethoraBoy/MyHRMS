@@ -662,6 +662,37 @@
             "format": "uuid"
       "x-required-permissions":
         - "documents.manage"
+  "/api/v1/documents/usage":
+    "get":
+      "summary": "Document usage"
+      "operationId": "document_usage_get_api_v1_documents_usage"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "documents.view"
   "/api/v1/documents/{id}/download-url":
     "get":
       "summary": "Create download url"

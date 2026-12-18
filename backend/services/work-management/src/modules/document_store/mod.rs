@@ -12,9 +12,9 @@
 //! presigned PUT/GET URLs. Moving the actual binaries out of `bytea` needs a
 //! schema change (the `content` column is `NOT NULL`) and a backfill job, so
 //! the existing upload/download handlers remain the only content path for now.
-//! Credentials are read from the environment; encrypted per-tenant credential
-//! storage and quota enforcement are follow-up work that also needs its own
-//! schema migration.
+//! Credentials are read from the environment. Malware scanning of uploaded
+//! content lives beside the storage abstraction in [`scanner`]: the default is
+//! an honest no-op, ClamAV is used when `CLAMAV_HOST` is configured.
 
 use std::ops::Deref;
 use std::sync::Arc;
@@ -25,8 +25,13 @@ use hrms_common::{ApiError, ApiResult};
 use serde::Serialize;
 use uuid::Uuid;
 
+mod scanner;
 mod sigv4;
 
+pub use scanner::{
+    ClamAvConfig, ClamAvScanner, MalwareScanner, MalwareScanning, NoopScanner, ScanError,
+    ScanFuture, ScanOutcome,
+};
 use sigv4::Credentials;
 
 /// Backend that holds document binaries.

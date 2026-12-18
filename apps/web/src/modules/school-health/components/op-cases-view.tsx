@@ -16,7 +16,8 @@ import {
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -33,7 +34,6 @@ import {
 import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { cx } from "@workspace/ui/utils/cx";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 function csvEscape(value: unknown): string {
@@ -83,7 +83,7 @@ export function OPCasesView() {
     enabled: Boolean(appliedInstitutionId),
   });
 
-  const { data, isLoading } = useOPCases({
+  const { data, isLoading, isError, refetch } = useOPCases({
     page,
     per_page: perPage,
     institution_id: appliedInstitutionId,
@@ -394,16 +394,6 @@ export function OPCasesView() {
     },
   ];
 
-  const pageButtonClass = (active: boolean, disabled: boolean) =>
-    cx(
-      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
-      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-      active
-        ? "border-accent-600 bg-accent-800 text-text-white"
-        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
-    );
-
   const students = studentsData?.data ?? [];
   const complaints = complaintsData?.data ?? [];
 
@@ -524,6 +514,13 @@ export function OPCasesView() {
               columns={columns}
               rows={rows}
               rowId={(row: any) => row.id}
+              error={isError ? (
+                <ErrorState
+                  title="Could not load OP cases"
+                  message="The OP cases request failed. Try again."
+                  retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+                />
+              ) : undefined}
               empty={<EmptyState title="No OP cases" body="Create your first OP case." />}
             />
           )}
@@ -534,13 +531,13 @@ export function OPCasesView() {
                 ? "Showing 0 of 0 entries"
                 : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
             </p>
-            <nav aria-label="OP cases pages" className="flex items-center gap-1.5">
-              <button type="button" aria-label="First page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage(1)}>«</button>
-              <button type="button" aria-label="Previous page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage((c) => Math.max(c - 1, 1))}>‹</button>
-              <span aria-current="page" className={pageButtonClass(true, false)}>{page}</span>
-              <button type="button" aria-label="Next page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage((c) => Math.min(c + 1, totalPages))}>›</button>
-              <button type="button" aria-label="Last page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage(totalPages)}>»</button>
-            </nav>
+            <Pagination
+              aria-label="OP cases pages"
+              page={page}
+              totalPages={totalPages}
+              onChange={setPage}
+              className="w-auto"
+            />
           </div>
         </div>
       </SectionCard>
@@ -581,11 +578,11 @@ export function OPCasesView() {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Case Number *</label>
-                    <Input value={caseNumber} onChange={(v: string) => setCaseNumber(v)} placeholder="OP-2026-0001" />
+                    <Input aria-label="Case Number" value={caseNumber} onChange={(v: string) => setCaseNumber(v)} placeholder="OP-2026-0001" />
                   </div>
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Student *</label>
-                    <Select selectedKey={studentId} onSelectionChange={(key) => setStudentId(key ? String(key) : "")} className="w-full">
+                    <Select aria-label="Student" selectedKey={studentId} onSelectionChange={(key) => setStudentId(key ? String(key) : "")} className="w-full">
                       <SelectItem id="">Select student</SelectItem>
                       {students.map((student) => (
                         <SelectItem key={student.id} id={student.id}>
@@ -599,15 +596,15 @@ export function OPCasesView() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Visit Date</label>
-                  <Input value={visitDate} onChange={(v: string) => setVisitDate(v)} type="date" />
+                  <Input aria-label="Visit Date" value={visitDate} onChange={(v: string) => setVisitDate(v)} type="date" />
                 </div>
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Visit Time</label>
-                  <Input value={visitTime} onChange={(v: string) => setVisitTime(v)} type="time" />
+                  <Input aria-label="Visit Time" value={visitTime} onChange={(v: string) => setVisitTime(v)} type="time" />
                 </div>
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Priority</label>
-                  <Select selectedKey={priority} onSelectionChange={(key) => setPriority(key ? String(key) : "normal")} className="w-full">
+                  <Select aria-label="Priority" selectedKey={priority} onSelectionChange={(key) => setPriority(key ? String(key) : "normal")} className="w-full">
                     <SelectItem id="low">Low</SelectItem>
                     <SelectItem id="normal">Normal</SelectItem>
                     <SelectItem id="urgent">Urgent</SelectItem>
@@ -617,7 +614,7 @@ export function OPCasesView() {
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Complaint</label>
-                <Select selectedKey={complaintId} onSelectionChange={(key) => setComplaintId(key ? String(key) : "")} className="w-full">
+                <Select aria-label="Complaint" selectedKey={complaintId} onSelectionChange={(key) => setComplaintId(key ? String(key) : "")} className="w-full">
                   <SelectItem id="">—</SelectItem>
                   {complaints.map((complaint) => (
                     <SelectItem key={complaint.id} id={complaint.id}>{complaint.name}</SelectItem>
@@ -626,36 +623,36 @@ export function OPCasesView() {
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Symptoms</label>
-                <Input value={symptoms} onChange={(v: string) => setSymptoms(v)} />
+                <Input aria-label="Symptoms" value={symptoms} onChange={(v: string) => setSymptoms(v)} />
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Observations</label>
-                <Input value={observations} onChange={(v: string) => setObservations(v)} />
+                <Input aria-label="Observations" value={observations} onChange={(v: string) => setObservations(v)} />
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Treatment</label>
-                  <Input value={treatment} onChange={(v: string) => setTreatment(v)} />
+                  <Input aria-label="Treatment" value={treatment} onChange={(v: string) => setTreatment(v)} />
                 </div>
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Diagnosis</label>
-                  <Input value={diagnosis} onChange={(v: string) => setDiagnosis(v)} />
+                  <Input aria-label="Diagnosis" value={diagnosis} onChange={(v: string) => setDiagnosis(v)} />
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Referred To</label>
-                  <Input value={referral} onChange={(v: string) => setReferral(v)} />
+                  <Input aria-label="Referred To" value={referral} onChange={(v: string) => setReferral(v)} />
                 </div>
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Follow-up Date</label>
-                  <Input value={followUpDate} onChange={(v: string) => setFollowUpDate(v)} type="date" />
+                  <Input aria-label="Follow-up Date" value={followUpDate} onChange={(v: string) => setFollowUpDate(v)} type="date" />
                 </div>
               </div>
               {editingId && (
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-                  <Select selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "open")} className="w-full">
+                  <Select aria-label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "open")} className="w-full">
                     <SelectItem id="open">Open</SelectItem>
                     <SelectItem id="in_treatment">In Treatment</SelectItem>
                     <SelectItem id="referred">Referred</SelectItem>

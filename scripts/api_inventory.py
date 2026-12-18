@@ -53,6 +53,10 @@ PUBLIC_PATHS = {
     ("get", "/api/v1/auth/sso/start"),
     ("get", "/api/v1/auth/sso/callback"),
     ("post", "/api/v1/auth/sso/exchange"),
+    ("get", "/api/v1/auth/saml/metadata"),
+    ("get", "/api/v1/auth/saml/login"),
+    ("post", "/api/v1/auth/saml/login"),
+    ("post", "/api/v1/auth/saml/acs"),
     ("post", "/api/v1/auth/access/invites/accept"),
 }
 

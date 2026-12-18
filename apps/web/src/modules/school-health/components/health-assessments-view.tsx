@@ -18,7 +18,8 @@ import {
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -36,7 +37,6 @@ import {
 import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { cx } from "@workspace/ui/utils/cx";
 
 function csvEscape(value: unknown): string {
   const text = String(value ?? "");
@@ -113,7 +113,7 @@ export function HealthAssessmentsView() {
     enabled: Boolean(appliedInstitutionId),
   });
 
-  const { data, isLoading } = useHealthAssessments({
+  const { data, isLoading, isError, refetch } = useHealthAssessments({
     page,
     per_page: perPage,
     institution_id: appliedInstitutionId,
@@ -378,16 +378,6 @@ export function HealthAssessmentsView() {
     },
   ];
 
-  const pageButtonClass = (active: boolean, disabled: boolean) =>
-    cx(
-      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
-      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-      active
-        ? "border-accent-600 bg-accent-800 text-text-white"
-        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
-    );
-
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
@@ -509,6 +499,13 @@ export function HealthAssessmentsView() {
               columns={columns}
               rows={rows}
               rowId={(row: any) => row.id}
+              error={isError ? (
+                <ErrorState
+                  title="Could not load health assessments"
+                  message="The health assessments request failed. Try again."
+                  retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+                />
+              ) : undefined}
               empty={<EmptyState title="No assessments" body="Record your first health assessment." />}
             />
           )}
@@ -519,13 +516,13 @@ export function HealthAssessmentsView() {
                 ? "Showing 0 of 0 entries"
                 : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
             </p>
-            <nav aria-label="Health assessments pages" className="flex items-center gap-1.5">
-              <button type="button" aria-label="First page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage(1)}>«</button>
-              <button type="button" aria-label="Previous page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage((c) => Math.max(c - 1, 1))}>‹</button>
-              <span aria-current="page" className={pageButtonClass(true, false)}>{page}</span>
-              <button type="button" aria-label="Next page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage((c) => Math.min(c + 1, totalPages))}>›</button>
-              <button type="button" aria-label="Last page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage(totalPages)}>»</button>
-            </nav>
+            <Pagination
+              aria-label="Health assessments pages"
+              page={page}
+              totalPages={totalPages}
+              onChange={setPage}
+              className="w-auto"
+            />
           </div>
         </div>
       </SectionCard>
@@ -588,7 +585,7 @@ export function HealthAssessmentsView() {
                 <>
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Student *</label>
-                    <Select selectedKey={studentId} onSelectionChange={(key) => setStudentId(key ? String(key) : "")} className="w-full">
+                    <Select aria-label="Student" selectedKey={studentId} onSelectionChange={(key) => setStudentId(key ? String(key) : "")} className="w-full">
                       <SelectItem id="">Select student</SelectItem>
                       {students.map((student) => (
                         <SelectItem key={student.id} id={student.id}>
@@ -601,6 +598,7 @@ export function HealthAssessmentsView() {
                     <div>
                       <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Template *</label>
                       <Select
+                        aria-label="Template"
                         selectedKey={templateId}
                         onSelectionChange={(key) => {
                           const id = key ? String(key) : "";
@@ -618,23 +616,23 @@ export function HealthAssessmentsView() {
                     </div>
                     <div>
                       <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Assessor Name</label>
-                      <Input value={assessorName} onChange={(v: string) => setAssessorName(v)} />
+                      <Input aria-label="Assessor Name" value={assessorName} onChange={(v: string) => setAssessorName(v)} />
                     </div>
                   </div>
                   <div>
                     <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Assessment Date</label>
-                    <Input value={assessmentDate} onChange={(v: string) => setAssessmentDate(v)} type="date" />
+                    <Input aria-label="Assessment Date" value={assessmentDate} onChange={(v: string) => setAssessmentDate(v)} type="date" />
                   </div>
                 </>
               )}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Height (cm)</label>
-                  <Input value={heightCm} onChange={(v: string) => setHeightCm(v)} type="number" />
+                  <Input aria-label="Height (cm)" value={heightCm} onChange={(v: string) => setHeightCm(v)} type="number" />
                 </div>
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Weight (kg)</label>
-                  <Input value={weightKg} onChange={(v: string) => setWeightKg(v)} type="number" />
+                  <Input aria-label="Weight (kg)" value={weightKg} onChange={(v: string) => setWeightKg(v)} type="number" />
                 </div>
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">BMI</label>
@@ -643,16 +641,16 @@ export function HealthAssessmentsView() {
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Observations</label>
-                <Input value={observations} onChange={(v: string) => setObservations(v)} />
+                <Input aria-label="Observations" value={observations} onChange={(v: string) => setObservations(v)} />
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Referral</label>
-                  <Input value={referral} onChange={(v: string) => setReferral(v)} />
+                  <Input aria-label="Referral" value={referral} onChange={(v: string) => setReferral(v)} />
                 </div>
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Follow-up Required</label>
-                  <Select selectedKey={followUp} onSelectionChange={(key) => setFollowUp(key ? String(key) : "no")} className="w-full">
+                  <Select aria-label="Follow-up Required" selectedKey={followUp} onSelectionChange={(key) => setFollowUp(key ? String(key) : "no")} className="w-full">
                     <SelectItem id="no">No</SelectItem>
                     <SelectItem id="yes">Yes</SelectItem>
                   </Select>
@@ -661,7 +659,7 @@ export function HealthAssessmentsView() {
               {editingId && (
                 <div>
                   <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-                  <Select selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "draft")} className="w-full">
+                  <Select aria-label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "draft")} className="w-full">
                     <SelectItem id="draft">Draft</SelectItem>
                     <SelectItem id="submitted">Submitted</SelectItem>
                     <SelectItem id="published">Published</SelectItem>

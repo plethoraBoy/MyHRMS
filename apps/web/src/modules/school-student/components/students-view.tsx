@@ -22,9 +22,11 @@ import {
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { LinkButton } from "@workspace/ui/components/base/buttons/link-button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
@@ -34,7 +36,6 @@ import { useStudents } from "@workspace/api-client/hooks";
 import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { cx } from "@workspace/ui/utils/cx";
 
 const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "info" | "neutral"> = {
   active: "success",
@@ -103,7 +104,7 @@ export function StudentsView() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
 
-  const { data, isLoading } = useStudents({
+  const { data, isLoading, isError, refetch } = useStudents({
     page,
     per_page: perPage,
     institution_id: appliedInstitutionId,
@@ -323,13 +324,14 @@ export function StudentsView() {
       id: "name",
       header: "Name",
       cell: (row: any) => (
-        <button
-          type="button"
+        <LinkButton
+          variant="primary"
+          size="small"
           onClick={() => router.push(`/my-work/students/${row.id}`)}
-          className="rounded-sm text-body-2-medium text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+          className="text-left"
         >
           {`${row.first_name} ${row.last_name}`.trim()}
-        </button>
+        </LinkButton>
       ),
     },
     {
@@ -419,16 +421,6 @@ export function StudentsView() {
       ),
     },
   ];
-
-  const pageButtonClass = (active: boolean, disabled: boolean) =>
-    cx(
-      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
-      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-      active
-        ? "border-accent-600 bg-accent-800 text-text-white"
-        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
-    );
 
   return (
     <div className="flex flex-col gap-6">
@@ -656,6 +648,13 @@ export function StudentsView() {
               columns={columns}
               rows={rows}
               rowId={(row: any) => row.id}
+              error={isError ? (
+                <ErrorState
+                  title="Could not load students"
+                  message="The students request failed. Try again."
+                  retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+                />
+              ) : undefined}
               empty={<EmptyState title="No students" body="Register your first student." />}
             />
           )}
@@ -666,23 +665,13 @@ export function StudentsView() {
                 ? "Showing 0 of 0 entries"
                 : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, filteredTotal)} of ${filteredTotal} entries`}
             </p>
-            <nav aria-label="Students pages" className="flex items-center gap-1.5">
-              <button type="button" aria-label="First page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage(1)}>
-                «
-              </button>
-              <button type="button" aria-label="Previous page" className={pageButtonClass(false, page <= 1)} disabled={page <= 1} onClick={() => setPage((c) => Math.max(c - 1, 1))}>
-                ‹
-              </button>
-              <span aria-current="page" className={pageButtonClass(true, false)}>
-                {page}
-              </span>
-              <button type="button" aria-label="Next page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage((c) => Math.min(c + 1, totalPages))}>
-                ›
-              </button>
-              <button type="button" aria-label="Last page" className={pageButtonClass(false, page >= totalPages)} disabled={page >= totalPages} onClick={() => setPage(totalPages)}>
-                »
-              </button>
-            </nav>
+            <Pagination
+              aria-label="Students pages"
+              page={page}
+              totalPages={totalPages}
+              onChange={setPage}
+              className="w-auto"
+            />
           </div>
         </div>
       </SectionCard>
@@ -694,11 +683,11 @@ export function StudentsView() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Student ID *</label>
-                <Input value={form.studentId} onChange={(v: string) => setField("studentId", v)} isDisabled={Boolean(editingId)} />
+                <Input aria-label="Student ID" value={form.studentId} onChange={(v: string) => setField("studentId", v)} isDisabled={Boolean(editingId)} />
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Gender</label>
-                <Select selectedKey={form.gender} onSelectionChange={(key) => setField("gender", key ? String(key) : "")} className="w-full">
+                <Select aria-label="Gender" selectedKey={form.gender} onSelectionChange={(key) => setField("gender", key ? String(key) : "")} className="w-full">
                   <SelectItem id="">—</SelectItem>
                   <SelectItem id="male">Male</SelectItem>
                   <SelectItem id="female">Female</SelectItem>
@@ -710,21 +699,22 @@ export function StudentsView() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">First Name *</label>
-                <Input value={form.firstName} onChange={(v: string) => setField("firstName", v)} />
+                <Input aria-label="First Name" value={form.firstName} onChange={(v: string) => setField("firstName", v)} />
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Middle Name</label>
-                <Input value={form.middleName} onChange={(v: string) => setField("middleName", v)} />
+                <Input aria-label="Middle Name" value={form.middleName} onChange={(v: string) => setField("middleName", v)} />
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Last Name *</label>
-                <Input value={form.lastName} onChange={(v: string) => setField("lastName", v)} />
+                <Input aria-label="Last Name" value={form.lastName} onChange={(v: string) => setField("lastName", v)} />
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
                 <Select
+                  aria-label="Institution"
                   selectedKey={form.institutionId}
                   onSelectionChange={(key) => {
                     setField("institutionId", key ? String(key) : "");
@@ -744,7 +734,7 @@ export function StudentsView() {
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Academic Year</label>
-                <Select selectedKey={form.yearId} onSelectionChange={(key) => setField("yearId", key ? String(key) : "")} className="w-full">
+                <Select aria-label="Academic Year" selectedKey={form.yearId} onSelectionChange={(key) => setField("yearId", key ? String(key) : "")} className="w-full">
                   <SelectItem id="">—</SelectItem>
                   {(formYearsData?.data ?? []).map((year) => (
                     <SelectItem key={year.id} id={year.id}>
@@ -758,6 +748,7 @@ export function StudentsView() {
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Class</label>
                 <Select
+                  aria-label="Class"
                   selectedKey={form.classId}
                   onSelectionChange={(key) => {
                     setField("classId", key ? String(key) : "");
@@ -775,7 +766,7 @@ export function StudentsView() {
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Section</label>
-                <Select selectedKey={form.sectionId} onSelectionChange={(key) => setField("sectionId", key ? String(key) : "")} className="w-full">
+                <Select aria-label="Section" selectedKey={form.sectionId} onSelectionChange={(key) => setField("sectionId", key ? String(key) : "")} className="w-full">
                   <SelectItem id="">—</SelectItem>
                   {(formSectionsData?.data ?? []).map((section) => (
                     <SelectItem key={section.id} id={section.id}>
@@ -788,31 +779,31 @@ export function StudentsView() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Date of Birth</label>
-                <Input value={form.dateOfBirth} onChange={(v: string) => setField("dateOfBirth", v)} type="date" />
+                <Input aria-label="Date of Birth" value={form.dateOfBirth} onChange={(v: string) => setField("dateOfBirth", v)} type="date" />
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Admission Date</label>
-                <Input value={form.admissionDate} onChange={(v: string) => setField("admissionDate", v)} type="date" />
+                <Input aria-label="Admission Date" value={form.admissionDate} onChange={(v: string) => setField("admissionDate", v)} type="date" />
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Guardian Name</label>
-                <Input value={form.guardianName} onChange={(v: string) => setField("guardianName", v)} />
+                <Input aria-label="Guardian Name" value={form.guardianName} onChange={(v: string) => setField("guardianName", v)} />
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Guardian Phone</label>
-                <Input value={form.guardianPhone} onChange={(v: string) => setField("guardianPhone", v)} />
+                <Input aria-label="Guardian Phone" value={form.guardianPhone} onChange={(v: string) => setField("guardianPhone", v)} />
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Guardian Email</label>
-                <Input value={form.guardianEmail} onChange={(v: string) => setField("guardianEmail", v)} />
+                <Input aria-label="Guardian Email" value={form.guardianEmail} onChange={(v: string) => setField("guardianEmail", v)} />
               </div>
             </div>
             {editingId && (
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-                <Select selectedKey={form.status} onSelectionChange={(key) => setField("status", key ? String(key) : "active")} className="w-full">
+                <Select aria-label="Status" selectedKey={form.status} onSelectionChange={(key) => setField("status", key ? String(key) : "active")} className="w-full">
                   <SelectItem id="active">Active</SelectItem>
                   <SelectItem id="archived">Archived</SelectItem>
                   <SelectItem id="graduated">Graduated</SelectItem>

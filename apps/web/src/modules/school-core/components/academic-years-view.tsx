@@ -13,7 +13,8 @@ import {
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -26,7 +27,6 @@ import { useAcademicYears } from "@workspace/api-client/hooks";
 import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { cx } from "@workspace/ui/utils/cx";
 
 const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "info" | "neutral"> = {
   planned: "neutral",
@@ -51,7 +51,7 @@ export function AcademicYearsView() {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [search, setSearch] = useState("");
-  const { data, isLoading } = useAcademicYears({
+  const { data, isLoading, isError, refetch } = useAcademicYears({
     institution_id: institutionId,
     page,
     per_page: perPage,
@@ -198,16 +198,6 @@ export function AcademicYearsView() {
     },
   ];
 
-  const pageButtonClass = (active: boolean, disabled: boolean) =>
-    cx(
-      "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
-      "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-      active
-        ? "border-accent-600 bg-accent-800 text-text-white"
-        : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
-    );
-
   return (
     <SectionCard className="p-5">
       <div className="flex flex-col gap-4">
@@ -282,6 +272,13 @@ export function AcademicYearsView() {
             columns={columns}
             rows={rows}
             rowId={(row: any) => row.id}
+            error={isError ? (
+              <ErrorState
+                title="Could not load academic years"
+                message="The academic years request failed. Try again."
+                retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+              />
+            ) : undefined}
             empty={<EmptyState title="No academic years" body="Create your first academic year." />}
           />
         )}
@@ -293,47 +290,13 @@ export function AcademicYearsView() {
               ? "Showing 0 of 0 entries"
               : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
           </p>
-          <nav aria-label="Academic years pages" className="flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-label="First page"
-              className={pageButtonClass(false, page <= 1)}
-              disabled={page <= 1}
-              onClick={() => setPage(1)}
-            >
-              «
-            </button>
-            <button
-              type="button"
-              aria-label="Previous page"
-              className={pageButtonClass(false, page <= 1)}
-              disabled={page <= 1}
-              onClick={() => setPage((current) => Math.max(current - 1, 1))}
-            >
-              ‹
-            </button>
-            <span aria-current="page" className={pageButtonClass(true, false)}>
-              {page}
-            </span>
-            <button
-              type="button"
-              aria-label="Next page"
-              className={pageButtonClass(false, page >= totalPages)}
-              disabled={page >= totalPages}
-              onClick={() => setPage((current) => Math.min(current + 1, totalPages))}
-            >
-              ›
-            </button>
-            <button
-              type="button"
-              aria-label="Last page"
-              className={pageButtonClass(false, page >= totalPages)}
-              disabled={page >= totalPages}
-              onClick={() => setPage(totalPages)}
-            >
-              »
-            </button>
-          </nav>
+          <Pagination
+            aria-label="Academic years pages"
+            page={page}
+            totalPages={totalPages}
+            onChange={setPage}
+            className="w-auto"
+          />
         </div>
       </div>
 
@@ -343,6 +306,7 @@ export function AcademicYearsView() {
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
               <Select
+                aria-label="Institution"
                 selectedKey={formInstitutionId}
                 onSelectionChange={(key) => setFormInstitutionId(key ? String(key) : "")}
                 className="w-full"
@@ -358,17 +322,18 @@ export function AcademicYearsView() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Name</label>
-                <Input value={name} onChange={(value: string) => setName(value)} placeholder="2026-2027" />
+                <Input aria-label="Name" value={name} onChange={(value: string) => setName(value)} placeholder="2026-2027" />
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
-                <Input value={code} onChange={(value: string) => setCode(value)} placeholder="AY-2026" />
+                <Input aria-label="Code" value={code} onChange={(value: string) => setCode(value)} placeholder="AY-2026" />
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Start Date</label>
                 <Input
+                  aria-label="Start Date"
                   value={startDate}
                   onChange={(value: string) => setStartDate(value)}
                   type="date"
@@ -376,12 +341,13 @@ export function AcademicYearsView() {
               </div>
               <div>
                 <label className="mb-1 block text-caption-1-semibold text-text-tertiary">End Date</label>
-                <Input value={endDate} onChange={(value: string) => setEndDate(value)} type="date" />
+                <Input aria-label="End Date" value={endDate} onChange={(value: string) => setEndDate(value)} type="date" />
               </div>
             </div>
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
               <Select
+                aria-label="Status"
                 selectedKey={status}
                 onSelectionChange={(key) => setStatus(key as string)}
                 className="w-full"

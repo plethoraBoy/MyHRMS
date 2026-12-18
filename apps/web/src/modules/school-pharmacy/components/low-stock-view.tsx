@@ -5,11 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Button } from "@workspace/ui/components/base/buttons/button";
 import { useLowStock } from "@workspace/api-client/hooks";
 
 export function LowStockView() {
-  const { data } = useLowStock();
+  const { data, isError, refetch } = useLowStock();
 
   const rows = data?.data?.low_stock ?? [];
 
@@ -18,7 +19,13 @@ export function LowStockView() {
       <PageHeader title="Low Stock Alerts" description="Medicines at or below their minimum stock threshold." />
 
       <SectionCard className="p-5">
-        {rows.length > 0 ? (
+        {isError ? (
+          <ErrorState
+            title="Could not load low stock alerts"
+            message="The low stock request failed. Try again."
+            retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+          />
+        ) : rows.length > 0 ? (
           <DataTable
             aria-label="Low Stock"
             columns={[

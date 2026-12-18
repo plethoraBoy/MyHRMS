@@ -265,6 +265,15 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/ai/settings",
             get(ai::get_settings).put(ai::put_settings),
         )
+        .route("/api/v1/ai/usage", get(ai::get_usage))
+        .route(
+            "/api/v1/ai/attendance-insight",
+            post(ai::attendance_insight),
+        )
+        .route(
+            "/api/v1/ai/leave-policy-explain",
+            post(ai::leave_policy_explain),
+        )
         .route("/api/v1/ai/duplicates", get(ai::duplicates))
         .route("/api/v1/ai/payroll-anomalies", get(ai::payroll_anomalies))
         .route(

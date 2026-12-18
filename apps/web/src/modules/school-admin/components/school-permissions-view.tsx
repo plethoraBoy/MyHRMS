@@ -6,7 +6,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiInformationLine, RiKey2Line } from "@/lib/icons";
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { Button } from "@workspace/ui/components/base/buttons/button";
 import { PERMISSIONS, hasPermission } from "@workspace/shared/permissions";
 import { useAccessRoles } from "@workspace/api-client/hooks";
 import { api } from "@workspace/api-client/client";
@@ -49,7 +50,7 @@ export function SchoolPermissionsView() {
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
   const canManage = hasPermission(user?.permissions ?? [], PERMISSIONS.schoolPermissionsManage);
-  const { data, isLoading } = useAccessRoles({ per_page: 200 });
+  const { data, isLoading, isError, refetch } = useAccessRoles({ per_page: 200 });
   const roles = data?.data ?? [];
 
   const [overrides, setOverrides] = useState<Record<string, string[]>>({});
@@ -108,6 +109,12 @@ export function SchoolPermissionsView() {
           <div className="flex h-64 items-center justify-center text-body-regular text-text-tertiary">
             Loading…
           </div>
+        ) : isError ? (
+          <ErrorState
+            title="Could not load roles"
+            message="The roles request failed. Try again."
+            retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+          />
         ) : roles.length === 0 ? (
           <EmptyState title="No roles" body="Create roles first, then assign permissions here." className="p-5" />
         ) : (

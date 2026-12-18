@@ -85,30 +85,91 @@ async fn load_ai_settings(db: &Db, tenant_id: Uuid) -> AiSettings {
     }
 }
 
+/// Records one AI call for the tenant/month and enforces the quota atomically.
+/// The ON CONFLICT update only increments while the counter is below the
+/// configured limit, so concurrent requests can never overshoot it. A quota of
+/// 0 (or less) means unlimited, but calls are still counted for reporting.
+async fn consume_quota(db: &Db, tenant_id: Uuid, monthly_quota: i32) -> ApiResult<i64> {
+    let limit = (monthly_quota > 0).then_some(monthly_quota as i64);
+    let calls: Option<i64> = sqlx::query_scalar(
+        r#"INSERT INTO org.ai_usage (tenant_id, period, calls)
+           VALUES ($1, date_trunc('month', now())::date, 1)
+           ON CONFLICT (tenant_id, period) DO UPDATE
+             SET calls = org.ai_usage.calls + 1, updated_at = now()
+             WHERE $2::bigint IS NULL OR org.ai_usage.calls < $2
+           RETURNING calls"#,
+    )
+    .bind(tenant_id)
+    .bind(limit)
+    .fetch_optional(db)
+    .await
+    .map_err(map_db_error)?;
+    match calls {
+        Some(calls) => Ok(calls),
+        None => Err(ApiError::Locked(format!(
+            "monthly AI quota of {monthly_quota} call(s) is exhausted for this tenant; \
+             it resets on the first day of the next month"
+        ))),
+    }
+}
+
+/// Current month's usage for a tenant: (calls used, period as YYYY-MM).
+async fn month_usage(db: &Db, tenant_id: Uuid) -> ApiResult<(i64, String)> {
+    let (used, period): (i64, chrono::NaiveDate) = sqlx::query_as(
+        r#"SELECT COALESCE((SELECT calls FROM org.ai_usage
+                            WHERE tenant_id = $1
+                              AND period = date_trunc('month', now())::date), 0)::bigint,
+                  date_trunc('month', now())::date"#,
+    )
+    .bind(tenant_id)
+    .fetch_one(db)
+    .await
+    .map_err(map_db_error)?;
+    Ok((used, period.format("%Y-%m").to_string()))
+}
+
+/// used/limit/remaining payload shared by GET /ai/usage and /ai/settings.
+/// `limit` and `remaining` are null when the tenant has no quota (0 = unlimited).
+fn usage_payload(settings: &AiSettings, used: i64, period: &str) -> Value {
+    let unlimited = settings.monthly_quota <= 0;
+    let limit = (!unlimited).then_some(settings.monthly_quota as i64);
+    serde_json::json!({
+        "period": period,
+        "used": used,
+        "limit": limit,
+        "remaining": limit.map(|limit| (limit - used).max(0)),
+        "unlimited": unlimited,
+        "enabled": settings.enabled,
+        "provider": settings.provider,
+    })
+}
+
 /// Tenant-level AI gate: disabled tenants and exhausted quotas fail closed.
-/// Runs after the caller's `ai.use` permission check.
+/// Runs after the caller's `ai.use` permission check. Every gated call is
+/// metered, including the deterministic endpoints (resume-extract, letter,
+/// document intelligence, ...): they consume the same assistant surface, so
+/// the quota counts them too. Managing the quota itself (GET/PUT settings,
+/// GET usage) deliberately does not go through this gate.
 async fn ai_gate(db: &Db, user: &AuthUser) -> ApiResult<AiSettings> {
     let settings = load_ai_settings(db, user.tenant_id()).await;
     if !settings.enabled {
         return Err(ApiError::Forbidden);
     }
-    if settings.monthly_quota > 0 {
-        let used: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM shared.audit_logs \
-             WHERE tenant_id = $1 AND action LIKE 'ai.%' \
-               AND created_at >= date_trunc('month', now())",
-        )
-        .bind(user.tenant_id())
-        .fetch_one(db)
-        .await
-        .map_err(map_db_error)?;
-        if used >= settings.monthly_quota as i64 {
-            return Err(ApiError::Locked(
-                "monthly AI quota exceeded for this tenant".into(),
-            ));
-        }
-    }
+    consume_quota(db, user.tenant_id(), settings.monthly_quota).await?;
     Ok(settings)
+}
+
+/// GET /api/v1/ai/usage - used/limit/remaining for the current month.
+pub(super) async fn get_usage(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    require(&user, "ai.use")?;
+    let settings = load_ai_settings(&db, user.tenant_id()).await;
+    let (used, period) = month_usage(&db, user.tenant_id()).await?;
+    Ok(Json(ApiResponse::new(usage_payload(
+        &settings, used, &period,
+    ))))
 }
 
 /// Redacts email-shaped tokens before anything is written to audit metadata.
@@ -171,6 +232,65 @@ fn excerpt(text: &str, terms: &[String]) -> Option<String> {
     Some(text[start..end].trim().to_string())
 }
 
+/// Base URL of the external provider, when one is actually configured.
+/// `provider = none` disables it even if AI_API_URL is set in the environment.
+fn configured_ai_url(settings: &AiSettings) -> Option<String> {
+    if settings.provider == "none" {
+        return None;
+    }
+    std::env::var("AI_API_URL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+}
+
+fn ai_model(settings: &AiSettings) -> String {
+    if !settings.model.trim().is_empty() {
+        return settings.model.clone();
+    }
+    let env_model = std::env::var("AI_MODEL").unwrap_or_default();
+    if env_model.trim().is_empty() {
+        "gpt-4o-mini".to_string()
+    } else {
+        env_model
+    }
+}
+
+/// One chat completion against the configured provider. Returns None on any
+/// failure: callers fall back to their deterministic output and must never
+/// fabricate provider content.
+async fn chat_completion(
+    settings: &AiSettings,
+    base: &str,
+    system: &str,
+    prompt: &str,
+) -> Option<String> {
+    let mut request = reqwest::Client::new()
+        .post(format!("{}/chat/completions", base.trim_end_matches('/')))
+        .timeout(std::time::Duration::from_secs(60))
+        .json(&serde_json::json!({
+            "model": ai_model(settings),
+            "messages": [
+                { "role": "system", "content": system },
+                { "role": "user", "content": prompt }
+            ]
+        }));
+    if let Ok(key) = std::env::var("AI_API_KEY")
+        && !key.trim().is_empty()
+    {
+        request = request.header("authorization", format!("Bearer {key}"));
+    }
+    let response = request.send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let payload: Value = response.json().await.ok()?;
+    let text = payload["choices"][0]["message"]["content"]
+        .as_str()?
+        .trim()
+        .to_string();
+    (!text.is_empty()).then_some(text)
+}
+
 pub(super) async fn policy_ask(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -209,17 +329,7 @@ pub(super) async fn policy_ask(
         .collect();
 
     let settings = load_ai_settings(&db, user.tenant_id()).await;
-    let ai_url = if settings.provider == "external" {
-        std::env::var("AI_API_URL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-    } else if settings.provider == "none" {
-        None
-    } else {
-        std::env::var("AI_API_URL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-    };
+    let ai_url = configured_ai_url(&settings);
     let (answer, provider) = match &ai_url {
         None => (Value::Null, "none".to_string()),
         Some(base) => {
@@ -228,49 +338,16 @@ pub(super) async fn policy_ask(
                 .map(|(_, name, snippet)| format!("[{name}] {snippet}"))
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            let model = if settings.model.trim().is_empty() {
-                let env_model = std::env::var("AI_MODEL").unwrap_or_default();
-                if env_model.trim().is_empty() {
-                    "gpt-4o-mini".to_string()
-                } else {
-                    env_model
-                }
-            } else {
-                settings.model.clone()
-            };
-            let mut request = reqwest::Client::new()
-                .post(format!("{}/chat/completions", base.trim_end_matches('/')))
-                .timeout(std::time::Duration::from_secs(60))
-                .json(&serde_json::json!({
-                    "model": model,
-                    "messages": [
-                        { "role": "system", "content": "You answer HR policy questions using only the excerpts provided. If the excerpts do not answer the question, say so. Never invent policy." },
-                        { "role": "user", "content": format!("Excerpts:\n{context}\n\nQuestion: {question}") }
-                    ]
-                }));
-            if let Ok(key) = std::env::var("AI_API_KEY")
-                && !key.trim().is_empty()
+            match chat_completion(
+                &settings,
+                base,
+                "You answer HR policy questions using only the excerpts provided. If the excerpts do not answer the question, say so. Never invent policy.",
+                &format!("Excerpts:\n{context}\n\nQuestion: {question}"),
+            )
+            .await
             {
-                request = request.header("authorization", format!("Bearer {key}"));
-            }
-            match request.send().await {
-                Ok(response) if response.status().is_success() => {
-                    match response.json::<Value>().await {
-                        Ok(payload) => {
-                            let text = payload["choices"][0]["message"]["content"]
-                                .as_str()
-                                .unwrap_or_default()
-                                .to_string();
-                            if text.is_empty() {
-                                (Value::Null, "external-unavailable".into())
-                            } else {
-                                (Value::String(text), "external".into())
-                            }
-                        }
-                        Err(_) => (Value::Null, "external-unavailable".into()),
-                    }
-                }
-                _ => (Value::Null, "external-unavailable".into()),
+                Some(text) => (Value::String(text), "external".to_string()),
+                None => (Value::Null, "external-unavailable".to_string()),
             }
         }
     };
@@ -747,21 +824,17 @@ pub(super) async fn get_settings(
 ) -> ApiResult<Json<ApiResponse<Value>>> {
     require(&user, "ai.use")?;
     let settings = load_ai_settings(&db, user.tenant_id()).await;
-    let used: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM shared.audit_logs \
-         WHERE tenant_id = $1 AND action LIKE 'ai.%' \
-           AND created_at >= date_trunc('month', now())",
-    )
-    .bind(user.tenant_id())
-    .fetch_one(&db)
-    .await
-    .map_err(map_db_error)?;
+    let (used, period) = month_usage(&db, user.tenant_id()).await?;
+    let usage = usage_payload(&settings, used, &period);
     Ok(Json(ApiResponse::new(serde_json::json!({
         "enabled": settings.enabled,
         "provider": settings.provider,
         "model": settings.model,
         "monthly_quota": settings.monthly_quota,
         "used_this_month": used,
+        "limit": usage["limit"],
+        "remaining": usage["remaining"],
+        "period": period,
         "configured": settings.provider == "external"
             && std::env::var("AI_API_URL").is_ok_and(|v| !v.trim().is_empty()),
     }))))
@@ -805,8 +878,14 @@ pub(super) async fn put_settings(
     .execute(&db)
     .await
     .map_err(map_db_error)?;
+    // A settings change is an administrative action, not a metered AI call.
     audit_ai(&db, &user, "ai.settings_updated", serde_json::json!({})).await;
-    Ok(Json(ApiResponse::new(serde_json::json!({ "saved": true }))))
+    let settings = load_ai_settings(&db, user.tenant_id()).await;
+    let (used, period) = month_usage(&db, user.tenant_id()).await?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "saved": true,
+        "usage": usage_payload(&settings, used, &period),
+    }))))
 }
 
 // ------------------------------------------------------------ Workforce insights
@@ -1453,4 +1532,336 @@ fn extract_resume_fields(text: &str) -> Value {
         "skills_found": skills_found,
         "word_count": text.split_whitespace().count(),
     })
+}
+
+// ------------------------------------------------- Attendance & leave insights
+
+#[derive(Debug, Deserialize)]
+pub(super) struct AttendanceInsightBody {
+    /// Month to summarise as YYYY-MM; defaults to the current month.
+    pub month: Option<String>,
+}
+
+/// (label YYYY-MM, first day, first day of the next month) for a month filter.
+fn month_bounds(month: Option<&str>) -> ApiResult<(String, String, String)> {
+    use chrono::Datelike;
+    let invalid = || ApiError::Validation("month must be YYYY-MM".into());
+    let (year, month) = match month {
+        Some(raw) => {
+            let (year, month) = raw.trim().split_once('-').ok_or_else(invalid)?;
+            let year: i32 = year.parse().map_err(|_| invalid())?;
+            let month: u32 = month.parse().map_err(|_| invalid())?;
+            if !(1..=12).contains(&month) {
+                return Err(invalid());
+            }
+            (year, month)
+        }
+        None => {
+            let now = chrono::Utc::now();
+            (now.year(), now.month())
+        }
+    };
+    if !(1900..=9998).contains(&year) {
+        return Err(invalid());
+    }
+    let (next_year, next_month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    Ok((
+        format!("{year:04}-{month:02}"),
+        format!("{year:04}-{month:02}-01"),
+        format!("{next_year:04}-{next_month:02}-01"),
+    ))
+}
+
+fn round_hours(minutes: i64) -> f64 {
+    (minutes as f64 / 60.0 * 10.0).round() / 10.0
+}
+
+/// Attendance summary for one month. All numbers come from
+/// att.attendance_records for the caller's tenant; when no external provider is
+/// configured (or it fails) the deterministic summary is the whole answer.
+pub(super) async fn attendance_insight(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<AttendanceInsightBody>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    require(&user, "ai.use")?;
+    require(&user, "attendance.view")?;
+    let settings = ai_gate(&db, &user).await?;
+    let (label, start, end) = month_bounds(body.month.as_deref())?;
+    let tenant = user.tenant_id();
+
+    let by_status: Vec<(String, i64, i64, i64)> = sqlx::query_as(
+        r#"SELECT status, count(*)::bigint, count(DISTINCT employee_id)::bigint,
+                  COALESCE(sum(worked_minutes), 0)::bigint
+           FROM att.attendance_records
+           WHERE tenant_id = $1 AND work_date >= $2::date AND work_date < $3::date
+           GROUP BY status ORDER BY status"#,
+    )
+    .bind(tenant)
+    .bind(&start)
+    .bind(&end)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (records, employees, days, minutes): (i64, i64, i64, i64) = sqlx::query_as(
+        r#"SELECT count(*)::bigint, count(DISTINCT employee_id)::bigint,
+                  count(DISTINCT work_date)::bigint, COALESCE(sum(worked_minutes), 0)::bigint
+           FROM att.attendance_records
+           WHERE tenant_id = $1 AND work_date >= $2::date AND work_date < $3::date"#,
+    )
+    .bind(tenant)
+    .bind(&start)
+    .bind(&end)
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    let status_text = by_status
+        .iter()
+        .map(|(status, count, people, worked)| {
+            format!(
+                "{status}: {count} record(s) for {people} employee(s), {:.1} worked hour(s)",
+                round_hours(*worked)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    let summary = if records == 0 {
+        format!("No attendance records were found for {label}.")
+    } else {
+        format!(
+            "Attendance for {label}: {records} record(s) across {employees} employee(s) on \
+             {days} day(s), {:.1} worked hour(s) in total. By status: {status_text}.",
+            round_hours(minutes)
+        )
+    };
+    let by_status_json: Vec<Value> = by_status
+        .iter()
+        .map(|(status, count, people, worked)| {
+            serde_json::json!({
+                "status": status,
+                "records": count,
+                "employees": people,
+                "worked_hours": round_hours(*worked),
+            })
+        })
+        .collect();
+
+    let ai_url = configured_ai_url(&settings);
+    let (insight, provider) = match &ai_url {
+        None => (Value::Null, "none"),
+        Some(base) => {
+            let prompt = format!(
+                "Month: {label}\nDeterministic summary: {summary}\nPer-status rows: {}",
+                serde_json::to_string(&by_status_json).unwrap_or_default()
+            );
+            match chat_completion(
+                &settings,
+                base,
+                "You explain attendance data to an HR manager. Use only the numbers provided; never invent, estimate or extrapolate figures. Keep it under 150 words and mention that the numbers are a summary.",
+                &prompt,
+            )
+            .await
+            {
+                Some(text) => (Value::String(text), "external"),
+                None => (Value::Null, "external-unavailable"),
+            }
+        }
+    };
+    audit_ai(
+        &db,
+        &user,
+        "ai.attendance_insight",
+        serde_json::json!({ "month": label, "records": records, "provider": provider }),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "month": label,
+        "totals": {
+            "records": records,
+            "employees": employees,
+            "days_recorded": days,
+            "worked_hours": round_hours(minutes),
+        },
+        "by_status": by_status_json,
+        "summary": summary,
+        "insight": insight,
+        "provider": provider,
+        "configured": ai_url.is_some(),
+        "note": match provider {
+            "external" => "Insight written by the external AI provider from the numbers above; the deterministic summary is authoritative.",
+            "external-unavailable" => "An external AI provider is configured but unreachable; showing the deterministic summary only.",
+            _ => "No external AI provider is configured; this is a deterministic summary computed directly from attendance records, not generated text.",
+        },
+    }))))
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct LeavePolicyBody {
+    pub employee_id: Option<Uuid>,
+    pub year: Option<i32>,
+}
+
+/// Explains the tenant's leave types and balances. Fully deterministic: every
+/// sentence is derived from leave.leave_types / leave.leave_balances rows.
+pub(super) async fn leave_policy_explain(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<LeavePolicyBody>,
+) -> ApiResult<Json<ApiResponse<Value>>> {
+    require(&user, "ai.use")?;
+    require(&user, "leave.view")?;
+    let _settings = ai_gate(&db, &user).await?;
+    let tenant = user.tenant_id();
+    let year = match body.year {
+        Some(year) => {
+            if !(1900..=9998).contains(&year) {
+                return Err(ApiError::Validation("year is out of range".into()));
+            }
+            year
+        }
+        None => sqlx::query_scalar("SELECT EXTRACT(YEAR FROM now())::int")
+            .fetch_one(&db)
+            .await
+            .map_err(map_db_error)?,
+    };
+
+    let types: Vec<(String, String, f64, Option<f64>, bool, bool)> = sqlx::query_as(
+        r#"SELECT code, name, accrual_per_year::float8, max_days::float8,
+                  requires_approval, tenant_id IS NULL
+           FROM leave.leave_types
+           WHERE tenant_id = $1 OR tenant_id IS NULL
+           ORDER BY name"#,
+    )
+    .bind(tenant)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    let balances: Vec<(String, f64, i64)> = sqlx::query_as(
+        r#"SELECT lt.name, sum(lb.balance_days)::float8, count(DISTINCT lb.employee_id)::bigint
+           FROM leave.leave_balances lb
+           JOIN leave.leave_types lt ON lt.id = lb.leave_type_id
+           WHERE lb.tenant_id = $1 AND lb.year = $2
+           GROUP BY lt.name ORDER BY lt.name"#,
+    )
+    .bind(tenant)
+    .bind(year)
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    let platform_types = types.iter().filter(|t| t.5).count();
+    let mut explanation = format!(
+        "Leave policy for {year}: {} leave type(s) are available \
+         ({platform_types} platform default(s), {} tenant-specific).",
+        types.len(),
+        types.len() - platform_types
+    );
+    for (code, name, accrual, max_days, requires_approval, _) in &types {
+        explanation.push_str(&format!(
+            " {name} ({code}) accrues {accrual:.2} day(s) per year{}{}.",
+            max_days
+                .map(|max| format!(", capped at {max:.2}"))
+                .unwrap_or_default(),
+            if *requires_approval {
+                ", approval required"
+            } else {
+                ", auto-approved"
+            }
+        ));
+    }
+    if balances.is_empty() {
+        explanation.push_str(&format!(" No leave balances are recorded for {year}."));
+    } else {
+        explanation.push_str(&format!(
+            " Recorded balances for {year}: {}.",
+            balances
+                .iter()
+                .map(|(name, days, people)| format!(
+                    "{name} {days:.2} day(s) across {people} employee(s)"
+                ))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
+    }
+
+    let employee = match body.employee_id {
+        None => Value::Null,
+        Some(id) => {
+            let row: Option<(String, String, String)> = sqlx::query_as(
+                "SELECT first_name, last_name, employee_number FROM emp.employees \
+                 WHERE id = $1 AND tenant_id = $2",
+            )
+            .bind(id)
+            .bind(tenant)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?;
+            let (first, last, number) = row.ok_or(ApiError::NotFound)?;
+            let mine: Vec<(String, f64)> = sqlx::query_as(
+                r#"SELECT lt.name, lb.balance_days::float8
+                   FROM leave.leave_balances lb
+                   JOIN leave.leave_types lt ON lt.id = lb.leave_type_id
+                   WHERE lb.tenant_id = $1 AND lb.employee_id = $2 AND lb.year = $3
+                   ORDER BY lt.name"#,
+            )
+            .bind(tenant)
+            .bind(id)
+            .bind(year)
+            .fetch_all(&db)
+            .await
+            .map_err(map_db_error)?;
+            explanation.push_str(&format!(
+                " {first} {last} ({number}) balances for {year}: {}.",
+                if mine.is_empty() {
+                    "none recorded".to_string()
+                } else {
+                    mine.iter()
+                        .map(|(name, days)| format!("{name} {days:.2}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+            ));
+            serde_json::json!({
+                "id": id,
+                "name": format!("{first} {last}"),
+                "employee_number": number,
+                "balances": mine.into_iter().map(|(name, days)| {
+                    serde_json::json!({ "leave_type": name, "balance_days": days })
+                }).collect::<Vec<_>>(),
+            })
+        }
+    };
+
+    audit_ai(
+        &db,
+        &user,
+        "ai.leave_policy_explain",
+        serde_json::json!({ "year": year, "types": types.len(), "employee": body.employee_id.is_some() }),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "year": year,
+        "leave_types": types.iter().map(|(code, name, accrual, max_days, requires_approval, platform)| {
+            serde_json::json!({
+                "code": code,
+                "name": name,
+                "accrual_per_year": accrual,
+                "max_days": max_days,
+                "requires_approval": requires_approval,
+                "scope": if *platform { "platform" } else { "tenant" },
+            })
+        }).collect::<Vec<_>>(),
+        "balances": balances.iter().map(|(name, days, people)| {
+            serde_json::json!({ "leave_type": name, "total_days": days, "employees": people })
+        }).collect::<Vec<_>>(),
+        "employee": employee,
+        "explanation": explanation,
+        "provider": "none",
+        "note": "Deterministic explanation computed from leave types and balances in this tenant's database; no external AI is involved.",
+    }))))
 }

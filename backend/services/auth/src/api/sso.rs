@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use super::refresh_hash;
 use super::session::complete_login;
+use super::sso_identity::{Provisioning, SsoIdentity, resolve_user as resolve_sso_user};
 
 const DEFAULT_FRONTEND_CALLBACK: &str = "http://localhost:3000/sso/callback";
 
@@ -98,7 +99,7 @@ struct StartQuery {
     return_to: Option<String>,
 }
 
-fn safe_return_to(value: Option<String>) -> Option<String> {
+pub(super) fn safe_return_to(value: Option<String>) -> Option<String> {
     value
         .map(|path| path.trim().to_owned())
         .filter(|path| path.starts_with('/') && !path.starts_with("//"))
@@ -283,23 +284,32 @@ async fn sso_callback(
 
     let user_id = resolve_user(&tenant_db, tenant_id, &claims, &email, &cfg).await?;
     let login = complete_login(&tenant_db, &jwt, &tenant_slug, user_id).await?;
+    hand_off(&db, &cfg.frontend_callback, &login, return_to.as_deref()).await
+}
 
-    // Hand the browser a one-time code instead of tokens.
+/// Hands the browser a one-time code instead of tokens; `/sso/exchange`
+/// trades it for the session. Shared with the SAML ACS.
+pub(super) async fn hand_off(
+    master_db: &Db,
+    frontend_callback: &str,
+    login: &super::dto::LoginResponse,
+    return_to: Option<&str>,
+) -> ApiResult<Redirect> {
     let exchange_code = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     sqlx::query(
         "INSERT INTO auth.sso_codes (code_hash, payload, expires_at)
          VALUES ($1, $2, now() + interval '2 minutes')",
     )
     .bind(refresh_hash(&exchange_code))
-    .bind(serde_json::to_value(&login).map_err(|_| ApiError::Internal)?)
-    .execute(&db)
+    .bind(serde_json::to_value(login).map_err(|_| ApiError::Internal)?)
+    .execute(master_db)
     .await
     .map_err(map_db_error)?;
 
-    let mut url = reqwest::Url::parse(&cfg.frontend_callback).map_err(|_| ApiError::Internal)?;
+    let mut url = reqwest::Url::parse(frontend_callback).map_err(|_| ApiError::Internal)?;
     url.query_pairs_mut().append_pair("code", &exchange_code);
     if let Some(return_to) = return_to {
-        url.query_pairs_mut().append_pair("return_to", &return_to);
+        url.query_pairs_mut().append_pair("return_to", return_to);
     }
     Ok(Redirect::to(url.as_str()))
 }
@@ -363,114 +373,21 @@ async fn resolve_user(
     email: &str,
     cfg: &SsoConfig,
 ) -> ApiResult<Uuid> {
-    let by_subject: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, status FROM auth.users WHERE tenant_id = $1 AND sso_subject = $2",
+    resolve_sso_user(
+        tenant_db,
+        tenant_id,
+        &SsoIdentity {
+            subject: Some(&claims.sub),
+            email,
+            email_verified: claims.email_verified == Some(true),
+            full_name: claims.name.as_deref(),
+        },
+        &Provisioning {
+            default_role: &cfg.default_role,
+            auto_provision: cfg.auto_provision,
+        },
     )
-    .bind(tenant_id)
-    .bind(&claims.sub)
-    .fetch_optional(tenant_db)
     .await
-    .map_err(map_db_error)?;
-    if let Some((id, status)) = by_subject {
-        return if status == "active" {
-            Ok(id)
-        } else {
-            Err(ApiError::Forbidden)
-        };
-    }
-
-    // Email-based linking (and auto-provisioning below) requires a
-    // provider-verified email address; an absent/unverified claim must not
-    // be able to claim an existing account that shares the address.
-    // Subject-linked accounts above are unaffected: the subject is the
-    // stable IdP identity and was linked under the same rule.
-    if claims.email_verified != Some(true) {
-        return Err(ApiError::Forbidden);
-    }
-
-    let by_email: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, status FROM auth.users WHERE tenant_id = $1 AND lower(email) = lower($2)",
-    )
-    .bind(tenant_id)
-    .bind(email)
-    .fetch_optional(tenant_db)
-    .await
-    .map_err(map_db_error)?;
-    if let Some((id, status)) = by_email {
-        if status != "active" {
-            return Err(ApiError::Forbidden);
-        }
-        sqlx::query("UPDATE auth.users SET sso_subject = $1 WHERE id = $2 AND sso_subject IS NULL")
-            .bind(&claims.sub)
-            .bind(id)
-            .execute(tenant_db)
-            .await
-            .map_err(map_db_error)?;
-        return Ok(id);
-    }
-
-    if !cfg.auto_provision {
-        return Err(ApiError::Forbidden);
-    }
-    let role_id: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id IS NULL")
-            .bind(&cfg.default_role)
-            .fetch_optional(tenant_db)
-            .await
-            .map_err(map_db_error)?;
-    let role_id = role_id.ok_or_else(|| {
-        ApiError::Validation(format!(
-            "default SSO role '{}' does not exist",
-            cfg.default_role
-        ))
-    })?;
-    let full_name = claims
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| email.split('@').next().unwrap_or(email));
-    // SSO accounts never sign in with a password: store a hash of a random
-    // secret nobody knows instead of an empty/known value.
-    let placeholder = hrms_security::hash_password(&Uuid::new_v4().to_string())?;
-    let inserted: Result<Uuid, sqlx::Error> = async {
-        let mut tx = tenant_db.begin().await?;
-        let user_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO auth.users (tenant_id, email, full_name, password_hash, sso_subject)
-             VALUES ($1, $2, $3, $4, $5) RETURNING id",
-        )
-        .bind(tenant_id)
-        .bind(email)
-        .bind(full_name)
-        .bind(&placeholder)
-        .bind(&claims.sub)
-        .fetch_one(&mut *tx)
-        .await?;
-        sqlx::query("INSERT INTO auth.user_roles (user_id, role_id) VALUES ($1, $2)")
-            .bind(user_id)
-            .bind(role_id)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(user_id)
-    }
-    .await;
-    match inserted {
-        Ok(id) => Ok(id),
-        // Concurrent first sign-in: the other request inserted the account.
-        Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
-            let id: Uuid = sqlx::query_scalar(
-                "SELECT id FROM auth.users WHERE tenant_id = $1 AND lower(email) = lower($2)",
-            )
-            .bind(tenant_id)
-            .bind(email)
-            .fetch_one(tenant_db)
-            .await
-            .map_err(map_db_error)?;
-            Ok(id)
-        }
-        Err(error) => Err(map_db_error(error)),
-    }
 }
 
 #[derive(Deserialize)]
