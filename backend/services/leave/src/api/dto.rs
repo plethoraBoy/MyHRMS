@@ -99,6 +99,38 @@ pub(super) struct LeaveBalance {
     pub balance_days: Decimal,
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct EncashmentRequest {
+    pub employee_id: Uuid,
+    pub leave_type_id: Uuid,
+    pub year: i32,
+    pub days: Decimal,
+    pub amount_per_day: Option<Decimal>,
+    pub payroll_reference: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct EncashmentQuery {
+    pub year: Option<i32>,
+    pub employee_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct LeaveEncashment {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    pub leave_type_id: Uuid,
+    pub year: i32,
+    pub days: Decimal,
+    pub amount_per_day: Option<Decimal>,
+    pub amount: Option<Decimal>,
+    pub payroll_reference: Option<String>,
+    pub notes: Option<String>,
+    pub encashed_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Serialize, FromRow)]
 pub(super) struct LeaveApplication {
     pub id: Uuid,

@@ -4,6 +4,7 @@ mod balances;
 mod catalog;
 mod delegations;
 mod dto;
+mod encashments;
 mod health;
 mod holidays;
 
@@ -40,6 +41,10 @@ pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route(
             "/api/v1/leave/balances/adjustments",
             post(balances::adjust_balance),
+        )
+        .route(
+            "/api/v1/leave/encashments",
+            get(encashments::list_encashments).post(encashments::create_encashment),
         )
         .route("/api/v1/leave/accrual/run", post(accrual::run_accrual))
         .route("/api/v1/leave/accrual/expire", post(accrual::run_expiry))
