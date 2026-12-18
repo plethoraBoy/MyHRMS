@@ -244,14 +244,23 @@ async fn payslip_pdf_is_authorized_and_self_scoped(db: PgPool) {
     .await;
     assert_eq!(response.status, StatusCode::FORBIDDEN);
 
-    // Another tenant cannot see the payslip at all.
+    // Another tenant cannot see the payslip at all (lookup is tenant-scoped).
     let response = download(
+        app(),
+        &format!("/api/v1/payroll/payslips/{foreign}/pdf"),
+        &admin,
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+
+    // ...while the payslip's own tenant administrator can.
+    let pdf = download(
         app(),
         &format!("/api/v1/payroll/payslips/{foreign}/pdf"),
         &outsider,
     )
     .await;
-    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_pdf(&pdf, "2026-11");
 
     // Permission is enforced independently of the role.
     let response = download(
