@@ -44,6 +44,34 @@ pub struct LoginResponse {
     pub permissions: Vec<String>,
 }
 
+/// Login result. Either a full session, or - when the platform policy
+/// `security.require_mfa_platform_admins` is on and the administrator has not
+/// enrolled yet - a restricted response carrying only a short-lived setup
+/// token. The setup token is accepted by the MFA enroll/activate endpoints and
+/// by nothing else, so the administrator can enroll without being locked out.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum LoginOutcome {
+    Session(LoginResponse),
+    MfaSetupRequired(MfaSetupRequiredResponse),
+}
+
+/// `data` shape of the restricted login: no access or refresh token is issued.
+#[derive(Serialize)]
+pub struct MfaSetupRequiredResponse {
+    pub mfa_setup_required: bool,
+    /// Short-lived bearer token limited to `/auth/mfa/enroll` and
+    /// `/auth/mfa/activate`; every other endpoint rejects it.
+    pub mfa_setup_token: String,
+    pub token_type: &'static str,
+    pub expires_in: i64,
+    pub user_id: Uuid,
+    pub tenant_id: Uuid,
+    pub tenant_slug: String,
+    pub email: String,
+    pub full_name: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct CreateUserRequest {
     pub tenant_id: Uuid,

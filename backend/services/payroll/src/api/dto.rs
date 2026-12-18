@@ -99,3 +99,11 @@ pub(super) struct StatutoryUpsert {
     pub effective_from: NaiveDate,
     pub effective_to: Option<NaiveDate>,
 }
+
+/// Input for the statutory preview. `basic` is optional: when omitted the
+/// preview treats the whole gross as basic (see the domain module docs).
+#[derive(Debug, Deserialize)]
+pub(super) struct StatutoryPreviewRequest {
+    pub gross: Decimal,
+    pub basic: Option<Decimal>,
+}

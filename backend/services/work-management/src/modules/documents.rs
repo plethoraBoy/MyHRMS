@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::Json;
 use axum::extract::{Extension, Path, Query};
 use axum::http::StatusCode;
@@ -10,11 +12,16 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::modules::document_store::{DocumentStorage, PresignedUrl};
+
 /// JSON bodies are capped at 2 MB service-wide; decoded content must fit
 /// comfortably inside that (base64 inflates by ~4/3). Object storage with
 /// presigned upload is the upgrade path when larger files are required.
 const MAX_CONTENT_BYTES: usize = 1_400_000;
 const MAX_TEXT_CHARS: usize = 200_000;
+/// Lifetime of a presigned object URL: long enough for one transfer, short
+/// enough that a leaked URL is not a lasting grant.
+const SIGNED_URL_TTL_SECONDS: u64 = 900;
 
 #[derive(Debug, Serialize, FromRow)]
 pub(super) struct DocumentRow {
@@ -337,6 +344,54 @@ pub(super) async fn download_version(
     }))))
 }
 
+/// Presigned PUT target for the next version of a document. Only object
+/// storage can hand out an external URL; the database-backed default keeps
+/// the existing JSON upload path and answers 409 here.
+pub(super) async fn create_upload_url(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(storage): Extension<DocumentStorage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<PresignedUrl>>> {
+    require(&user, "documents.manage")?;
+    let doc = load_document(&db, user.tenant_id(), id).await?;
+    // Uploads always target the next version so an existing binary is never
+    // overwritten in place.
+    let key = storage.object_key(user.tenant_id(), doc.id, doc.current_version + 1);
+    let target = storage
+        .presign_upload(&key, Duration::from_secs(SIGNED_URL_TTL_SECONDS))?
+        .ok_or_else(|| {
+            ApiError::Conflict(
+                "document storage is database-backed; upload content with POST /api/v1/documents/{id}/versions"
+                    .into(),
+            )
+        })?;
+    Ok(Json(ApiResponse::new(target)))
+}
+
+/// Presigned GET target for the current version, scoped exactly like the
+/// content download: documents.view plus the caller's document visibility.
+pub(super) async fn create_download_url(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(storage): Extension<DocumentStorage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<PresignedUrl>>> {
+    require(&user, "documents.view")?;
+    let doc = load_document(&db, user.tenant_id(), id).await?;
+    ensure_document_visible(&db, &user, &doc).await?;
+    let key = storage.object_key(user.tenant_id(), doc.id, doc.current_version);
+    let target = storage
+        .presign_download(&key, Duration::from_secs(SIGNED_URL_TTL_SECONDS))?
+        .ok_or_else(|| {
+            ApiError::Conflict(
+                "document storage is database-backed; fetch content with GET /api/v1/documents/{id}/versions/{version}/content"
+                    .into(),
+            )
+        })?;
+    Ok(Json(ApiResponse::new(target)))
+}
+
 pub(super) async fn create_signature_request(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -639,7 +694,11 @@ mod template_tests {
 /// Routes extracted from the organization service during consolidation;
 /// identical paths/methods/handlers, layered like the other domain routers.
 #[allow(clippy::items_after_test_module)]
-pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Router {
+pub fn routes(
+    db: hrms_database::Db,
+    jwt: hrms_security::JwtConfig,
+    storage: DocumentStorage,
+) -> axum::Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
     axum::Router::new()
         .route(
@@ -657,6 +716,14 @@ pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Rou
         .route(
             "/api/v1/documents/{id}/versions/{version}/content",
             axum::routing::get(download_version),
+        )
+        .route(
+            "/api/v1/documents/{id}/upload-url",
+            axum::routing::post(create_upload_url),
+        )
+        .route(
+            "/api/v1/documents/{id}/download-url",
+            axum::routing::get(create_download_url),
         )
         .route(
             "/api/v1/documents/templates",
@@ -682,5 +749,6 @@ pub fn routes(db: hrms_database::Db, jwt: hrms_security::JwtConfig) -> axum::Rou
         .layer(axum::middleware::from_fn(hrms_common::request_timeout))
         .layer(axum::Extension(db))
         .layer(axum::Extension(jwt))
+        .layer(axum::Extension(storage))
         .layer(axum::Extension(pools))
 }

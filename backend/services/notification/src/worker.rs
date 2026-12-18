@@ -6,6 +6,8 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::dispatch;
+use crate::email::EmailTransport;
+use crate::sms::SmsTransport;
 
 #[derive(Debug, Clone, FromRow)]
 struct OutboxRow {
@@ -15,11 +17,41 @@ struct OutboxRow {
     payload: Value,
 }
 
+/// Email work collected while the in-app rows are written. It is sent only
+/// after the transaction commits, so a provider failure can never roll back a
+/// notification or fail the outbox event.
+struct PendingEmail {
+    to: String,
+    subject: String,
+    body: String,
+}
+
+/// SMS work collected alongside [`PendingEmail`], with the same post-commit
+/// best-effort semantics.
+struct PendingSms {
+    to: String,
+    message: String,
+}
+
 /// Consumes pending outbox events exactly like a broker consumer would:
 /// at-least-once delivery, idempotent writes, per-event dead-lettering.
 /// Each event gets its own transaction, so one poison message cannot abort
 /// or block the rest of the queue.
 pub async fn process_pending(db: &Db, limit: i64) -> Result<usize, sqlx::Error> {
+    let email = crate::email::from_env();
+    let sms = crate::sms::from_env();
+    process_pending_with(db, limit, email.as_ref(), sms.as_ref()).await
+}
+
+/// Same as [`process_pending`] with explicit transports, so tests (and the
+/// background loop, which builds them for its lifetime) can pin the providers
+/// instead of re-reading the environment per batch.
+pub async fn process_pending_with(
+    db: &Db,
+    limit: i64,
+    email: &dyn EmailTransport,
+    sms: &dyn SmsTransport,
+) -> Result<usize, sqlx::Error> {
     let candidates: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM shared.outbox_events WHERE status = 'pending' ORDER BY created_at LIMIT $1",
     )
@@ -29,12 +61,17 @@ pub async fn process_pending(db: &Db, limit: i64) -> Result<usize, sqlx::Error> 
 
     let mut consumed = 0;
     for id in candidates {
-        consumed += process_one(db, id).await?;
+        consumed += process_one(db, id, email, sms).await?;
     }
     Ok(consumed)
 }
 
-async fn process_one(db: &Db, id: Uuid) -> Result<usize, sqlx::Error> {
+async fn process_one(
+    db: &Db,
+    id: Uuid,
+    email: &dyn EmailTransport,
+    sms: &dyn SmsTransport,
+) -> Result<usize, sqlx::Error> {
     let mut tx = db.begin().await?;
     // Re-check under lock: another instance may have consumed it meanwhile.
     let event = sqlx::query_as::<_, OutboxRow>(
@@ -53,7 +90,7 @@ async fn process_one(db: &Db, id: Uuid) -> Result<usize, sqlx::Error> {
     };
 
     match deliver(&mut tx, &event).await {
-        Ok(()) => {
+        Ok((emails, sms_messages)) => {
             sqlx::query(
                 "UPDATE shared.outbox_events SET status = 'published', published_at = now() WHERE id = $1",
             )
@@ -61,6 +98,41 @@ async fn process_one(db: &Db, id: Uuid) -> Result<usize, sqlx::Error> {
             .execute(&mut *tx)
             .await?;
             tx.commit().await?;
+            // Best-effort extra channels: the in-app rows and the outbox event
+            // are already committed, so provider errors are only logged.
+            for pending in emails {
+                match email
+                    .send(&pending.to, &pending.subject, &pending.body)
+                    .await
+                {
+                    Ok(()) => tracing::info!(
+                        event_id = %event.id,
+                        to = %pending.to,
+                        "notification email delivered"
+                    ),
+                    Err(error) => tracing::warn!(
+                        event_id = %event.id,
+                        to = %pending.to,
+                        %error,
+                        "notification email not delivered; in-app notification kept"
+                    ),
+                }
+            }
+            for pending in sms_messages {
+                match sms.send(&pending.to, &pending.message).await {
+                    Ok(()) => tracing::info!(
+                        event_id = %event.id,
+                        to = %pending.to,
+                        "notification SMS delivered"
+                    ),
+                    Err(error) => tracing::warn!(
+                        event_id = %event.id,
+                        to = %pending.to,
+                        %error,
+                        "notification SMS not delivered; in-app notification kept"
+                    ),
+                }
+            }
             Ok(1)
         }
         Err(error) => {
@@ -94,7 +166,7 @@ async fn process_one(db: &Db, id: Uuid) -> Result<usize, sqlx::Error> {
 async fn deliver(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     event: &OutboxRow,
-) -> Result<(), sqlx::Error> {
+) -> Result<(Vec<PendingEmail>, Vec<PendingSms>), sqlx::Error> {
     // Most producers address the employee, not the login: resolve
     // employee_id -> user_id so the generic dispatch arm has a recipient.
     let mut payload = event.payload.clone();
@@ -149,12 +221,14 @@ async fn deliver(
     .bind(&event.event_type)
     .fetch_optional(&mut **tx)
     .await?;
+    let mut emails = Vec::new();
+    let mut sms_messages = Vec::new();
     for mut notification in dispatch::dispatch(&event.event_type, &event.payload) {
         if let Some((title, body)) = &template {
             notification.title = crate::api::render_template(title, &event.payload);
             notification.body = crate::api::render_template(body, &event.payload);
         }
-        sqlx::query(
+        let inserted = sqlx::query(
             r#"INSERT INTO notify.notifications
                (tenant_id, recipient_id, event_id, category, title, body, entity_type, entity_id)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -169,9 +243,99 @@ async fn deliver(
         .bind(notification.entity_type)
         .bind(notification.entity_id)
         .execute(&mut **tx)
-        .await?;
+        .await?
+        .rows_affected()
+            > 0;
+        // A redelivered event already wrote its in-app row: do not email twice.
+        if !inserted {
+            continue;
+        }
+        match recipient_channels(
+            tx,
+            event.tenant_id,
+            &event.event_type,
+            notification.recipient_id,
+        )
+        .await
+        {
+            Ok(channels) => {
+                if let Some(to) = channels.email {
+                    emails.push(PendingEmail {
+                        to,
+                        subject: notification.title.clone(),
+                        body: notification.body.clone(),
+                    });
+                }
+                if let Some(to) = channels.phone {
+                    sms_messages.push(PendingSms {
+                        to,
+                        message: format!("{}: {}", notification.title, notification.body),
+                    });
+                }
+            }
+            // The in-app notification is the contract; a contact lookup problem
+            // must not fail the event into dead letters.
+            Err(error) => tracing::warn!(
+                event_id = %event.id,
+                %error,
+                "recipient contact lookup failed; in-app notification kept"
+            ),
+        }
     }
-    Ok(())
+    Ok((emails, sms_messages))
+}
+
+#[derive(Default)]
+struct RecipientChannels {
+    email: Option<String>,
+    phone: Option<String>,
+}
+
+/// Recipient contacts when the user exists and their preferences opt in for
+/// this event. Preference shape is free-form: `channels.<event key>.<channel>`,
+/// with the event key being the event type with dots replaced by underscores
+/// (`leave.decided` -> `leave_decided`). Default is off: no provider or UI
+/// promises delivery.
+///
+/// `auth.users` has no `phone` column today, so `phone` is normally `None` and
+/// SMS is skipped; the row is read as JSON so a future column starts working
+/// without changing this query.
+async fn recipient_channels(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    event_type: &str,
+    user_id: Uuid,
+) -> Result<RecipientChannels, sqlx::Error> {
+    let row: Option<(String, Option<String>, Value)> = sqlx::query_as(
+        r#"SELECT u.email, to_jsonb(u) ->> 'phone', COALESCE(p.preferences, '{}'::jsonb)
+           FROM auth.users u
+           LEFT JOIN notify.notification_preferences p
+             ON p.user_id = u.id AND p.tenant_id = u.tenant_id
+           WHERE u.id = $1 AND u.tenant_id = $2"#,
+    )
+    .bind(user_id)
+    .bind(tenant_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((email, phone, preferences)) = row else {
+        return Ok(RecipientChannels::default());
+    };
+    let email = (!email.trim().is_empty() && channel_allowed(&preferences, event_type, "email"))
+        .then_some(email);
+    let phone = phone
+        .filter(|phone| !phone.trim().is_empty())
+        .filter(|_| channel_allowed(&preferences, event_type, "sms"));
+    Ok(RecipientChannels { email, phone })
+}
+
+fn channel_allowed(preferences: &Value, event_type: &str, channel: &str) -> bool {
+    let key = event_type.replace('.', "_");
+    preferences
+        .get("channels")
+        .and_then(|channels| channels.get(&key))
+        .and_then(|settings| settings.get(channel))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 /// Background loop started by the service binary.
@@ -179,10 +343,14 @@ async fn deliver(
 /// events written inside a tenant database are delivered too.
 pub async fn run(db: Db) {
     let pools = TenantPools::new(db.clone(), 3);
+    // One transport per channel for the loop's lifetime: the HTTP clients are
+    // reused and a disabled transport logs its message once, not on every batch.
+    let email = crate::email::from_env();
+    let sms = crate::sms::from_env();
     let mut ticker = tokio::time::interval(Duration::from_secs(5));
     loop {
         ticker.tick().await;
-        match process_pending(&db, 50).await {
+        match process_pending_with(&db, 50, email.as_ref(), sms.as_ref()).await {
             Ok(0) => {}
             Ok(count) => tracing::info!(count, "outbox events consumed (master)"),
             Err(error) => tracing::error!(%error, "outbox consumption failed; will retry"),
@@ -195,7 +363,9 @@ pub async fn run(db: Db) {
         .unwrap_or_default();
         for tenant in tenants {
             match pools.pool_for(tenant).await {
-                Ok(pool) => match process_pending(&pool, 50).await {
+                Ok(pool) => match process_pending_with(&pool, 50, email.as_ref(), sms.as_ref())
+                    .await
+                {
                     Ok(0) => {}
                     Ok(count) => tracing::info!(count, %tenant, "outbox events consumed (tenant)"),
                     Err(error) => {

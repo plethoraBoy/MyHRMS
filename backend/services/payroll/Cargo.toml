@@ -19,6 +19,7 @@ tracing.workspace = true
 thiserror.workspace = true
 reqwest.workspace = true
 rust_decimal.workspace = true
+printpdf.workspace = true
 
 [dev-dependencies]
 tower.workspace = true

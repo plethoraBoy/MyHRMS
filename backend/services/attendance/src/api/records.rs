@@ -6,9 +6,9 @@ use hrms_common::{ApiError, ApiResponse, ApiResult};
 use hrms_database::{Db, enqueue_event, map_db_error};
 use hrms_security::{AuthUser, require};
 
-use super::dto::{AttendanceRecord, ListQuery, SummaryQuery};
+use super::dto::{AttendanceRecord, CheckInResponse, ListQuery, SummaryQuery};
 use super::policy::load_policy;
-use super::{Clients, resolve_employee, scope};
+use super::{Clients, resolve_employee, scope, shifts};
 use crate::policy;
 
 pub(super) async fn today(
@@ -37,7 +37,7 @@ pub(super) async fn check_in(
     user: AuthUser,
     Extension(db): Extension<Db>,
     Extension(clients): Extension<Clients>,
-) -> ApiResult<(StatusCode, Json<ApiResponse<AttendanceRecord>>)> {
+) -> ApiResult<(StatusCode, Json<ApiResponse<CheckInResponse>>)> {
     require(&user, "attendance.view")?;
     let tenant = user.tenant_id();
     let employee = resolve_employee(&clients, tenant, user.user_id()).await?;
@@ -58,7 +58,23 @@ pub(super) async fn check_in(
     .await
     .map_err(map_db_error)?;
     match record {
-        Some(record) => Ok((StatusCode::CREATED, Json(ApiResponse::new(record)))),
+        Some(record) => {
+            // Assigned shift for today wins; the tenant policy is the fallback.
+            let (effective, shift_id) =
+                shifts::effective_policy(&db, tenant, employee.id, record.work_date).await?;
+            let late_minutes = record
+                .check_in_at
+                .map(|at| policy::late_minutes(&effective, at.time()))
+                .unwrap_or(0);
+            Ok((
+                StatusCode::CREATED,
+                Json(ApiResponse::new(CheckInResponse {
+                    record,
+                    late_minutes,
+                    shift_id,
+                })),
+            ))
+        }
         None => Err(ApiError::Conflict(
             "you have already checked in today".into(),
         )),
@@ -73,7 +89,6 @@ pub(super) async fn check_out(
     require(&user, "attendance.view")?;
     let tenant = user.tenant_id();
     let employee = resolve_employee(&clients, tenant, user.user_id()).await?;
-    let policy = load_policy(&db, tenant).await?;
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let open = sqlx::query_as::<_, AttendanceRecord>(
@@ -92,6 +107,9 @@ pub(super) async fn check_out(
     .map_err(map_db_error)?
     .ok_or_else(|| ApiError::Conflict("no open check-in for today".into()))?;
 
+    // The shift assigned on the record's work date drives the day status;
+    // without one this is exactly the tenant policy.
+    let (policy, _) = shifts::effective_policy(&db, tenant, employee.id, open.work_date).await?;
     let now = Utc::now();
     let minutes = policy::worked_minutes(open.check_in_at.unwrap_or(now), now);
     let status = policy::day_status(&policy, minutes);

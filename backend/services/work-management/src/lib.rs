@@ -22,5 +22,9 @@ pub fn api_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             internal_token,
         ))
         .merge(modules::assets::routes(db.clone(), jwt.clone()))
-        .merge(modules::documents::routes(db, jwt))
+        .merge(modules::documents::routes(
+            db,
+            jwt,
+            modules::document_store::DocumentStorage::from_env(),
+        ))
 }

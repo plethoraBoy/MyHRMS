@@ -163,12 +163,10 @@
   --color-foreground-full:               var(--color-white);
   --color-foreground-icon-primary:       var(--color-neutral-950);
   --color-foreground-icon-hover:         var(--color-black);
-  --color-foreground-icon-secondary:     var(--color-neutral-500);
-  --color-foreground-icon-tertiary:      var(--color-neutral-400);
-  /* The open sidebar tab's icon, on the tab row's raised thumb. One grey for
-     both themes: tertiary's dark value (neutral-600) sinks into the dark
-     thumb (neutral-700). */
-  --color-foreground-icon-sidebar-tab:   var(--color-neutral-400);
+  --color-foreground-icon-secondary:     var(--color-neutral-700);
+  --color-foreground-icon-tertiary:      var(--color-neutral-600);
+  /* The open sidebar tab's icon, on the tab row's raised thumb. */
+  --color-foreground-icon-sidebar-tab:   var(--color-neutral-600);
   --color-foreground-icon-quaternary:    var(--color-neutral-300);
   --color-foreground-icon-error:         var(--color-red-600);
   --color-foreground-icon-disabled:      var(--color-neutral-300);
@@ -180,12 +178,14 @@
 
   /* Text */
   --color-text-primary:         var(--color-neutral-950);
-  --color-text-secondary:       var(--color-neutral-500);
-  --color-text-tertiary:        var(--color-neutral-400);
+  /* WCAG AAA on every surface (white, neutral-100 and neutral-200) needs the
+   * 700+ steps; the lighter greys only reached AA. */
+  --color-text-secondary:       var(--color-neutral-800);
+  --color-text-tertiary:        var(--color-neutral-700);
   --color-text-disabled:        var(--color-neutral-300);
   --color-text-disabled-danger: var(--color-red-300);
-  --color-text-placeholder:     var(--color-neutral-400);
-  --color-text-error-primary:   var(--color-red-500);
+  --color-text-placeholder:     var(--color-neutral-700);
+  --color-text-error-primary:   var(--color-red-900);
   --color-text-destructive: color-mix(in srgb, var(--color-red-700) 80%, var(--color-neutral-600));
   --color-input-disabled-text:  var(--color-neutral-300);
   --color-text-white:           var(--color-white);
@@ -199,7 +199,7 @@
   --color-ticket-detail-medium-hover: var(--color-yellow-300);
   --color-ticket-detail-high-hover: var(--color-orange-300);
   --color-ticket-detail-urgent-hover: var(--color-rose-300);
-  --color-ticket-detail-low-text: var(--color-indigo-800);
+  --color-ticket-detail-low-text: var(--color-indigo-900);
   --color-ticket-detail-resource-background: var(--color-blue-100);
   --color-ticket-detail-resource-text: var(--color-blue-600);
   --color-ticket-detail-favorite: #ffb83c; /* raw Figma fill, no token yet */
@@ -253,7 +253,7 @@
   --color-border-focus-ring:       var(--color-accent-500);
 
   /* State */
-  --color-state-success-text: var(--color-lime-800);
+  --color-state-success-text: var(--color-lime-900);
   --color-state-success-base: var(--color-lime-200);
 
   /* Selected control interiors remain light on colored tracks in both themes. */
@@ -304,7 +304,7 @@
   --color-button-ghost-hover:                     var(--color-accent-200);
   --color-button-ghost-active:                    var(--color-accent-300);
   --color-button-ghost-disabled:                  var(--color-accent-50);
-  --color-button-ghost-foreground:                var(--color-accent-700);
+  --color-button-ghost-foreground:                var(--color-accent-800);
   --color-button-ghost-disabled-foreground:       var(--color-accent-300);
   --color-dropdown-item-hover-background:        var(--color-neutral-100);
   --color-kbd-background:                        var(--color-neutral-300);
@@ -312,10 +312,10 @@
    * lighter than the default chip, which sits on the neutral-200 sidebar
    * search pills. Dark keeps the default chip. */
   --color-kbd-subtle-background:                 var(--color-neutral-200);
-  --color-kbd-foreground:                        var(--color-neutral-500);
+  --color-kbd-foreground:                        var(--color-neutral-800);
   --color-docs-file-chip-background:             var(--color-purple-50);
   --color-docs-file-chip-border:                 var(--color-purple-100);
-  --color-docs-file-chip-foreground:             var(--color-purple-500);
+  --color-docs-file-chip-foreground:             var(--color-purple-800);
   --color-docs-command-accent:                    var(--color-purple-400);
   --color-docs-code-background:                   var(--color-background-primary-default);
   --color-docs-install-rail:                      var(--color-border-button-default);
@@ -324,20 +324,20 @@
    * surface can retain the same hierarchy in both themes. */
   --color-badge-neutral-background: var(--color-neutral-200);
   --color-team-menu-count-background: var(--color-neutral-200);
-  --color-team-menu-count-foreground: var(--color-neutral-500);
+  --color-team-menu-count-foreground: var(--color-neutral-700);
   --color-badge-new-background: var(--color-accent-100);
-  --color-badge-new-text:       var(--color-accent-600);
+  --color-badge-new-text:       var(--color-accent-800);
   --color-tab-count-selected-background: var(--color-accent-100);
   --color-pill-tab-blue-selected-background: var(--color-accent-50);
   --color-pill-tab-blue-hover-background: var(--color-neutral-100);
 
   /* Notification status-icon surfaces. */
   --color-notification-information-background: var(--color-blue-100);
-  --color-notification-information-foreground: var(--color-blue-600);
+  --color-notification-information-foreground: var(--color-blue-800);
   --color-notification-success-background:     var(--color-lime-100);
-  --color-notification-success-foreground:     var(--color-lime-600);
+  --color-notification-success-foreground:     var(--color-lime-800);
   --color-notification-error-background:       var(--color-rose-100);
-  --color-notification-error-foreground:       var(--color-rose-600);
+  --color-notification-error-foreground:       var(--color-rose-800);
   /* Warning (amber) and processing (violet) notification statuses, from
    * the existing status token pairs. */
   --color-notification-warning-background:    var(--color-status-yellow-background);
@@ -349,19 +349,19 @@
   /* Table status chips. Dark mappings come from the medical dashboard table
    * in Figma (4139:7202, 4139:7240, 4139:7278, 4139:7315). */
   --color-status-lime-background:   var(--color-lime-200);
-  --color-status-lime-text:         var(--color-lime-800);
+  --color-status-lime-text:         var(--color-lime-900);
   --color-status-yellow-background: var(--color-yellow-200);
-  --color-status-yellow-text:       var(--color-yellow-800);
+  --color-status-yellow-text:       var(--color-yellow-900);
   --color-status-rose-background:   var(--color-rose-200);
-  --color-status-rose-text:         var(--color-rose-800);
+  --color-status-rose-text:         var(--color-rose-900);
   --color-status-cyan-background:   var(--color-cyan-200);
-  --color-status-cyan-text:         var(--color-cyan-800);
+  --color-status-cyan-text:         var(--color-cyan-900);
   --color-status-orange-background: var(--color-orange-200);
-  --color-status-orange-text: var(--color-orange-800);
+  --color-status-orange-text: var(--color-orange-900);
   --color-status-blue-background:   var(--color-blue-200);
-  --color-status-blue-text:         var(--color-blue-800);
+  --color-status-blue-text:         var(--color-blue-900);
   --color-status-purple-background: var(--color-purple-100);
-  --color-status-purple-text:       var(--color-purple-600);
+  --color-status-purple-text:       var(--color-purple-800);
   --color-status-dot-green-halo:    var(--color-green-100);
   --color-status-dot-yellow-halo:   var(--color-yellow-200);
   --color-status-dot-indigo-halo:   var(--color-indigo-100);
@@ -373,20 +373,20 @@
   /* Calendar event chips. Title/time stay separate so the original light
    * hierarchy remains intact while dark mode can normalize both to /300. */
   --color-calendar-event-blue-background:    var(--color-blue-100);
-  --color-calendar-event-blue-title:         var(--color-blue-700);
-  --color-calendar-event-blue-time:          var(--color-blue-700);
+  --color-calendar-event-blue-title:         var(--color-blue-900);
+  --color-calendar-event-blue-time:          var(--color-blue-900);
   --color-calendar-event-pink-background:    var(--color-pink-100);
-  --color-calendar-event-pink-title:         var(--color-pink-700);
-  --color-calendar-event-pink-time:          var(--color-pink-700);
+  --color-calendar-event-pink-title:         var(--color-pink-900);
+  --color-calendar-event-pink-time:          var(--color-pink-900);
   --color-calendar-event-purple-background:  var(--color-purple-100);
-  --color-calendar-event-purple-title:       var(--color-purple-700);
-  --color-calendar-event-purple-time:        var(--color-purple-700);
+  --color-calendar-event-purple-title:       var(--color-purple-900);
+  --color-calendar-event-purple-time:        var(--color-purple-900);
   --color-calendar-event-lime-background:    var(--color-lime-100);
-  --color-calendar-event-lime-title:         var(--color-lime-800);
-  --color-calendar-event-lime-time:          var(--color-lime-700);
+  --color-calendar-event-lime-title:         var(--color-lime-900);
+  --color-calendar-event-lime-time:          var(--color-lime-900);
   --color-calendar-event-emerald-background: var(--color-emerald-100);
-  --color-calendar-event-emerald-title:      var(--color-emerald-800);
-  --color-calendar-event-emerald-time:       var(--color-emerald-700);
+  --color-calendar-event-emerald-title:      var(--color-emerald-900);
+  --color-calendar-event-emerald-time:       var(--color-emerald-900);
 
   /* Placeholder colors that don't map cleanly to existing text tokens */
   --color-text-error-placeholder: var(--color-red-400);
@@ -422,27 +422,30 @@
   --color-chart-agents-bar:        var(--color-purple-300);
   --color-chart-agents-bar-active: var(--color-purple-400);
 
-  /* Button gradients */
-  --gradient-button-primary-default:  linear-gradient(180deg, var(--color-accent-500)    0%, var(--color-accent-600)    100%);
-  --gradient-button-primary-hover:    linear-gradient(180deg, var(--color-accent-400)    0%, var(--color-accent-500)    100%);
-  --gradient-button-primary-active:   linear-gradient(180deg, var(--color-accent-600)    0%, var(--color-accent-700)    100%);
+  /* Button gradients. White text needs the 800+ steps for WCAG AAA. */
+  --gradient-button-primary-default:  linear-gradient(180deg, var(--color-accent-800) 0%, var(--color-accent-900) 100%);
+  --gradient-button-primary-hover:    linear-gradient(180deg, var(--color-accent-700) 0%, var(--color-accent-800) 100%);
+  --gradient-button-primary-active:   linear-gradient(180deg, var(--color-accent-900) 0%, var(--color-accent-950) 100%);
   --gradient-button-primary-disabled: linear-gradient(180deg, var(--color-neutral-200) 0%, var(--color-neutral-300) 100%);
 
-  --gradient-button-danger-default:   linear-gradient(180deg, var(--color-red-500) 0%, var(--color-red-600) 100%);
-  --gradient-button-danger-hover:     linear-gradient(180deg, var(--color-red-400) 0%, var(--color-red-500) 100%);
-  --gradient-button-danger-active:    linear-gradient(180deg, var(--color-red-600) 0%, var(--color-red-700) 100%);
+  --gradient-button-danger-default:   linear-gradient(180deg, var(--color-red-800) 0%, var(--color-red-900) 100%);
+  --gradient-button-danger-hover:     linear-gradient(180deg, var(--color-red-700) 0%, var(--color-red-800) 100%);
+  --gradient-button-danger-active:    linear-gradient(180deg, var(--color-red-900) 0%, var(--color-red-950) 100%);
   --gradient-button-danger-disabled:  linear-gradient(180deg, var(--color-red-100) 0%, var(--color-red-200) 100%);
 }
 
 .dark {
   /* Foreground */
-  --color-text-secondary:             var(--color-neutral-400);
-  --color-state-success-text:         var(--color-lime-400);
+  --color-text-secondary:             var(--color-neutral-200);
+  --color-state-success-text:         var(--color-lime-300);
+  --color-state-success-base:         var(--color-lime-950);
   --color-foreground-full:            var(--color-neutral-700);
   --color-foreground-icon-primary:    var(--color-neutral-50);
   --color-foreground-icon-hover:      var(--color-white);
   --color-foreground-icon-error:      var(--color-red-400);
-  --color-foreground-icon-tertiary:   var(--color-neutral-600);
+  --color-foreground-icon-secondary:  var(--color-neutral-300);
+  --color-foreground-icon-tertiary:   var(--color-neutral-300);
+  --color-foreground-icon-sidebar-tab: var(--color-neutral-300);
   --color-foreground-icon-quaternary: var(--color-neutral-700);
   --color-foreground-icon-disabled:   var(--color-neutral-800);
   --color-foreground-disabled:        var(--color-neutral-700);
@@ -453,16 +456,17 @@
 
   /* Text */
   --color-text-primary:  var(--color-neutral-50);
-  --color-text-tertiary: var(--color-neutral-600);
+  --color-text-tertiary: var(--color-neutral-300);
+  --color-text-placeholder: var(--color-neutral-300);
   --color-text-disabled: var(--color-neutral-800);
-  --color-text-error-primary: var(--color-red-400);
+  --color-text-error-primary: var(--color-red-300);
   --color-text-destructive: color-mix(in srgb, var(--color-red-500) 80%, var(--color-neutral-500));
   --color-input-disabled-text: color-mix(in srgb, var(--color-neutral-500) 40%, transparent);
 
   /* Background */
   --color-background-full:              var(--color-neutral-925);
   --color-ticket-detail-surface: var(--color-neutral-925);
-  --color-ticket-detail-low-background: color-mix(in srgb, var(--color-indigo-950) 60%, transparent);
+  --color-ticket-detail-low-background: var(--color-indigo-950);
   --color-ticket-detail-low-hover: color-mix(in srgb, var(--color-indigo-950) 80%, transparent);
   --color-ticket-detail-medium-hover: color-mix(in srgb, var(--color-yellow-950) 80%, transparent);
   --color-ticket-detail-high-hover: color-mix(in srgb, var(--color-orange-950) 80%, transparent);
@@ -514,15 +518,15 @@
   --color-button-ghost-hover:                     var(--color-accent-800);
   --color-button-ghost-active:                    var(--color-accent-700);
   --color-button-ghost-disabled:                  var(--color-neutral-800);
-  --color-button-ghost-foreground:                var(--color-accent-300);
+  --color-button-ghost-foreground:                var(--color-accent-200);
   --color-button-ghost-disabled-foreground:       var(--color-neutral-600);
   --color-dropdown-item-hover-background:        color-mix(in srgb, var(--color-neutral-700) 60%, transparent);
-  --color-kbd-background:                        var(--color-neutral-700);
+  --color-kbd-background:                        var(--color-neutral-800);
   --color-kbd-subtle-background:                 var(--color-neutral-700);
-  --color-kbd-foreground:                        var(--color-neutral-400);
-  --color-docs-file-chip-background:             color-mix(in srgb, var(--color-purple-950) 50%, transparent);
+  --color-kbd-foreground:                        var(--color-neutral-300);
+  --color-docs-file-chip-background:             var(--color-purple-950);
   --color-docs-file-chip-border:                 var(--color-purple-800);
-  --color-docs-file-chip-foreground:             var(--color-purple-400);
+  --color-docs-file-chip-foreground:             var(--color-purple-300);
   --color-docs-code-background:                  var(--color-background-full);
   --color-docs-install-rail:                     color-mix(in srgb, var(--color-neutral-800) 60%, transparent);
 
@@ -554,9 +558,9 @@
   /* Badges */
   --color-badge-neutral-background: var(--color-neutral-800);
   --color-team-menu-count-background: var(--color-neutral-700);
-  --color-team-menu-count-foreground: var(--color-neutral-400);
+  --color-team-menu-count-foreground: var(--color-neutral-200);
   --color-badge-new-background: var(--color-accent-950);
-  --color-badge-new-text:       var(--color-accent-400);
+  --color-badge-new-text:       var(--color-accent-200);
   --color-tab-count-selected-background: color-mix(in srgb, var(--color-accent-800) 60%, transparent);
 
   /* Dark status discs use /800 surfaces with /300 foregrounds so the icon
@@ -592,15 +596,15 @@
 
   /* Figma's dark table status pairs. */
   --color-status-lime-background:   color-mix(in srgb, var(--color-lime-950) 60%, transparent);
-  --color-status-lime-text:         var(--color-lime-500);
+  --color-status-lime-text:         var(--color-lime-300);
   --color-status-yellow-background: color-mix(in srgb, var(--color-yellow-950) 60%, transparent);
-  --color-status-yellow-text:       var(--color-yellow-500);
+  --color-status-yellow-text:       var(--color-yellow-300);
   --color-status-rose-background:   color-mix(in srgb, var(--color-rose-950) 60%, transparent);
-  --color-status-rose-text:         var(--color-rose-500);
+  --color-status-rose-text:         var(--color-rose-300);
   --color-status-cyan-background:   color-mix(in srgb, var(--color-cyan-950) 60%, transparent);
-  --color-status-cyan-text:         var(--color-cyan-400);
+  --color-status-cyan-text:         var(--color-cyan-300);
   --color-status-orange-background: color-mix(in srgb, var(--color-orange-950) 60%, transparent);
-  --color-status-orange-text: var(--color-orange-500);
+  --color-status-orange-text: var(--color-orange-300);
   --color-status-blue-background:   color-mix(in srgb, var(--color-blue-950) 60%, transparent);
   --color-status-blue-text:         var(--color-blue-300);
   --color-status-purple-background: color-mix(in srgb, var(--color-purple-900) 50%, transparent);

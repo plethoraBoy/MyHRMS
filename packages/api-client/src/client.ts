@@ -53,6 +53,7 @@
   LearningCourseRow,
   LearningEnrollmentRow,
   LearningSessionRow,
+  Holiday,
   LeaveApplication,
   LeaveBalance,
   LeaveType,
@@ -524,6 +525,9 @@ export const api = {
 
   leaveApplications: (params: { status?: string; page?: number; per_page?: number } = {}) =>
     request<{ data: LeaveApplication[] }>(`/api/v1/leave/applications${query(params)}`),
+
+  holidays: (params: { year?: number } = {}) =>
+    request<{ data: Holiday[] }>(`/api/v1/leave/holidays${query(params)}`),
 
   applyLeave: (
     body: {

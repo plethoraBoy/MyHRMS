@@ -8,8 +8,7 @@ use hrms_security::{AuthUser, is_elevated, require};
 use uuid::Uuid;
 
 use super::dto::{CorrectionCreate, CorrectionListQuery, CorrectionRequest, DecisionBody};
-use super::policy::load_policy;
-use super::{Clients, resolve_employee, resolve_manager, scope};
+use super::{Clients, resolve_employee, resolve_manager, scope, shifts};
 use crate::policy;
 
 pub(super) async fn create_correction_for(
@@ -140,9 +139,12 @@ pub(super) async fn decide_correction(
         "rejected"
     };
     if decision == "approve" {
-        let policy = load_policy(&db, tenant).await?;
-        let (in_at, out_at): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = sqlx::query_as(
-            r#"SELECT COALESCE($2, check_in_at), COALESCE($3, check_out_at)
+        let (in_at, out_at, work_date): (
+            Option<DateTime<Utc>>,
+            Option<DateTime<Utc>>,
+            chrono::NaiveDate,
+        ) = sqlx::query_as(
+            r#"SELECT COALESCE($2, check_in_at), COALESCE($3, check_out_at), work_date
                FROM att.attendance_records WHERE id = $1 AND tenant_id = $4 FOR UPDATE"#,
         )
         .bind(correction.attendance_id)
@@ -157,6 +159,8 @@ pub(super) async fn decide_correction(
                 "corrected times would put checkout before check-in".into(),
             ));
         }
+        let (policy, _) =
+            shifts::effective_policy(&db, tenant, correction.employee_id, work_date).await?;
         let minutes = match (in_at, out_at) {
             (Some(start), Some(end)) => Some(policy::worked_minutes(start, end)),
             _ => None,

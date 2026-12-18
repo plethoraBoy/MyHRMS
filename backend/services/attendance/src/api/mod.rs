@@ -3,10 +3,11 @@ mod dto;
 mod health;
 mod policy;
 mod records;
+mod shifts;
 
 use axum::Router;
 use axum::extract::Extension;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use hrms_common::{ApiError, ApiResponse, ApiResult};
 use hrms_database::Db;
 use hrms_security::{AuthUser, InternalToken, JwtConfig, is_elevated};
@@ -48,6 +49,18 @@ pub fn router_with_employee_url(
         .route(
             "/api/v1/attendance/policy",
             get(policy::get_policy).put(policy::update_policy),
+        )
+        .route(
+            "/api/v1/attendance/shifts",
+            get(shifts::list_shifts).post(shifts::create_shift),
+        )
+        .route(
+            "/api/v1/attendance/shifts/assignments",
+            get(shifts::list_assignments).post(shifts::assign_shift),
+        )
+        .route(
+            "/api/v1/attendance/shifts/{id}",
+            patch(shifts::update_shift).delete(shifts::deactivate_shift),
         )
         .route(
             "/api/v1/attendance/corrections",

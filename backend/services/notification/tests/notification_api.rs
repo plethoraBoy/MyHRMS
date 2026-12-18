@@ -1,7 +1,13 @@
 //! Database-backed tests for the notification outbox consumer and API.
 
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Mutex;
+
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
+use hrms_notification::email::EmailTransport;
+use hrms_notification::sms::SmsTransport;
 use hrms_notification::{api, worker};
 use hrms_security::{JwtConfig, issue};
 use serde_json::Value;
@@ -370,4 +376,406 @@ async fn preferences_round_trip_per_user(db: PgPool) {
     // Non-object bodies are refused.
     let (status, _) = send("PUT", Some(serde_json::json!([1, 2, 3]))).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// Email transport stub: records sends, or fails them when `fail` is set.
+#[derive(Default)]
+struct StubEmail {
+    sent: Mutex<Vec<(String, String, String)>>,
+    fail: bool,
+}
+
+impl EmailTransport for StubEmail {
+    fn send<'a>(
+        &'a self,
+        to: &'a str,
+        subject: &'a str,
+        body: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async move {
+            if self.fail {
+                return Err("email provider is down".into());
+            }
+            self.sent
+                .lock()
+                .unwrap()
+                .push((to.to_owned(), subject.to_owned(), body.to_owned()));
+            Ok(())
+        })
+    }
+}
+
+/// SMS transport stub: records sends, or fails them when `fail` is set.
+#[derive(Default)]
+struct StubSms {
+    sent: Mutex<Vec<(String, String)>>,
+    fail: bool,
+}
+
+impl SmsTransport for StubSms {
+    fn send<'a>(
+        &'a self,
+        to: &'a str,
+        message: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async move {
+            if self.fail {
+                return Err("SMS provider is down".into());
+            }
+            self.sent
+                .lock()
+                .unwrap()
+                .push((to.to_owned(), message.to_owned()));
+            Ok(())
+        })
+    }
+}
+
+async fn seed_user(db: &PgPool, tenant: Uuid, user: Uuid, email: &str) {
+    sqlx::query(
+        "INSERT INTO auth.users (id, tenant_id, email, full_name, password_hash)
+         VALUES ($1, $2, $3, 'User', 'x')",
+    )
+    .bind(user)
+    .bind(tenant)
+    .bind(email)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+async fn set_preferences(db: &PgPool, tenant: Uuid, user: Uuid, preferences: Value) {
+    sqlx::query(
+        "INSERT INTO notify.notification_preferences (user_id, tenant_id, preferences)
+         VALUES ($1, $2, $3)",
+    )
+    .bind(user)
+    .bind(tenant)
+    .bind(preferences)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn email_failure_keeps_in_app_notification_and_publishes_event(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
+    let recipient = Uuid::new_v4();
+    seed_user(&db, tenant, recipient, "ada@acme.test").await;
+    set_preferences(
+        &db,
+        tenant,
+        recipient,
+        serde_json::json!({ "channels": { "leave_decided": { "email": true } } }),
+    )
+    .await;
+    let event = enqueue(
+        &db,
+        tenant,
+        "leave.decided",
+        serde_json::json!({
+            "recipient_id": recipient,
+            "request_id": Uuid::new_v4(),
+            "status": "approved",
+        }),
+    )
+    .await;
+
+    let email = StubEmail {
+        fail: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        worker::process_pending_with(&db, 10, &email, &StubSms::default())
+            .await
+            .unwrap(),
+        1
+    );
+
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM shared.outbox_events WHERE id = $1")
+            .bind(event)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(status, "published");
+    let notifications: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notify.notifications WHERE event_id = $1 AND recipient_id = $2",
+    )
+    .bind(event)
+    .bind(recipient)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(notifications, 1);
+    let dead_letters: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notify.dead_letters WHERE event_id = $1")
+            .bind(event)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(dead_letters, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn email_preference_opts_the_recipient_in_once(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
+    let recipient = Uuid::new_v4();
+    seed_user(&db, tenant, recipient, "ada@acme.test").await;
+    set_preferences(
+        &db,
+        tenant,
+        recipient,
+        serde_json::json!({ "channels": { "leave_decided": { "email": true } } }),
+    )
+    .await;
+    let event = enqueue(
+        &db,
+        tenant,
+        "leave.decided",
+        serde_json::json!({
+            "recipient_id": recipient,
+            "request_id": Uuid::new_v4(),
+            "status": "approved",
+        }),
+    )
+    .await;
+
+    let email = StubEmail::default();
+    assert_eq!(
+        worker::process_pending_with(&db, 10, &email, &StubSms::default())
+            .await
+            .unwrap(),
+        1
+    );
+    {
+        let sent = email.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, "ada@acme.test");
+        assert_eq!(sent[0].1, "Leave request approved");
+        assert_eq!(sent[0].2, "Your leave request was approved.");
+    }
+
+    // Redelivery: the in-app row already exists, so no second email goes out.
+    sqlx::query("UPDATE shared.outbox_events SET status = 'pending' WHERE id = $1")
+        .bind(event)
+        .execute(&db)
+        .await
+        .unwrap();
+    worker::process_pending_with(&db, 10, &email, &StubSms::default())
+        .await
+        .unwrap();
+    assert_eq!(email.sent.lock().unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn email_defaults_to_off_without_a_preference(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
+    let recipient = Uuid::new_v4();
+    seed_user(&db, tenant, recipient, "ada@acme.test").await;
+
+    enqueue(
+        &db,
+        tenant,
+        "leave.decided",
+        serde_json::json!({
+            "recipient_id": recipient,
+            "request_id": Uuid::new_v4(),
+            "status": "approved",
+        }),
+    )
+    .await;
+
+    let email = StubEmail::default();
+    assert_eq!(
+        worker::process_pending_with(&db, 10, &email, &StubSms::default())
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(email.sent.lock().unwrap().is_empty());
+    let notifications: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notify.notifications WHERE recipient_id = $1")
+            .bind(recipient)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(notifications, 1);
+}
+
+/// `auth.users` has no phone column yet, so the SMS tests add one to their own
+/// throw-away database to exercise the delivery path.
+async fn add_phone(db: &PgPool, user: Uuid, phone: &str) {
+    sqlx::query("ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text")
+        .execute(db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE auth.users SET phone = $1 WHERE id = $2")
+        .bind(phone)
+        .bind(user)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sms_failure_keeps_in_app_notification_and_publishes_event(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
+    let recipient = Uuid::new_v4();
+    seed_user(&db, tenant, recipient, "ada@acme.test").await;
+    add_phone(&db, recipient, "+15550100").await;
+    set_preferences(
+        &db,
+        tenant,
+        recipient,
+        serde_json::json!({ "channels": { "leave_decided": { "sms": true } } }),
+    )
+    .await;
+    let event = enqueue(
+        &db,
+        tenant,
+        "leave.decided",
+        serde_json::json!({
+            "recipient_id": recipient,
+            "request_id": Uuid::new_v4(),
+            "status": "approved",
+        }),
+    )
+    .await;
+
+    let email = StubEmail::default();
+    let sms = StubSms {
+        fail: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        worker::process_pending_with(&db, 10, &email, &sms)
+            .await
+            .unwrap(),
+        1
+    );
+
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM shared.outbox_events WHERE id = $1")
+            .bind(event)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(status, "published");
+    let notifications: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notify.notifications WHERE event_id = $1 AND recipient_id = $2",
+    )
+    .bind(event)
+    .bind(recipient)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(notifications, 1);
+    let dead_letters: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notify.dead_letters WHERE event_id = $1")
+            .bind(event)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(dead_letters, 0);
+    assert!(email.sent.lock().unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sms_preference_sends_to_the_recipients_number_once(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
+    let recipient = Uuid::new_v4();
+    seed_user(&db, tenant, recipient, "ada@acme.test").await;
+    add_phone(&db, recipient, "+15550100").await;
+    set_preferences(
+        &db,
+        tenant,
+        recipient,
+        serde_json::json!({ "channels": { "leave_decided": { "sms": true } } }),
+    )
+    .await;
+    let event = enqueue(
+        &db,
+        tenant,
+        "leave.decided",
+        serde_json::json!({
+            "recipient_id": recipient,
+            "request_id": Uuid::new_v4(),
+            "status": "approved",
+        }),
+    )
+    .await;
+
+    let email = StubEmail::default();
+    let sms = StubSms::default();
+    assert_eq!(
+        worker::process_pending_with(&db, 10, &email, &sms)
+            .await
+            .unwrap(),
+        1
+    );
+    {
+        let sent = sms.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, "+15550100");
+        assert_eq!(
+            sent[0].1,
+            "Leave request approved: Your leave request was approved."
+        );
+    }
+    assert!(email.sent.lock().unwrap().is_empty());
+
+    // Redelivery: the in-app row already exists, so no second SMS goes out.
+    sqlx::query("UPDATE shared.outbox_events SET status = 'pending' WHERE id = $1")
+        .bind(event)
+        .execute(&db)
+        .await
+        .unwrap();
+    worker::process_pending_with(&db, 10, &email, &sms)
+        .await
+        .unwrap();
+    assert_eq!(sms.sent.lock().unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sms_defaults_to_off_without_a_preference(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
+    let recipient = Uuid::new_v4();
+    seed_user(&db, tenant, recipient, "ada@acme.test").await;
+    add_phone(&db, recipient, "+15550100").await;
+
+    enqueue(
+        &db,
+        tenant,
+        "leave.decided",
+        serde_json::json!({
+            "recipient_id": recipient,
+            "request_id": Uuid::new_v4(),
+            "status": "approved",
+        }),
+    )
+    .await;
+
+    let email = StubEmail::default();
+    let sms = StubSms::default();
+    assert_eq!(
+        worker::process_pending_with(&db, 10, &email, &sms)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(sms.sent.lock().unwrap().is_empty());
+    let notifications: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notify.notifications WHERE recipient_id = $1")
+            .bind(recipient)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(notifications, 1);
 }

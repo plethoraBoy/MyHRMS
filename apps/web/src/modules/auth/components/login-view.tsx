@@ -107,7 +107,7 @@ export function LoginView({
   });
 
   return (
-    <div className="grid min-h-screen grid-cols-1 bg-background-full lg:grid-cols-[1.1fr_1fr]">
+    <div className="grid min-h-dvh grid-cols-1 bg-background-full lg:grid-cols-[1.1fr_1fr]">
       <section className="relative hidden flex-col justify-between overflow-hidden border-e border-separator-border bg-background-primary-default p-10 lg:flex">
         <div className="flex items-center gap-3">
           <span className="flex size-10 items-center justify-center rounded-xl bg-accent-950 text-headline-semibold text-text-white">
@@ -172,7 +172,14 @@ export function LoginView({
               </p>
             )}
 
-            <FormField control={control} name="tenant_slug" label="Workspace" placeholder="your-workspace" isRequired />
+            <FormField
+              control={control}
+              name="tenant_slug"
+              label="Workspace"
+              placeholder="your-workspace"
+              enterKeyHint="next"
+              isRequired
+            />
             <FormField
               control={control}
               name="email"
@@ -180,6 +187,8 @@ export function LoginView({
               type="email"
               placeholder="you@company.com"
               autoComplete="email"
+              inputMode="email"
+              enterKeyHint="next"
               isRequired
             />
             <FormField
@@ -189,6 +198,7 @@ export function LoginView({
               type="password"
               placeholder="Your password"
               autoComplete="current-password"
+              enterKeyHint="go"
               isRequired
             />
 
@@ -199,6 +209,8 @@ export function LoginView({
                 label="Authenticator code"
                 placeholder="123456 or a recovery code"
                 autoComplete="one-time-code"
+                inputMode="numeric"
+                enterKeyHint="done"
                 hint="6-digit code from your authenticator app, or a recovery code."
               />
             )}

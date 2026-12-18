@@ -126,7 +126,7 @@ function ColumnChip({ name, required = false }: { name: string; required?: boole
     <span
       className={
         required
-          ? "rounded-md bg-accent-600 px-2 py-0.5 text-caption-2-medium text-text-white"
+          ? "rounded-md bg-accent-800 px-2 py-0.5 text-caption-2-medium text-text-white"
           : "rounded-md bg-background-tertiary-default px-2 py-0.5 text-caption-2-medium text-text-secondary"
       }
     >

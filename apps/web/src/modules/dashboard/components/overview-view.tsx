@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   RiAddLine,
   RiBuilding2Line,
@@ -17,6 +17,7 @@ import { StatCards, type Stat } from "@workspace/ui/components/application/dashb
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@workspace/ui/components/base/table/table";
 import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { formatDateTime } from "@workspace/shared/format";
@@ -27,6 +28,7 @@ import {
   useCompanies,
   useDepartments,
   useEmployees,
+  useHolidays,
   useLeaveApplications,
   useLeaveBalances,
   usePayslips,
@@ -41,6 +43,7 @@ import { LinkButton } from "@/components/link-button";
 import { OrganizationPanel } from "@/modules/organization/components/organization-panel";
 import { SetupProgressCard } from "@/modules/setup/components/setup-progress-card";
 import { WorkforceAnalytics } from "@/modules/analytics/components/workforce-analytics";
+import { ScheduleCard } from "@/modules/dashboard/components/schedule-card";
 
 const LEAVE_TONE: Record<string, StatusTone> = {
   approved: "success",
@@ -71,7 +74,9 @@ function TenantOverview() {
   const companies = useCompanies();
   const departments = useDepartments();
   const employees = useEmployees({ page: 1, per_page: 200 });
-  const leave = useLeaveApplications({ page: 1, per_page: 10 });
+  const leave = useLeaveApplications({ page: 1, per_page: 100 });
+  const holidays = useHolidays({}, canViewLeave);
+  const holidayList = holidays.data?.data ?? [];
   const audit = useAuditLog(1, 8, canViewAudit);
   // Personal dashboard data (self-scoped on the server), fetched only for
   // users who do not manage others: leave balance, this month's attendance,
@@ -92,10 +97,10 @@ function TenantOverview() {
     const activePct = employeeList.length ? Math.round((active / employeeList.length) * 100) : 0;
     const items: Stat[] = [];
     if (canViewWorkforce) {
-      items.push({ icon: RiTeamLine, label: "Workforce", value: String(employeeList.length), delta: "employees", deltaColor: "neutral" });
-      items.push({ icon: RiGroupLine, label: "Active employees", value: String(active), delta: `${activePct}%`, deltaColor: "lime" });
+      items.push({ icon: RiTeamLine, label: "Workforce", value: String(employeeList.length), delta: "employees", deltaColor: "neutral", tone: "blue" });
+      items.push({ icon: RiGroupLine, label: "Active employees", value: String(active), delta: `${activePct}%`, deltaColor: "lime", tone: "emerald" });
       if (canViewLeave) {
-        items.push({ icon: RiCalendarCheckLine, label: "Leave requests", value: String(leaveList.length), delta: `${pending} pending`, deltaColor: pending > 0 ? "rose" : "neutral" });
+        items.push({ icon: RiCalendarCheckLine, label: "Leave requests", value: String(leaveList.length), delta: `${pending} pending`, deltaColor: pending > 0 ? "rose" : "neutral", tone: "orange" });
       }
     } else {
       // Personal dashboard: my balance, my attendance, my payslip.
@@ -132,7 +137,7 @@ function TenantOverview() {
       }
     }
     if (canManageOrg) {
-      items.push({ icon: RiBuilding2Line, label: "Departments", value: String(departmentList.length), delta: `${companyList.length} companies`, deltaColor: "neutral" });
+      items.push({ icon: RiBuilding2Line, label: "Departments", value: String(departmentList.length), delta: `${companyList.length} companies`, deltaColor: "neutral", tone: "purple" });
     }
     return items;
     // Depend on the query results, not the `?? []` fallbacks: those are fresh
@@ -140,6 +145,25 @@ function TenantOverview() {
   }, [employees.data, leave.data, companies.data, departments.data, canViewWorkforce, canViewLeave, canApplyLeave, canViewAttendance, canViewPayroll, canManageOrg, leaveBalances.data, leaveBalances.isError, attendanceSummary.data, payslips.data]);
 
   const ownEmployee = employeeList.find((e) => e.user_id === user?.userId) ?? null;
+  const employeeNameById = useMemo(
+    () => new Map(employeeList.map((e) => [e.id, `${e.first_name} ${e.last_name}`])),
+    // The query result, not the `?? []` fallback (a fresh array each render).
+    [employees.data],
+  );
+  const [leaveSearch, setLeaveSearch] = useState("");
+  const filteredLeave = useMemo(() => {
+    const query = leaveSearch.trim().toLowerCase();
+    if (!query) return leaveList;
+    return leaveList.filter((item) =>
+      [
+        employeeNameById.get(item.employee_id),
+        item.reason,
+        item.status,
+        item.start_date,
+        item.end_date,
+      ].some((value) => (value ?? "").toLowerCase().includes(query)),
+    );
+  }, [leaveList, leaveSearch, employeeNameById]);
   const ownDepartment = departmentList.find((d) => d.id === ownEmployee?.department_id);
   const ownCompany = companyList.find((c) => c.id === ownEmployee?.company_id);
   const profileRows: [string, string][] = [
@@ -183,29 +207,51 @@ function TenantOverview() {
           {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
         </div>
       ) : (
-        <StatCards variant="plain" stats={stats} columns={4} />
+        <StatCards variant="footer" stats={stats} columns={4} />
       ))}
 
       <WorkforceAnalytics />
 
-      <div className={canManageOrg || audit.data || !canViewWorkforce ? "grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]" : "grid grid-cols-1 gap-6"}>
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
         {canViewLeave && (
-          <SectionCard title="Recent leave activity" description="Latest leave requests in your scope." action={<LinkButton href="/leave" variant="ghost" size="small">View all</LinkButton>}>
+          <SectionCard
+            className="xl:col-span-2"
+            title="Recent leave activity"
+            description="Latest leave requests in your scope."
+            action={
+              <div className="flex items-center gap-2">
+                <SearchField
+                  aria-label="Search leave requests"
+                  placeholder="Search..."
+                  value={leaveSearch}
+                  onChange={setLeaveSearch}
+                  size="small"
+                />
+                <LinkButton href="/leave" variant="ghost" size="small">
+                  View all
+                </LinkButton>
+              </div>
+            }
+          >
             {leave.isLoading ? (
               <div className="p-5"><Skeleton shape="text" className="w-full" /></div>
             ) : leaveList.length === 0 ? (
               <EmptyState icon={RiCalendarCheckLine} title="No leave requests yet" body="Leave requests in your scope will appear here." />
+            ) : filteredLeave.length === 0 ? (
+              <EmptyState icon={RiCalendarCheckLine} title="No matching requests" body="Try a different name, date or status." />
             ) : (
               <Table size="sm" aria-label="Recent leave applications">
                 <TableHeader>
-                  <TableColumn isRowHeader>Dates</TableColumn>
+                  <TableColumn isRowHeader>Employee</TableColumn>
+                  <TableColumn>Dates</TableColumn>
                   <TableColumn>Days</TableColumn>
                   <TableColumn>Reason</TableColumn>
                   <TableColumn>Status</TableColumn>
                 </TableHeader>
                 <TableBody>
-                  {leaveList.map((item) => (
+                  {filteredLeave.slice(0, 10).map((item) => (
                     <TableRow key={item.id} id={item.id}>
+                      <TableCell>{employeeNameById.get(item.employee_id) ?? "—"}</TableCell>
                       <TableCell>{item.start_date} - {item.end_date}</TableCell>
                       <TableCell>{Number(item.days)}</TableCell>
                       <TableCell>{item.reason}</TableCell>
@@ -218,8 +264,21 @@ function TenantOverview() {
           </SectionCard>
         )}
 
-        {(canManageOrg || audit.data || !canViewWorkforce) && (
-          <div className="flex flex-col gap-6">
+        {(canViewLeave || canManageOrg || audit.data || !canViewWorkforce) && (
+          <div
+            className={
+              canViewLeave
+                ? "flex flex-col gap-6"
+                : "grid grid-cols-1 items-start gap-6 xl:col-span-3 xl:grid-cols-3"
+            }
+          >
+            {canViewLeave && (
+              <ScheduleCard
+                applications={leaveList}
+                holidays={holidayList}
+                employeeNameById={employeeNameById}
+              />
+            )}
             {!canViewWorkforce && (
               <SectionCard title="My profile" description="Your employee record in this workspace.">
                 <div className="flex flex-col">
@@ -253,17 +312,18 @@ function TenantOverview() {
             )}
             {audit.data && (
               <SectionCard title="Recent activity" description="Latest audited actions.">
-                <ul className="divide-y divide-separator-border">
+                <ol className="relative m-5 ms-7 border-s border-separator-border">
                   {audit.data.data.map(([entityId, action, entityType, createdAt]) => (
-                    <li key={`${entityId}-${createdAt}-${action}`} className="flex items-center gap-3 px-5 py-2.5">
-                      <RiInboxLine className="size-4 shrink-0 text-foreground-icon-tertiary" aria-hidden />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-body-2-medium text-text-primary">{action}</p>
-                        <p className="text-caption-1-regular text-text-tertiary">{entityType} - {formatDateTime(createdAt)}</p>
-                      </div>
+                    <li key={`${entityId}-${createdAt}-${action}`} className="relative pb-4 ps-5 last:pb-0">
+                      <span
+                        aria-hidden
+                        className="absolute -start-[5px] top-1.5 size-2.5 rounded-full bg-accent-500 ring-4 ring-background-primary-default"
+                      />
+                      <p className="truncate text-body-2-medium text-text-primary">{action}</p>
+                      <p className="text-caption-1-regular text-text-tertiary">{entityType} · {formatDateTime(createdAt)}</p>
                     </li>
                   ))}
-                </ul>
+                </ol>
               </SectionCard>
             )}
           </div>

@@ -82,6 +82,10 @@ pub(super) struct WorkflowInstanceRow {
     pub subject_data: Value,
     pub current_step: i32,
     pub status: String,
+    pub attempts: i32,
+    pub max_attempts: i32,
+    pub dead_lettered_at: Option<DateTime<Utc>>,
+    pub last_error: Option<String>,
     pub due_at: Option<DateTime<Utc>>,
     pub overdue: bool,
     pub created_at: DateTime<Utc>,
@@ -644,7 +648,8 @@ pub(super) async fn list_workflows(
 
 const INSTANCE_SELECT: &str = r#"
     SELECT i.id, i.workflow_id, i.subject_type, i.subject_id, i.subject_data,
-           i.current_step, i.status,
+           i.current_step, i.status, i.attempts, i.max_attempts,
+           i.dead_lettered_at, i.last_error,
            CASE WHEN i.status = 'running'
                 THEN i.updated_at + (nullif(d.steps -> i.current_step ->> 'sla_hours', '')::int * interval '1 hour')
            END AS due_at,
@@ -693,6 +698,39 @@ async fn record_event(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Persists a failed step action: increments attempts, keeps the error and
+/// dead-letters the instance once attempts reach max_attempts. The caller
+/// commits the surrounding transaction before returning the error so the
+/// retry state survives the failed request. `updated_at` is deliberately
+/// untouched: it anchors the step's SLA clock, not retry noise.
+async fn record_failed_attempt(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    instance_id: Uuid,
+    step_index: i32,
+    actor: Option<Uuid>,
+    error: &str,
+) -> Result<(i32, bool), sqlx::Error> {
+    let (attempts, dead_lettered): (i32, bool) = sqlx::query_as(
+        r#"UPDATE org.workflow_instances
+           SET attempts = attempts + 1,
+               last_error = $3,
+               dead_lettered_at = CASE
+                   WHEN attempts + 1 >= max_attempts THEN now()
+                   ELSE dead_lettered_at
+               END
+           WHERE id = $1 AND tenant_id = $2
+           RETURNING attempts, dead_lettered_at IS NOT NULL"#,
+    )
+    .bind(instance_id)
+    .bind(tenant_id)
+    .bind(error)
+    .fetch_one(&mut **tx)
+    .await?;
+    record_event(tx, tenant_id, instance_id, step_index, "failed", actor).await?;
+    Ok((attempts, dead_lettered))
 }
 
 /// Publishes a workflow definition (bumps its version). Instances can only be
@@ -827,11 +865,24 @@ fn condition_met(step: &Value, subject_data: &Value) -> bool {
     }
 }
 
+/// Instance row locked for an advance: workflow id, current step, status,
+/// subject data, step timestamp (SLA basis) and dead-letter mark.
+type LockedInstanceRow = (
+    Uuid,
+    i32,
+    String,
+    Value,
+    DateTime<Utc>,
+    Option<DateTime<Utc>>,
+);
+
 /// Advances one instance. Steps whose `condition` ({field, equals} against
 /// the instance subject_data) does not match are skipped and recorded.
 /// The caller must hold the current step's permission — unless the step is
 /// SLA-overdue and the caller is elevated (escalation path). Every outcome
 /// is written to the step-event history inside the same transaction.
+/// A denied step action is a retryable failure: attempts grow, and at
+/// max_attempts the instance is dead-lettered until it is replayed.
 pub(super) async fn advance_instance(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -845,8 +896,9 @@ pub(super) async fn advance_instance(
         ));
     }
     let mut tx = db.begin().await.map_err(map_db_error)?;
-    let row: Option<(Uuid, i32, String, Value, DateTime<Utc>)> = sqlx::query_as(
-        r#"SELECT i.workflow_id, i.current_step, i.status, i.subject_data, i.updated_at
+    let row: Option<LockedInstanceRow> = sqlx::query_as(
+        r#"SELECT i.workflow_id, i.current_step, i.status, i.subject_data, i.updated_at,
+                  i.dead_lettered_at
            FROM org.workflow_instances i
            WHERE i.id = $1 AND i.tenant_id = $2 FOR UPDATE OF i"#,
     )
@@ -855,9 +907,15 @@ pub(super) async fn advance_instance(
     .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?;
-    let Some((workflow_id, current_step, status, subject_data, updated_at)) = row else {
+    let Some((workflow_id, current_step, status, subject_data, updated_at, dead_lettered_at)) = row
+    else {
         return Err(ApiError::NotFound);
     };
+    if dead_lettered_at.is_some() {
+        return Err(ApiError::Conflict(
+            "workflow instance is dead-lettered; replay it before advancing".into(),
+        ));
+    }
     if status != "running" {
         return Err(ApiError::Conflict(format!(
             "workflow instance is already {status}"
@@ -883,7 +941,8 @@ pub(super) async fn advance_instance(
     }
     if idx >= step_list.len() {
         sqlx::query(
-            "UPDATE org.workflow_instances SET current_step = $3, status = 'completed', updated_at = now() \
+            "UPDATE org.workflow_instances SET current_step = $3, status = 'completed', \
+             attempts = 0, last_error = NULL, updated_at = now() \
              WHERE id = $1 AND tenant_id = $2",
         )
         .bind(id)
@@ -914,6 +973,25 @@ pub(super) async fn advance_instance(
     let overdue =
         sla_hours.is_some_and(|hours| updated_at + chrono::Duration::hours(hours) < Utc::now());
     if !user.has(needed) && !(overdue && is_elevated(&user.0.roles)) {
+        // A denied step action is a failed attempt, not a silent no-op: keep
+        // the retry state even though the request returns an error.
+        let error = format!("permission {needed} required for step {idx}");
+        let (attempts, dead_lettered) = record_failed_attempt(
+            &mut tx,
+            user.tenant_id(),
+            id,
+            idx as i32,
+            Some(user.user_id()),
+            &error,
+        )
+        .await
+        .map_err(map_db_error)?;
+        tx.commit().await.map_err(map_db_error)?;
+        if dead_lettered {
+            return Err(ApiError::Conflict(format!(
+                "workflow instance dead-lettered after {attempts} failed attempts: {error}"
+            )));
+        }
         return Err(ApiError::Forbidden);
     }
 
@@ -929,7 +1007,8 @@ pub(super) async fn advance_instance(
         .await
         .map_err(map_db_error)?;
         sqlx::query(
-            "UPDATE org.workflow_instances SET status = 'cancelled', updated_at = now() \
+            "UPDATE org.workflow_instances SET status = 'cancelled', \
+             attempts = 0, last_error = NULL, updated_at = now() \
              WHERE id = $1 AND tenant_id = $2",
         )
         .bind(id)
@@ -966,7 +1045,8 @@ pub(super) async fn advance_instance(
         "running"
     };
     sqlx::query(
-        "UPDATE org.workflow_instances SET current_step = $3, status = $4, updated_at = now() \
+        "UPDATE org.workflow_instances SET current_step = $3, status = $4, \
+         attempts = 0, last_error = NULL, updated_at = now() \
          WHERE id = $1 AND tenant_id = $2",
     )
     .bind(id)
@@ -988,6 +1068,76 @@ pub(super) async fn advance_instance(
         .await
         .map_err(map_db_error)?;
     }
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(
+        fetch_instance(&db, user.tenant_id(), id).await?,
+    )))
+}
+
+/// Dead-lettered instances of the caller's tenant, newest failure first.
+pub(super) async fn list_dead_letters(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<Vec<WorkflowInstanceRow>>>> {
+    require(&user, "documents.view")?;
+    let rows = sqlx::query_as::<_, WorkflowInstanceRow>(sqlx::AssertSqlSafe(format!(
+        "{INSTANCE_SELECT} AND i.dead_lettered_at IS NOT NULL \
+         ORDER BY i.dead_lettered_at DESC LIMIT 200"
+    )))
+    .bind(user.tenant_id())
+    .fetch_all(&db)
+    .await
+    .map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(rows)))
+}
+
+/// Puts a dead-lettered instance back into service: attempts reset, the
+/// dead-letter mark and last error are cleared. The step does not move, so the
+/// instance is ready to be advanced again by a permitted caller.
+pub(super) async fn replay_instance(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<WorkflowInstanceRow>>> {
+    require(&user, "documents.manage")?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let row: Option<(Option<DateTime<Utc>>, i32)> = sqlx::query_as(
+        "SELECT dead_lettered_at, current_step FROM org.workflow_instances \
+         WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let Some((dead_lettered_at, current_step)) = row else {
+        return Err(ApiError::NotFound);
+    };
+    if dead_lettered_at.is_none() {
+        return Err(ApiError::Conflict(
+            "workflow instance is not dead-lettered".into(),
+        ));
+    }
+    sqlx::query(
+        "UPDATE org.workflow_instances \
+         SET attempts = 0, dead_lettered_at = NULL, last_error = NULL \
+         WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    record_event(
+        &mut tx,
+        user.tenant_id(),
+        id,
+        current_step,
+        "replayed",
+        Some(user.user_id()),
+    )
+    .await
+    .map_err(map_db_error)?;
     tx.commit().await.map_err(map_db_error)?;
     Ok(Json(ApiResponse::new(
         fetch_instance(&db, user.tenant_id(), id).await?,

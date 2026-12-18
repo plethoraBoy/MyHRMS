@@ -22,6 +22,12 @@ const STATUS_TONE: Record<string, StatusTone> = {
   terminated: "neutral",
 };
 
+/** "full_time" -> "Full time" for distribution labels. */
+function humanize(value: string): string {
+  const text = value.replaceAll("_", " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function WorkforceAnalytics() {
   const user = useAuth((state) => state.user);
   // Mirrors the backend analytics policy: elevated HR/admin roles (whole
@@ -75,18 +81,48 @@ function WorkforceAnalyticsBody() {
     });
   }, [list, selectedDepartment, departmentNames]);
 
+  const employmentTypes = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const employee of list) {
+      const label = humanize(employee.employment_type || "unspecified");
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [list]);
+
+  const tenure = useMemo(() => {
+    const buckets = [
+      { label: "Under 1 year", max: 1, value: 0 },
+      { label: "1-3 years", max: 3, value: 0 },
+      { label: "3-5 years", max: 5, value: 0 },
+      { label: "5+ years", max: Number.POSITIVE_INFINITY, value: 0 },
+    ];
+    const now = Date.now();
+    for (const employee of list) {
+      const joined = new Date(employee.joining_date).getTime();
+      if (Number.isNaN(joined)) continue;
+      const years = (now - joined) / (365.25 * 86_400_000);
+      const bucket = buckets.find((b) => years < b.max) ?? buckets[buckets.length - 1];
+      bucket.value += 1;
+    }
+    return buckets.filter((b) => b.value > 0).map(({ label, value }) => ({ label, value }));
+  }, [list]);
+
   return (
     <section aria-label="Workforce analytics" className="flex flex-col gap-4">
       <AnalyticsSectionHeader
         title="Workforce analytics"
         description="Headcount movement, composition and department distribution."
       />
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.5fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
         <LineChart
+          className="xl:col-span-2"
           title="Headcount and joiners"
           description="Rolling twelve months, cumulative headcount against monthly joiners."
           data={growth}
-          height={220}
+          height={240}
           series={[
             { key: "headcount", label: "Headcount" },
             { key: "joiners", label: "Joiners" },
@@ -133,7 +169,7 @@ function WorkforceAnalyticsBody() {
           error={employees.error as Error | null}
         />
       </div>
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-4">
         <div className="flex flex-col gap-3">
           <BarList
             title="Department distribution"
@@ -197,6 +233,23 @@ function WorkforceAnalyticsBody() {
           loading={employees.isLoading}
           error={employees.error as Error | null}
           sort="value"
+        />
+        <BarList
+          title="Employment type"
+          description="Full-time, contract and other engagement types."
+          data={employmentTypes}
+          formatValue={(value) => `${value} employees`}
+          loading={employees.isLoading}
+          error={employees.error as Error | null}
+          sort="value"
+        />
+        <BarList
+          title="Tenure"
+          description="How long the workforce has been with the company."
+          data={tenure}
+          formatValue={(value) => `${value} employees`}
+          loading={employees.isLoading}
+          error={employees.error as Error | null}
         />
       </div>
     </section>

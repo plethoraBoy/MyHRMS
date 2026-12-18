@@ -17,7 +17,10 @@ use uuid::Uuid;
 
 use dto::UserRow;
 
-pub use dto::{AdminCreateUserRequest, AuditQuery, CreateUserRequest, LoginRequest, LoginResponse};
+pub use dto::{
+    AdminCreateUserRequest, AuditQuery, CreateUserRequest, LoginOutcome, LoginRequest,
+    LoginResponse, MfaSetupRequiredResponse,
+};
 
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     let pools = hrms_database::TenantPools::new(db.clone(), 5);

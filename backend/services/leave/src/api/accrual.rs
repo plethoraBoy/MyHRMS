@@ -8,11 +8,19 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::Clients;
+use crate::expiry::run_year_end_expiry;
 
 #[derive(Debug, Deserialize)]
 pub(super) struct AccrualRunRequest {
     pub year: i32,
     pub month: i32,
+}
+
+/// Manual year-end expiry: `year` is the year that is starting, so the
+/// previous year's balances are expired (see `crate::expiry`).
+#[derive(Debug, Deserialize)]
+pub(super) struct ExpiryRunRequest {
+    pub year: i32,
 }
 
 pub(super) async fn run_accrual(
@@ -22,21 +30,53 @@ pub(super) async fn run_accrual(
     Json(body): Json<AccrualRunRequest>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
     require(&user, "leave.accrual.run")?;
+    let tenant = user.tenant_id();
     let outcome = run_monthly_accrual(
         &db,
         &clients,
-        user.tenant_id(),
+        tenant,
         body.year,
         body.month,
         Some(user.user_id()),
     )
     .await?;
+    // Year-end expiry follows every successful accrual run for year Y: the
+    // first run of the year expires Y-1, so a late or missed January is still
+    // closed by the next run. The expiry ledger makes this a no-op afterwards.
+    let expiry = if body.year > 2000 {
+        Some(run_year_end_expiry(&db, tenant, body.year, Some(user.user_id())).await?)
+    } else {
+        None
+    };
     Ok(Json(ApiResponse::new(serde_json::json!({
         "period_year": body.year,
         "period_month": body.month,
         "already_ran": outcome.already_ran,
         "employees_credited": outcome.employees_credited,
         "days_credited": outcome.days_credited,
+        "expiry": expiry.map(|expiry| serde_json::json!({
+            "expired_year": expiry.expired_year,
+            "already_ran": expiry.already_ran,
+            "balances_expired": expiry.balances_expired,
+            "days_expired": expiry.days_expired,
+        })),
+    }))))
+}
+
+pub(super) async fn run_expiry(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<ExpiryRunRequest>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require(&user, "leave.accrual.run")?;
+    let outcome =
+        run_year_end_expiry(&db, user.tenant_id(), body.year, Some(user.user_id())).await?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "year": body.year,
+        "expired_year": outcome.expired_year,
+        "already_ran": outcome.already_ran,
+        "balances_expired": outcome.balances_expired,
+        "days_expired": outcome.days_expired,
     }))))
 }
 
@@ -304,15 +344,32 @@ pub async fn run_worker(db: Db) {
                 continue;
             };
             match run_monthly_accrual(&pool, &clients, tenant, year, month as i32, None).await {
-                Ok(outcome) if !outcome.already_ran => {
-                    tracing::info!(
-                        %tenant, year, month,
-                        employees = outcome.employees_credited,
-                        days = %outcome.days_credited,
-                        "monthly leave accrual credited"
-                    );
+                Ok(outcome) => {
+                    if !outcome.already_ran {
+                        tracing::info!(
+                            %tenant, year, month,
+                            employees = outcome.employees_credited,
+                            days = %outcome.days_credited,
+                            "monthly leave accrual credited"
+                        );
+                    }
+                    // Close the previous year on the first run of the year;
+                    // the expiry ledger makes later runs no-ops.
+                    if year > 2000 {
+                        match run_year_end_expiry(&pool, tenant, year, None).await {
+                            Ok(expiry) if !expiry.already_ran => tracing::info!(
+                                %tenant, expired_year = expiry.expired_year,
+                                balances = expiry.balances_expired,
+                                days = %expiry.days_expired,
+                                "year-end leave expiry applied"
+                            ),
+                            Ok(_) => {}
+                            Err(error) => {
+                                tracing::warn!(%tenant, ?error, "year-end leave expiry failed; will retry")
+                            }
+                        }
+                    }
                 }
-                Ok(_) => {}
                 Err(error) => {
                     tracing::warn!(%tenant, ?error, "monthly leave accrual failed; will retry")
                 }

@@ -8,8 +8,8 @@ use hrms_security::{AuthUser, JwtConfig, hash_password, verify_password};
 use uuid::Uuid;
 
 use super::dto::{
-    ChangePasswordRequest, LoginRequest, LoginResponse, RefreshRequest, SessionRow,
-    UpdateMeRequest, UserRow,
+    ChangePasswordRequest, LoginOutcome, LoginRequest, LoginResponse, MfaSetupRequiredResponse,
+    RefreshRequest, SessionRow, UpdateMeRequest, UserRow,
 };
 use super::{issue_refresh, new_refresh_token, refresh_hash, register_failure, write_audit};
 use crate::policy;
@@ -26,7 +26,7 @@ pub(super) async fn login(
     Extension(jwt): Extension<JwtConfig>,
     headers: axum::http::HeaderMap,
     Json(body): Json<LoginRequest>,
-) -> ApiResult<Json<ApiResponse<LoginResponse>>> {
+) -> ApiResult<Json<ApiResponse<LoginOutcome>>> {
     let tenant_slug = non_empty(&body.tenant_slug, "tenant_slug")?;
     let email = non_empty(&body.email, "email")?;
     if !email.contains('@') || body.password.is_empty() {
@@ -123,6 +123,55 @@ pub(super) async fn login(
         }
     }
 
+    // Mandatory MFA for platform administrators. Only the platform tenant is
+    // in scope (PLATFORM_TENANT_SLUG). A successful password login without an
+    // enrolled second factor must not mint a session: the administrator gets a
+    // short-lived setup token that only the MFA enroll/activate endpoints
+    // accept. No second factor is demanded to enroll - that would lock them
+    // out of the very flow that fixes the situation. An admin who already has
+    // MFA passed the challenge above and continues normally.
+    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    if !row.mfa_enabled
+        && tenant_slug == platform_slug
+        && policy::require_mfa_for_platform_admins(&db).await?
+    {
+        // The password was correct: clear any earlier failure streak, then
+        // hand out only the enroll-only token.
+        sqlx::query(
+            "UPDATE auth.users SET failed_attempts = 0, locked_until = NULL WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(row.id)
+        .bind(row.tenant_id)
+        .execute(&login_db)
+        .await
+        .map_err(map_db_error)?;
+        write_audit(
+            &login_db,
+            row.tenant_id,
+            Some(row.id),
+            "login.mfa_setup_required",
+            "user",
+            row.id,
+            None,
+        )
+        .await;
+        let (mfa_setup_token, expires_in) =
+            crate::mfa::issue_setup_token(&jwt, row.id, row.tenant_id)?;
+        return Ok(Json(ApiResponse::new(LoginOutcome::MfaSetupRequired(
+            MfaSetupRequiredResponse {
+                mfa_setup_required: true,
+                mfa_setup_token,
+                token_type: "Bearer",
+                expires_in,
+                user_id: row.id,
+                tenant_id: row.tenant_id,
+                tenant_slug,
+                email: row.email,
+                full_name: row.full_name,
+            },
+        ))));
+    }
+
     sqlx::query(
         "UPDATE auth.users SET failed_attempts = 0, locked_until = NULL WHERE id = $1 AND tenant_id = $2",
     )
@@ -133,7 +182,7 @@ pub(super) async fn login(
     .map_err(map_db_error)?;
 
     let response = complete_login(&login_db, &jwt, &tenant_slug, row.id).await?;
-    Ok(Json(ApiResponse::new(response)))
+    Ok(Json(ApiResponse::new(LoginOutcome::Session(response))))
 }
 
 /// Issues the session for an already-authenticated user: access token,

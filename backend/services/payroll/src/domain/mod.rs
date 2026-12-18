@@ -1,6 +1,7 @@
 //! Payroll domain: pure business rules, no database or HTTP.
 
 pub mod entities;
+pub mod india_statutory;
 pub mod money;
 
 pub use entities::{

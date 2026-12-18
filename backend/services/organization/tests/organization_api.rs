@@ -598,6 +598,207 @@ async fn builders_forms_reports_workflows_and_marketplace_gates(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn workflow_retries_dead_letter_and_replay(db: PgPool) {
+    let tenant = seed_tenant(&db, "retry-co").await;
+    let other = seed_tenant(&db, "retry-other").await;
+    let hr = token(
+        tenant,
+        &["hr_manager"],
+        &["documents.view", "documents.manage", "leave.approve"],
+    );
+    let employee = token(tenant, &["employee"], &["documents.view"]);
+    let other_hr = token(
+        other,
+        &["hr_manager"],
+        &["documents.view", "documents.manage"],
+    );
+
+    let (status, workflow) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/workflows",
+        &hr,
+        Some(serde_json::json!({
+            "name": "Retry approval",
+            "steps": [
+                { "key": "manager", "permission": "leave.approve" },
+                { "key": "hr", "permission": "documents.manage" }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{workflow}");
+    let workflow_id = workflow["data"]["id"].as_str().unwrap().to_string();
+    let (status, _) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/workflows/{workflow_id}/publish"),
+        &hr,
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, instance) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/workflows/{workflow_id}/instances"),
+        &hr,
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{instance}");
+    let instance_id = instance["data"]["id"].as_str().unwrap().to_string();
+    let instance_uuid: Uuid = instance_id.parse().unwrap();
+
+    // A denied step action is a failed attempt: it persists despite the error
+    // response, and the attempt reaching max_attempts dead-letters the instance.
+    for expected in 1..=3 {
+        let (status, _) = send(
+            app(db.clone()),
+            "POST",
+            &format!("/api/v1/workflow-instances/{instance_id}/advance"),
+            &employee,
+            Some(serde_json::json!({ "action": "approve" })),
+        )
+        .await;
+        if expected < 3 {
+            assert_eq!(status, StatusCode::FORBIDDEN, "attempt {expected}");
+        } else {
+            assert_eq!(
+                status,
+                StatusCode::CONFLICT,
+                "attempt {expected} reaches max_attempts"
+            );
+        }
+        let (attempts, dead_lettered): (i32, bool) = sqlx::query_as(
+            "SELECT attempts, dead_lettered_at IS NOT NULL \
+             FROM org.workflow_instances WHERE id = $1",
+        )
+        .bind(instance_uuid)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(attempts, expected);
+        assert_eq!(dead_lettered, expected == 3);
+    }
+
+    // Dead-letter listing is tenant-scoped and exposes the retry state.
+    let (status, dead) = send(
+        app(db.clone()),
+        "GET",
+        "/api/v1/workflow-instances/dead-letters",
+        &hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{dead}");
+    let items = dead["data"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"].as_str().unwrap(), instance_id);
+    assert_eq!(items[0]["attempts"], 3);
+    assert_eq!(items[0]["max_attempts"], 3);
+    assert!(
+        items[0]["last_error"]
+            .as_str()
+            .unwrap()
+            .contains("leave.approve")
+    );
+    let (status, dead_other) = send(
+        app(db.clone()),
+        "GET",
+        "/api/v1/workflow-instances/dead-letters",
+        &other_hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        dead_other["data"].as_array().unwrap().len(),
+        0,
+        "another tenant never sees these dead letters"
+    );
+
+    // Dead-lettered instances refuse to advance, even for a permitted user.
+    let (status, _) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/workflow-instances/{instance_id}/advance"),
+        &hr,
+        Some(serde_json::json!({ "action": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Replay needs documents.manage and only reaches the caller's tenant.
+    let (status, _) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/workflow-instances/{instance_id}/replay"),
+        &employee,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/workflow-instances/{instance_id}/replay"),
+        &other_hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, replayed) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/workflow-instances/{instance_id}/replay"),
+        &hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{replayed}");
+    assert_eq!(replayed["data"]["attempts"], 0);
+    assert!(replayed["data"]["dead_lettered_at"].is_null());
+    assert!(replayed["data"]["last_error"].is_null());
+
+    // Two more failures, then a successful advance: attempts reset to 0.
+    for _ in 0..2 {
+        let (status, _) = send(
+            app(db.clone()),
+            "POST",
+            &format!("/api/v1/workflow-instances/{instance_id}/advance"),
+            &employee,
+            Some(serde_json::json!({ "action": "approve" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let (status, advanced) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/workflow-instances/{instance_id}/advance"),
+        &hr,
+        Some(serde_json::json!({ "action": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{advanced}");
+    assert_eq!(advanced["data"]["current_step"], 1);
+    assert_eq!(advanced["data"]["attempts"], 0);
+    assert!(advanced["data"]["dead_lettered_at"].is_null());
+
+    // Only dead-lettered instances can be replayed.
+    let (status, _) = send(
+        app(db),
+        "POST",
+        &format!("/api/v1/workflow-instances/{instance_id}/replay"),
+        &hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn canonical_organizations_routes(db: PgPool) {
     let tenant_a = seed_tenant(&db, "orgcanon-a").await;
     let tenant_b = seed_tenant(&db, "orgcanon-b").await;

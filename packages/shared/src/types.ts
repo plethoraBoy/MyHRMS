@@ -117,6 +117,14 @@ export interface LeaveApplication {
   created_at: string;
 }
 
+export interface Holiday {
+  id: string;
+  holiday_date: string;
+  name: string;
+  country_code: string | null;
+  created_at: string;
+}
+
 export interface AuditEntry {
   entityId: string;
   action: string;

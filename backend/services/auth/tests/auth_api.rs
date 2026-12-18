@@ -35,6 +35,20 @@ async fn seed_tenant(db: &PgPool, slug: &str) -> Uuid {
         .unwrap()
 }
 
+/// Sets the platform-wide mandatory-MFA policy exactly as the platform
+/// settings API would (`security.require_mfa_platform_admins`).
+async fn set_mfa_policy(db: &PgPool, value: &str) {
+    sqlx::query(
+        "INSERT INTO shared.platform_settings (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(hrms_auth::policy::REQUIRE_MFA_PLATFORM_ADMINS_KEY)
+    .bind(value)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
 async fn seed_user(db: &PgPool, tenant: Uuid, email: &str, roles: &[&str]) -> Uuid {
     let hash = hash_password(PASSWORD).unwrap();
     let user: Uuid = sqlx::query_scalar(
@@ -313,6 +327,184 @@ async fn mfa_login_requires_a_valid_second_factor_and_consumes_recovery_codes(db
     assert_eq!(status, StatusCode::OK);
     let (status, _) = post_json(app(db), "/api/v1/auth/login", recovery_login).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn platform_mfa_policy_off_keeps_normal_login(db: PgPool) {
+    let tenant = seed_tenant(&db, "platform").await;
+    seed_user(&db, tenant, "admin@platform.test", &["super_admin"]).await;
+    set_mfa_policy(&db, "false").await;
+
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("platform", "admin@platform.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]["access_token"]
+            .as_str()
+            .is_some_and(|token| !token.is_empty())
+    );
+    assert!(body["data"]["mfa_setup_required"].is_null(), "{body}");
+
+    // The policy is scoped to the platform tenant: with it on, an ordinary
+    // tenant user still logs in normally.
+    let other = seed_tenant(&db, "ABC").await;
+    seed_user(&db, other, "employee@ABC.test", &["employee"]).await;
+    set_mfa_policy(&db, "true").await;
+    let (status, body) = post_json(
+        app(db),
+        "/api/v1/auth/login",
+        login_body("ABC", "employee@ABC.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]["access_token"]
+            .as_str()
+            .is_some_and(|token| !token.is_empty())
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn platform_mfa_policy_restricts_login_until_mfa_is_enrolled(db: PgPool) {
+    let tenant = seed_tenant(&db, "platform").await;
+    let admin = seed_user(&db, tenant, "admin@platform.test", &["super_admin"]).await;
+    set_mfa_policy(&db, "true").await;
+
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("platform", "admin@platform.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["mfa_setup_required"], true, "{body}");
+    assert!(
+        body["data"]["access_token"].is_null(),
+        "no session token may be issued: {body}"
+    );
+    assert!(
+        body["data"]["refresh_token"].is_null(),
+        "no refresh token may be issued: {body}"
+    );
+    let setup = body["data"]["mfa_setup_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // The setup token is not a session: protected endpoints reject it.
+    for (method, uri) in [
+        ("GET", "/api/v1/auth/me"),
+        ("GET", "/api/v1/auth/access/users"),
+        ("POST", "/api/v1/auth/mfa/disable"),
+    ] {
+        let (status, _) = send_json(
+            app(db.clone()),
+            method,
+            uri,
+            Some(&setup),
+            (method == "POST").then(|| serde_json::json!({ "password": PASSWORD })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+
+    // Enrollment stays reachable with it, and needs no second factor.
+    let (status, enrolled) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/enroll",
+        Some(&setup),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{enrolled}");
+    let secret = enrolled["data"]["secret"].as_str().unwrap().to_string();
+    let code = hrms_auth::mfa::current_code(&secret, "admin@platform.test").unwrap();
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/activate",
+        Some(&setup),
+        Some(serde_json::json!({ "code": code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // The platform admin list reports the MFA status.
+    let admin_token = token_for(tenant, admin, &["super_admin"], &["auth.access.manage"]);
+    let (status, users) = send_json(
+        app(db.clone()),
+        "GET",
+        "/api/v1/auth/access/users",
+        Some(&admin_token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{users}");
+    let row = users["data"]["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["email"] == "admin@platform.test")
+        .unwrap();
+    assert_eq!(row["mfa_enabled"].as_bool(), Some(true), "{users}");
+
+    // Once enrolled, the normal second-factor challenge applies.
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("platform", "admin@platform.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "MFA_REQUIRED");
+
+    let mut good = login_body("platform", "admin@platform.test", PASSWORD);
+    good["totp_code"] = hrms_auth::mfa::current_code(&secret, "admin@platform.test")
+        .unwrap()
+        .into();
+    let (status, body) = post_json(app(db), "/api/v1/auth/login", good).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]["access_token"]
+            .as_str()
+            .is_some_and(|token| !token.is_empty())
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn platform_mfa_policy_keeps_the_challenge_for_enrolled_admins(db: PgPool) {
+    let tenant = seed_tenant(&db, "platform").await;
+    let admin = seed_user(&db, tenant, "admin@platform.test", &["super_admin"]).await;
+    let secret = hrms_auth::mfa::generate_secret();
+    sqlx::query("UPDATE auth.users SET mfa_enabled = true, mfa_secret = $2 WHERE id = $1")
+        .bind(admin)
+        .bind(&secret)
+        .execute(&db)
+        .await
+        .unwrap();
+    set_mfa_policy(&db, "true").await;
+
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("platform", "admin@platform.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "MFA_REQUIRED");
+
+    let mut good = login_body("platform", "admin@platform.test", PASSWORD);
+    good["totp_code"] = hrms_auth::mfa::current_code(&secret, "admin@platform.test")
+        .unwrap()
+        .into();
+    let (status, body) = post_json(app(db), "/api/v1/auth/login", good).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!body["data"]["access_token"].as_str().unwrap().is_empty());
 }
 
 #[sqlx::test(migrations = "../../migrations")]

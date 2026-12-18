@@ -2,3 +2,32 @@
 
 /* Tailwind v4 does not scan node_modules; point it at the shared BoardUI source. */
 @source "../../../../packages/ui/src";
+
+/* Mobile platform baseline: kill the tap flash and double-tap zoom delay,
+ * stop the page rubber-banding behind inner scroll containers, and keep iOS
+ * from zooming the page when a touch user focuses a small input. */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+button,
+[role="button"] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}

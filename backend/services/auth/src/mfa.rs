@@ -1,19 +1,87 @@
 use sha2::{Digest, Sha256};
 use totp_rs::{Builder, Secret, Totp};
 
-use axum::extract::Extension;
+use axum::extract::{Extension, FromRequestParts};
 use axum::http::StatusCode;
+use axum::http::header::AUTHORIZATION;
+use axum::http::request::Parts;
 use axum::routing::post;
 use axum::{Json, Router};
 use hrms_common::{ApiError, ApiResponse, ApiResult};
 use hrms_database::{Db, map_db_error};
-use hrms_security::{AuthUser, verify_password};
+use hrms_security::{AuthUser, JwtConfig, verify_password};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
 pub const ISSUER: &str = "MyHRMS";
 pub const RECOVERY_CODE_COUNT: usize = 10;
+
+/// Lifetime of the restricted token handed out instead of a session when the
+/// platform requires MFA and the administrator has not enrolled yet.
+pub const SETUP_TOKEN_TTL_SECONDS: i64 = 600;
+
+/// Setup tokens are signed with `<issuer>:mfa-setup`. The normal `AuthUser`
+/// extractor validates the plain issuer, so a setup token is rejected by every
+/// ordinary endpoint (in this service and in every other service) and is only
+/// accepted by `MfaSetupUser` on the enroll/activate routes.
+const SETUP_ISSUER_SUFFIX: &str = ":mfa-setup";
+
+fn setup_config(jwt: &JwtConfig) -> JwtConfig {
+    JwtConfig {
+        secret: jwt.secret.clone(),
+        issuer: format!("{}{}", jwt.issuer, SETUP_ISSUER_SUFFIX),
+    }
+}
+
+/// Issues the short-lived, enroll-only token for an administrator who must set
+/// up MFA before a real session may be created.
+pub fn issue_setup_token(
+    jwt: &JwtConfig,
+    user_id: Uuid,
+    tenant_id: Uuid,
+) -> ApiResult<(String, i64)> {
+    let token = hrms_security::issue(
+        &setup_config(jwt),
+        user_id,
+        tenant_id,
+        Vec::new(),
+        Vec::new(),
+        SETUP_TOKEN_TTL_SECONDS,
+    )?;
+    Ok((token, SETUP_TOKEN_TTL_SECONDS))
+}
+
+/// Principal for the MFA enrollment endpoints: a normal session token
+/// (voluntary enrollment) or the restricted setup token from login. No second
+/// factor is required to enroll - the password was already verified at login.
+pub struct MfaSetupUser(pub AuthUser);
+
+impl<S> FromRequestParts<S> for MfaSetupUser
+where
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        if let Ok(user) = AuthUser::from_request_parts(parts, state).await {
+            return Ok(Self(user));
+        }
+        let Extension(jwt) = Extension::<JwtConfig>::from_request_parts(parts, state)
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        let header = parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or(ApiError::Unauthorized)?;
+        let token = header
+            .strip_prefix("Bearer ")
+            .ok_or(ApiError::Unauthorized)?;
+        let claims = hrms_security::verify(&setup_config(&jwt), token)?;
+        Ok(Self(AuthUser(claims)))
+    }
+}
 
 pub fn routes() -> Router {
     Router::new()
@@ -68,7 +136,7 @@ struct DisableRequest {
 /// otpauth URL plus one-time recovery codes. Re-running replaces an unfinished
 /// enrollment but never touches an enabled one.
 async fn enroll(
-    user: AuthUser,
+    MfaSetupUser(user): MfaSetupUser,
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
     let email: Option<String> =
@@ -119,7 +187,7 @@ async fn enroll(
 }
 
 async fn activate(
-    user: AuthUser,
+    MfaSetupUser(user): MfaSetupUser,
     Extension(db): Extension<Db>,
     Json(body): Json<CodeRequest>,
 ) -> ApiResult<StatusCode> {

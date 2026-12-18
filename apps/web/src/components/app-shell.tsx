@@ -136,7 +136,7 @@ function NavList({
           // would push the icon off-center inside the 36px row.
           collapsed ? "w-9 shrink-0 justify-center gap-0" : "w-full gap-2",
           active
-            ? "bg-linear-to-b from-accent-500 to-accent-600 text-text-white shadow-nav-selected"
+            ? "bg-linear-to-b from-accent-800 to-accent-900 text-text-white shadow-nav-selected"
             : "text-text-secondary hover:bg-background-secondary-hover",
         )}
       >
@@ -280,7 +280,7 @@ function NotificationBell() {
       {count > 0 && (
         <span
           aria-hidden
-          className="pointer-events-none absolute -end-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-accent-600 px-1 text-[10px] leading-4 font-semibold text-text-white ring-2 ring-background-primary-default"
+          className="pointer-events-none absolute -end-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-accent-800 px-1 text-[10px] leading-4 font-semibold text-text-white ring-2 ring-background-primary-default"
         >
           {count > 9 ? "9+" : count}
         </span>
@@ -608,7 +608,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="flex min-h-screen bg-background-full">
+    <div className="flex min-h-dvh bg-background-full">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-background-primary-default focus:px-4 focus:py-2 focus:text-body-2-medium focus:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
@@ -617,7 +617,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       <aside
         className={cx(
-          "sticky top-3 m-3 hidden h-[calc(100vh-1.5rem)] shrink-0 flex-col overflow-hidden rounded-3xl border border-border-button-white bg-background-secondary-default p-[5px] shadow-sidebar transition-[width] duration-200 ease-out [contain:layout_paint] will-change-[width] lg:flex",
+          "sticky top-3 m-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col overflow-hidden rounded-3xl border border-border-button-white bg-background-secondary-default p-[5px] shadow-sidebar transition-[width] duration-200 ease-out [contain:layout_paint] will-change-[width] lg:flex",
           collapsed ? "w-[60px]" : "w-[260px]",
         )}
       >

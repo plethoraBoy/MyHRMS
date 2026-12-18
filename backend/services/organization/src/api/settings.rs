@@ -58,6 +58,7 @@ pub(super) async fn upsert_platform_setting(
             "secret settings belong in deployment configuration, not this API".into(),
         ));
     }
+    super::billing::validate_billing_setting(&key, &body.value)?;
     sqlx::query(
         r#"INSERT INTO shared.platform_settings (key, value, updated_by)
            VALUES ($1, $2, $3)

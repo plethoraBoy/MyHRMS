@@ -60,3 +60,178 @@ jobs:
       - run: yarn workspace web typecheck
       - run: yarn workspace web test
       - run: yarn workspace web build
+
+  # Full-stack Playwright run (apps/web/e2e/workflow.spec.ts): boots the
+  # backend deployables on the docker-compose ports, bootstraps a platform
+  # administrator, serves a production web build and drives the real UI + API.
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: hrms
+          POSTGRES_USER: hrms
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hrms -d hrms"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # CI-only placeholders, never real secrets.
+      DATABASE_URL: postgres://hrms:ci-only-password@localhost:5432/hrms
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-only-jwt-secret-at-least-32-bytes
+      JWT_ISSUER: hrms-ci
+      INTERNAL_SERVICE_TOKEN: ci-only-internal-token
+      HRMS_SECRET_KEY: ci-only-encryption-key
+      PLATFORM_TENANT_SLUG: platform
+      CORS_ORIGINS: http://localhost:3000
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8080
+      # Same ports as docker-compose.yml, so the gateway's upstream URLs line up.
+      AUTH_URL: http://localhost:8081
+      ORG_URL: http://localhost:8082
+      PEOPLE_URL: http://localhost:8083
+      EMPLOYEE_URL: http://localhost:8083
+      LEAVE_URL: http://localhost:8083
+      COMMS_URL: http://localhost:8085
+      FINANCE_URL: http://localhost:8087
+      TALENT_URL: http://localhost:8088
+      WORK_URL: http://localhost:8094
+      # Admin seeded by `hrms-auth bootstrap`. A dedicated tenant (not the
+      # platform workspace, which renders the operator console) keeps the
+      # tenant HR UI; in non-production CI an unmapped tenant falls back to the
+      # single database, so no tenant database provisioning is needed.
+      BOOTSTRAP_TENANT_NAME: MyHRMS E2E
+      BOOTSTRAP_TENANT_SLUG: e2e
+      BOOTSTRAP_ADMIN_EMAIL: e2e-admin@myhrms.local
+      BOOTSTRAP_ADMIN_PASSWORD: ci-only-admin-password
+      E2E_ADMIN_EMAIL: e2e-admin@myhrms.local
+      E2E_ADMIN_PASSWORD: ci-only-admin-password
+      E2E_TENANT_SLUG: e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: |
+          corepack enable
+          yarn install --immutable
+      - name: Build backend deployables
+        working-directory: backend
+        run: >
+          cargo build
+          -p hrms-auth
+          -p hrms-organization
+          -p hrms-people-workforce
+          -p hrms-finance-payroll
+          -p hrms-talent-hiring
+          -p hrms-work-management
+          -p hrms-communications
+          -p hrms-gateway
+      - name: Bootstrap administrator
+        working-directory: backend
+        run: cargo run -p hrms-auth -- bootstrap
+      - name: Start backend services
+        run: |
+          set -euo pipefail
+          mkdir -p .logs
+          start_service() {
+            local name=$1 port=$2
+            echo "Starting $name on :$port"
+            BIND_ADDR="0.0.0.0:$port" nohup "backend/target/debug/hrms-$name" > ".logs/$name.log" 2>&1 &
+            echo $! > ".logs/$name.pid"
+          }
+          start_service auth 8081
+          start_service organization 8082
+          start_service people-workforce 8083
+          start_service communications 8085
+          start_service finance-payroll 8087
+          start_service talent-hiring 8088
+          start_service work-management 8094
+          start_service gateway 8080
+      - name: Wait for backend readiness
+        run: |
+          set -euo pipefail
+          for entry in auth:8081 organization:8082 people-workforce:8083 communications:8085 \
+                       finance-payroll:8087 talent-hiring:8088 work-management:8094 gateway:8080; do
+            name=${entry%%:*}
+            port=${entry##*:}
+            pid=$(cat ".logs/$name.pid")
+            for _ in $(seq 1 90); do
+              if ! kill -0 "$pid" 2>/dev/null; then
+                echo "::error::$name exited before becoming ready on :$port"
+                exit 1
+              fi
+              if curl -fsS "http://localhost:$port/readyz" > /dev/null; then
+                echo "$name is ready on :$port"
+                continue 2
+              fi
+              sleep 2
+            done
+            echo "::error::$name did not become ready on :$port within 180s"
+            exit 1
+          done
+      - name: Build web
+        run: yarn workspace web build
+      - name: Install Playwright browser
+        working-directory: apps/web
+        run: yarn playwright install --with-deps chromium
+      - name: Start web server
+        run: |
+          set -euo pipefail
+          nohup yarn workspace web start > .logs/web.log 2>&1 &
+          echo $! > .logs/web.pid
+      - name: Wait for web server
+        run: |
+          set -euo pipefail
+          pid=$(cat .logs/web.pid)
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::web server exited before responding on :3000"
+              exit 1
+            fi
+            if curl -fsS http://localhost:3000/login > /dev/null; then
+              echo "web is ready on :3000"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::web server did not respond on :3000 within 120s"
+          exit 1
+      - name: Run Playwright E2E
+        working-directory: apps/web
+        run: yarn test:e2e
+      - name: Print service logs
+        if: failure()
+        run: |
+          for f in .logs/*.log; do
+            [ -e "$f" ] || continue
+            echo "::group::$f"
+            tail -n 200 "$f"
+            echo "::endgroup::"
+          done
+      - name: Upload Playwright artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: |
+            apps/web/test-results
+            .logs
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7

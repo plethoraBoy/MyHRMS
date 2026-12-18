@@ -48,7 +48,7 @@ export default function SsoCallbackPage() {
 
   if (error) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background-full p-6">
+      <div className="flex min-h-dvh items-center justify-center bg-background-full p-6">
         <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-3xl border border-border-button-default bg-background-primary-default p-8 text-center">
           <p role="alert" className="text-body-2-medium text-text-error-primary">
             {error}
@@ -62,7 +62,7 @@ export default function SsoCallbackPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background-full">
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background-full">
       <Spinner size="lg" />
       <p className="text-body-2-regular text-text-secondary">Signing you in…</p>
     </div>

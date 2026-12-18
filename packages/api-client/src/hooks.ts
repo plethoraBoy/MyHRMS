@@ -48,6 +48,14 @@ export function useLeaveApplications(params: { status?: string; page?: number; p
   });
 }
 
+export function useHolidays(params: { year?: number } = {}, enabled = true) {
+  return useQuery({
+    queryKey: ["holidays", params],
+    queryFn: () => api.holidays(params),
+    enabled,
+  });
+}
+
 export function useLeaveBalances(params: { year?: number; employee_id?: string } = {}, enabled = true) {
   return useQuery({
     queryKey: ["leave-balances", params],

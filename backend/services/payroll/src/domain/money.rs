@@ -17,6 +17,13 @@ impl Money {
         Self(value.round_dp(2))
     }
 
+    /// Compile-time constructor for statutory rule constants. Unlike
+    /// [`Money::from_decimal`] it does not round, so callers must pass a value
+    /// with at most two decimal places; runtime input uses `from_decimal`.
+    pub const fn from_const(value: Decimal) -> Self {
+        Self(value)
+    }
+
     pub fn decimal(self) -> Decimal {
         self.0
     }

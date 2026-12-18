@@ -1,5 +1,7 @@
 use axum::Json;
 use axum::extract::{Extension, Path, Query};
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::{IntoResponse, Response};
 use hrms_common::{ApiError, ApiResponse, ApiResult};
 use hrms_database::{Db, map_db_error};
 use hrms_security::{AuthUser, is_elevated, require};
@@ -56,16 +58,58 @@ pub(super) async fn get_payslip(
     Extension(clients): Extension<Clients>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
-    require(&user, "payroll.view")?;
+    let (slip, items) = load_payslip(&user, &db, &clients, id).await?;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "payslip": slip, "items": items }),
+    )))
+}
+
+/// Payslip as a downloadable PDF, with the same authorization and self-scoping
+/// as `get_payslip`.
+pub(super) async fn get_payslip_pdf(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Response> {
+    let (slip, items) = load_payslip(&user, &db, &clients, id).await?;
+    let company = company_name(&db, user.tenant_id()).await;
+    let pdf = super::payslip_pdf::render_payslip(company.as_deref(), &slip, &items);
+    let filename = format!(
+        "payslip-{:04}-{:02}.pdf",
+        slip.period_year, slip.period_month
+    );
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/pdf"),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+            .map_err(|_| ApiError::Internal)?,
+    );
+    Ok((headers, pdf).into_response())
+}
+
+/// Shared read path: tenant-scoped fetch, employee self-scoping and the
+/// component items for one payslip.
+async fn load_payslip(
+    user: &AuthUser,
+    db: &Db,
+    clients: &Clients,
+    id: Uuid,
+) -> ApiResult<(PayslipRow, Vec<(String, String, String, Decimal)>)> {
+    require(user, "payroll.view")?;
     let elevated = is_elevated(&user.0.roles);
-    let mine = resolve_employee_id(&clients, user.tenant_id(), user.user_id()).await;
+    let mine = resolve_employee_id(clients, user.tenant_id(), user.user_id()).await;
     let slip = sqlx::query_as::<_, PayslipRow>(
         r#"SELECT id, run_id, employee_id, period_year, period_month, gross, deductions, net, currency, generated_at
            FROM payroll.payslips WHERE id = $1 AND tenant_id = $2"#,
     )
     .bind(id)
     .bind(user.tenant_id())
-    .fetch_optional(&db)
+    .fetch_optional(db)
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
@@ -79,12 +123,32 @@ pub(super) async fn get_payslip(
     .bind(user.tenant_id())
     .bind(slip.run_id)
     .bind(slip.employee_id)
-    .fetch_all(&db)
+    .fetch_all(db)
     .await
     .map_err(map_db_error)?;
-    Ok(Json(ApiResponse::new(
-        serde_json::json!({ "payslip": slip, "items": items }),
-    )))
+    Ok((slip, items))
+}
+
+/// Company (or tenant) display name for the payslip header. Best effort: the
+/// document still renders when the organization tables are unavailable.
+async fn company_name(db: &Db, tenant: Uuid) -> Option<String> {
+    let company: Option<String> = sqlx::query_scalar(
+        "SELECT name FROM org.companies WHERE tenant_id = $1 ORDER BY created_at LIMIT 1",
+    )
+    .bind(tenant)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten();
+    if company.is_some() {
+        return company;
+    }
+    sqlx::query_scalar("SELECT name FROM org.tenants WHERE id = $1")
+        .bind(tenant)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// CSV register of one payroll run (one row per payslip, plus totals) for

@@ -1,9 +1,37 @@
 use std::net::IpAddr;
 
 use chrono::{DateTime, Duration, Utc};
+use hrms_common::ApiResult;
+use hrms_database::{Db, map_db_error};
 
 pub const MAX_ATTEMPTS: i32 = 5;
 pub const LOCK_MINUTES: i64 = 15;
+
+/// Platform setting (control plane) that requires MFA for the administrators of
+/// the platform tenant. Managed like every other setting through
+/// `/api/v1/platform/settings`; no dedicated storage or endpoint.
+pub const REQUIRE_MFA_PLATFORM_ADMINS_KEY: &str = "security.require_mfa_platform_admins";
+
+/// The setting is text ("true"/"false", default "false"). Only an explicit
+/// true (or 1) enables the policy: an unset row, a typo or any other value
+/// leaves login unchanged instead of silently locking administrators out.
+pub fn setting_is_on(value: Option<&str>) -> bool {
+    value
+        .map(str::trim)
+        .is_some_and(|value| value.eq_ignore_ascii_case("true") || value == "1")
+}
+
+/// Reads the mandatory-MFA policy from `shared.platform_settings`. Always the
+/// master (control-plane) database, never a tenant database.
+pub async fn require_mfa_for_platform_admins(db: &Db) -> ApiResult<bool> {
+    let value: Option<String> =
+        sqlx::query_scalar("SELECT value FROM shared.platform_settings WHERE key = $1")
+            .bind(REQUIRE_MFA_PLATFORM_ADMINS_KEY)
+            .fetch_optional(db)
+            .await
+            .map_err(map_db_error)?;
+    Ok(setting_is_on(value.as_deref()))
+}
 
 pub fn is_locked(locked_until: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
     locked_until.is_some_and(|until| until > now)
@@ -90,6 +118,18 @@ mod tests {
     #[test]
     fn null_deadline_is_not_locked() {
         assert!(!is_locked(None, Utc::now()));
+    }
+
+    #[test]
+    fn mfa_policy_setting_reads_only_explicit_true() {
+        assert!(setting_is_on(Some("true")));
+        assert!(setting_is_on(Some(" TRUE ")));
+        assert!(setting_is_on(Some("1")));
+        assert!(!setting_is_on(Some("false")));
+        assert!(!setting_is_on(Some("0")));
+        assert!(!setting_is_on(Some("yes")));
+        assert!(!setting_is_on(Some("")));
+        assert!(!setting_is_on(None));
     }
 
     #[test]

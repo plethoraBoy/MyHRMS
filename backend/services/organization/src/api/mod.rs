@@ -23,6 +23,7 @@ mod billing;
 mod builders;
 mod module_management;
 mod modules;
+mod privacy;
 mod search;
 mod settings;
 mod support;
@@ -153,6 +154,12 @@ async fn platform_perm_middleware(
     if !path.starts_with("/api/v1/platform") || path == "/api/v1/platform/openapi.json" {
         // Health, metrics and internal service calls authenticate their own
         // way (or not at all); requiring a user JWT here would lock them out.
+        return Ok(next.run(req).await);
+    }
+    if path.starts_with("/api/v1/platform/billing/webhooks") {
+        // Payment provider callbacks carry no user JWT: the handler verifies
+        // the HMAC signature over the raw body (and refuses everything when
+        // no webhook secret is configured).
         return Ok(next.run(req).await);
     }
     // Platform paths need a user JWT: resolve claims without the AuthUser
@@ -325,12 +332,20 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         )
         .route("/api/v1/workflow-instances", get(builders::list_instances))
         .route(
+            "/api/v1/workflow-instances/dead-letters",
+            get(builders::list_dead_letters),
+        )
+        .route(
             "/api/v1/workflow-instances/{id}/history",
             get(builders::instance_history),
         )
         .route(
             "/api/v1/workflow-instances/{id}/advance",
             post(builders::advance_instance),
+        )
+        .route(
+            "/api/v1/workflow-instances/{id}/replay",
+            post(builders::replay_instance),
         )
         .route("/internal/companies/{id}", get(internal_company))
         .route("/internal/tenant-limits", get(internal_tenant_limits))
@@ -442,6 +457,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/api/v1/platform/invoices",
             get(list_invoices).post(create_invoice),
         )
+        .route("/api/v1/platform/invoices/export", get(export_invoices))
         .route(
             "/api/v1/platform/invoices/{id}",
             get(invoice).patch(update_invoice_status),
@@ -449,6 +465,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route(
             "/api/v1/platform/invoices/{id}/payments",
             post(record_invoice_payment),
+        )
+        .route(
+            "/api/v1/platform/billing/webhooks/{provider}",
+            post(payment_webhook),
         )
         .route("/api/v1/platform/modules", get(list_product_modules))
         .route(
@@ -464,6 +484,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             axum::routing::put(set_tenant_module_assignment),
         )
         .merge(module_management::routes())
+        .merge(privacy::routes())
         .route(
             "/api/v1/platform/support/tickets",
             get(list_support_tickets).post(create_support_ticket),
@@ -516,6 +537,9 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         ))
         .layer(axum::middleware::from_fn(
             hrms_database::tenant_db_middleware,
+        ))
+        .layer(axum::middleware::from_fn(
+            privacy::privacy_entitlement_alias,
         ))
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
         .layer(axum::middleware::from_fn(hrms_common::request_log))

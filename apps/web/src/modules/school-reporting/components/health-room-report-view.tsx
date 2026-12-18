@@ -488,7 +488,7 @@ export function HealthRoomReportView() {
                 id: "visits",
                 header: "Visits",
                 cell: (row: any) => (
-                  <span className="inline-flex rounded-md bg-accent-100 px-1.5 py-0.5 text-caption-1-medium text-text-primary tabular-nums">
+                  <span className="inline-flex rounded-md bg-accent-100 px-1.5 py-0.5 text-caption-1-medium text-accent-900 tabular-nums">
                     {row.visits}
                   </span>
                 ),
@@ -509,7 +509,7 @@ export function HealthRoomReportView() {
                 id: "count",
                 header: "Count",
                 cell: (row: any) => (
-                  <span className="inline-flex rounded-md bg-accent-600 px-1.5 py-0.5 text-caption-1-medium text-text-white tabular-nums">
+                  <span className="inline-flex rounded-md bg-accent-800 px-1.5 py-0.5 text-caption-1-medium text-text-white tabular-nums">
                     {row.value}
                   </span>
                 ),

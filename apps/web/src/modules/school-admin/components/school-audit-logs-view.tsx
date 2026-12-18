@@ -257,7 +257,7 @@ export function SchoolAuditLogsView() {
       "flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-body-2-medium outline-none transition-colors",
       "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
       active
-        ? "border-accent-600 bg-accent-600 text-text-white"
+        ? "border-accent-600 bg-accent-800 text-text-white"
         : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
       disabled && "cursor-not-allowed opacity-40 hover:bg-background-primary-default",
     );

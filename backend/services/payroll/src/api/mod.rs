@@ -2,8 +2,10 @@ mod benefits;
 mod dto;
 mod health;
 mod masters;
+mod payslip_pdf;
 mod payslips;
 mod runs;
+mod statutory;
 
 use axum::Router;
 use axum::extract::Extension;
@@ -22,9 +24,21 @@ pub(super) struct Clients {
 }
 
 pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
+    let employee_url =
+        std::env::var("EMPLOYEE_URL").unwrap_or_else(|_| "http://employee:8083".into());
+    domain_router_with_employee_url(db, jwt, internal_token, employee_url)
+}
+
+/// Same router as [`domain_router`] but with the employee directory URL
+/// injected, so tests can point it at a local stub.
+pub fn domain_router_with_employee_url(
+    db: Db,
+    jwt: JwtConfig,
+    internal_token: String,
+    employee_url: String,
+) -> Router {
     let clients = Clients {
-        employee_url: std::env::var("EMPLOYEE_URL")
-            .unwrap_or_else(|_| "http://employee:8083".into()),
+        employee_url,
         internal_token,
     };
     let pools = hrms_database::TenantPools::new(db.clone(), 5);
@@ -82,8 +96,16 @@ pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/api/v1/payroll/payslips", get(payslips::list_payslips))
         .route("/api/v1/payroll/payslips/{id}", get(payslips::get_payslip))
         .route(
+            "/api/v1/payroll/payslips/{id}/pdf",
+            get(payslips::get_payslip_pdf),
+        )
+        .route(
             "/api/v1/payroll/statutory-settings",
             get(masters::list_statutory).post(masters::upsert_statutory),
+        )
+        .route(
+            "/api/v1/payroll/statutory/preview",
+            post(statutory::preview_statutory),
         )
         .route(
             "/api/v1/payroll/benefits/plans",
@@ -153,7 +175,28 @@ async fn resolve_employee_id(clients: &Clients, tenant: Uuid, user_id: Uuid) -> 
 
 /// Full standalone router (health + domain), used by this service's own binary.
 pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
-    domain_router(db, jwt, internal_token)
+    let employee_url =
+        std::env::var("EMPLOYEE_URL").unwrap_or_else(|_| "http://employee:8083".into());
+    router_with_employee_url(db, jwt, internal_token, employee_url)
+}
+
+/// Full router with the employee directory URL injected, for tests.
+pub fn router_with_employee_url(
+    db: Db,
+    jwt: JwtConfig,
+    internal_token: String,
+    employee_url: String,
+) -> Router {
+    with_health(domain_router_with_employee_url(
+        db,
+        jwt,
+        internal_token,
+        employee_url,
+    ))
+}
+
+fn with_health(router: Router) -> Router {
+    router
         .route("/healthz", get(health::healthz))
         .route("/health/live", get(health::healthz))
         .route("/readyz", get(health::readyz))

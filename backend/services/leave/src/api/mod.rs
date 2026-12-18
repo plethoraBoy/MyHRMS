@@ -42,6 +42,7 @@ pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(balances::adjust_balance),
         )
         .route("/api/v1/leave/accrual/run", post(accrual::run_accrual))
+        .route("/api/v1/leave/accrual/expire", post(accrual::run_expiry))
         .route("/api/v1/leave/accrual/runs", get(accrual::list_runs))
         .route(
             "/api/v1/leave/holidays",
