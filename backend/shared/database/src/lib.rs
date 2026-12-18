@@ -12,6 +12,41 @@ use uuid::Uuid;
 
 pub type Db = sqlx::PgPool;
 
+tokio::task_local! {
+    /// Tenant id bound to the current request by [`tenant_db_middleware`].
+    /// Pool hooks read it to set `app.tenant_id` on every connection handed
+    /// out while the request runs (RLS defense-in-depth pilot, migration 0080).
+    static TENANT_CONTEXT: Uuid;
+}
+
+/// Runs `future` with `tenant_id` visible to the database pool hooks.
+async fn with_tenant_context<F: std::future::Future>(tenant_id: Uuid, future: F) -> F::Output {
+    TENANT_CONTEXT.scope(tenant_id, future).await
+}
+
+/// The request's tenant when called inside [`with_tenant_context`].
+fn current_tenant_context() -> Option<Uuid> {
+    TENANT_CONTEXT.try_with(|tenant_id| *tenant_id).ok()
+}
+
+/// Applies `app.tenant_id` to one pooled connection.
+///
+/// Session-scoped (`is_local = false`) on purpose: a request borrows several
+/// pooled connections and owns no transaction a `SET LOCAL` could live in.
+/// Every acquire overwrites the value, and outside a request it is cleared, so
+/// a connection can never carry a previous request's tenant into the next one.
+/// The RLS pilot policies stay permissive while the value is empty.
+async fn apply_tenant_guc(conn: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    let tenant = current_tenant_context()
+        .map(|tenant_id| tenant_id.to_string())
+        .unwrap_or_default();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, false)")
+        .bind(tenant)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 pub mod cache;
 pub use cache::TenantCache;
 mod provisioning;
@@ -45,6 +80,16 @@ pub async fn connect_with_migrations() -> Result<Db, sqlx::Error> {
     let db = sqlx::postgres::PgPoolOptions::new()
         .max_connections(10)
         .acquire_timeout(Duration::from_secs(5))
+        // RLS pilot: every connection carries the request's tenant, or no
+        // tenant outside a request. `after_connect` covers fresh connections,
+        // `before_acquire` covers reused ones.
+        .after_connect(|conn, _meta| Box::pin(async move { apply_tenant_guc(conn).await }))
+        .before_acquire(|conn, _meta| {
+            Box::pin(async move {
+                apply_tenant_guc(conn).await?;
+                Ok(true)
+            })
+        })
         .connect(&database_url())
         .await?;
     run_migrations(&db).await?;
@@ -421,8 +466,11 @@ pub async fn pool_for_tenant(
     sqlx::postgres::PgPoolOptions::new()
         .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(5))
+        // RLS pilot: bind the request's tenant (task-local set by
+        // tenant_db_middleware) to every connection this pool hands out.
         .after_connect(move |conn, _meta| {
             Box::pin(async move {
+                apply_tenant_guc(conn).await?;
                 if statement_timeout > 0 {
                     // Parameterized: SET itself cannot take a bind, set_config can.
                     sqlx::query("SELECT set_config('statement_timeout', $1, false)")
@@ -431,6 +479,12 @@ pub async fn pool_for_tenant(
                         .await?;
                 }
                 Ok(())
+            })
+        })
+        .before_acquire(|conn, _meta| {
+            Box::pin(async move {
+                apply_tenant_guc(conn).await?;
+                Ok(true)
             })
         })
         .connect_with(options)
@@ -695,6 +749,13 @@ mod pool_registry_tests {
 /// Extension layers) and provide `TenantPools` as a request Extension. Without
 /// `TenantPools` (unit tests) it is a pass-through. Requests without a bearer
 /// token (login, health, internal calls) keep the master database.
+///
+/// RLS pilot: the resolved tenant is scoped around the rest of the request as
+/// a task-local. Pool hooks (see `apply_tenant_guc`) read it and set
+/// `app.tenant_id` on every connection acquired while the request runs, so the
+/// setting follows the request's pool connection path instead of one pinned
+/// connection. Outside a request the hooks clear it and the RLS policies stay
+/// permissive.
 pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response {
     let Some(pools) = request.extensions().get::<TenantPools>().cloned() else {
         return next.run(request).await;
@@ -799,7 +860,7 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
                         request
                             .extensions_mut()
                             .insert(hrms_security::EffectiveTenant(tenant_id));
-                        return next.run(request).await;
+                        return with_tenant_context(tenant_id, next.run(request)).await;
                     }
                     Err(error) => return error.into_response(),
                 }
@@ -850,6 +911,7 @@ pub async fn tenant_db_middleware(mut request: Request, next: Next) -> Response 
         match pools.pool_for(claims.tid).await {
             Ok(pool) => {
                 request.extensions_mut().insert(pool);
+                return with_tenant_context(claims.tid, next.run(request)).await;
             }
             Err(error) => return error.into_response(),
         }
@@ -1356,5 +1418,20 @@ mod entitlement_tests {
         assert!(!entitlement_checkable("/api/v1/sessions"));
         assert!(!entitlement_checkable("/api/v1/sessions/abc"));
         assert!(entitlement_checkable("/api/v1/organizations"));
+    }
+}
+
+#[cfg(test)]
+mod tenant_context_tests {
+    use super::{current_tenant_context, with_tenant_context};
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn tenant_context_exists_only_inside_the_request_scope() {
+        assert_eq!(current_tenant_context(), None);
+        let tenant_id = Uuid::new_v4();
+        let seen = with_tenant_context(tenant_id, async { current_tenant_context() }).await;
+        assert_eq!(seen, Some(tenant_id));
+        assert_eq!(current_tenant_context(), None);
     }
 }

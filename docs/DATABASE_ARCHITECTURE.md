@@ -44,3 +44,34 @@
   activation and rolls back to `failed` on error.
 - Backups are per-tenant-database `pg_dump` artifacts managed from the
   platform console (retention-count enforced); restore is platform-gated.
+
+## Row level security (pilot, migration 0080)
+
+RLS is defense-in-depth on top of the application's `WHERE tenant_id`
+predicates, never a replacement for them.
+
+- **Scope:** ten simple tenant tables (`org.companies`, `org.locations`,
+  `org.designations`, `leave.holidays`, `notify.templates`, `att.policies`,
+  `proj.projects`, `learn.programs`, `expense.categories`,
+  `servicedesk.categories`) have RLS enabled with one `tenant_isolation`
+  policy.
+- **Permissive when unset:** the policy passes every row while
+  `app.tenant_id` is unset or empty, so login, background workers, the
+  platform control plane and every caller that does not go through the
+  request middleware behave exactly as before. When set, only that
+  tenant's rows pass and `WITH CHECK` rejects writes addressed to another
+  tenant.
+- **Not forced:** `ENABLE`, not `FORCE`, so the table owner (the role that
+  runs migrations, seeds, provisioning and tests) still bypasses RLS. The
+  pilot changes no existing behaviour; it hardens the path where a
+  deployment runs the application as a non-owner role.
+- **Tenant context:** `tenant_db_middleware` scopes the resolved tenant as a
+  task-local; the pool hooks in `shared/database/src/lib.rs` apply
+  `set_config('app.tenant_id', $1, false)` on every connection acquired
+  during the request and clear it otherwise. Session-scoped because
+  requests borrow several pooled connections and own no transaction a
+  `SET LOCAL` could live in; each acquire overwrites the value, so a
+  connection never carries a previous request's tenant into the next one.
+- `leave.leave_types` is excluded: platform default rows have
+  `tenant_id IS NULL` and are read by every tenant, so a tenant-equality
+  policy would hide them from a non-owner role.
