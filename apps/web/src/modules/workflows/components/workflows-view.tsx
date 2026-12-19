@@ -9,8 +9,9 @@ import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { PERMISSIONS } from "@workspace/shared/permissions";
@@ -118,7 +119,15 @@ export function WorkflowsView() {
     { id: "name", header: "Workflow", isRowHeader: true, cell: (row) => row.name },
     { id: "subject", header: "Subject", cell: (row) => row.subject_type },
     { id: "steps", header: "Steps", cell: (row) => row.steps.map((s) => s.label ?? s.permission).join(" → ") },
-    { id: "active", header: "Active", cell: (row) => (row.is_active ? "Yes" : "No") },
+    {
+      id: "active",
+      header: "Active",
+      cell: (row) => (
+        <StatusBadge tone={row.is_active ? "success" : "neutral"}>
+          {row.is_active ? "Active" : "Inactive"}
+        </StatusBadge>
+      ),
+    },
     {
       id: "published",
       header: "Published",
@@ -126,7 +135,7 @@ export function WorkflowsView() {
         row.is_published ? (
           <span className="text-caption-1-regular text-text-secondary">v{row.version}</span>
         ) : (
-          <span className="text-caption-1-regular text-status-yellow-text">draft</span>
+          <StatusBadge tone="warning">Draft</StatusBadge>
         ),
     },
     {
@@ -162,7 +171,7 @@ export function WorkflowsView() {
       cell: (row) => (
         <span className="flex items-center gap-1">
           <StatusBadge tone={row.status === "running" ? "info" : row.status === "completed" ? "success" : "neutral"}>
-            {row.status}
+            <span className="capitalize">{row.status}</span>
           </StatusBadge>
           {row.overdue && <StatusBadge tone="danger">SLA overdue</StatusBadge>}
         </span>
@@ -197,7 +206,7 @@ export function WorkflowsView() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Workflows"
-        description="Multi-step approval workflows. Each step requires its named permission — the server enforces it."
+        description="Multi-step approval workflows. Each step requires its named permission, enforced by the server."
         actions={
           canManage ? (
             <ModalTrigger>
@@ -222,7 +231,7 @@ export function WorkflowsView() {
                             {PERMISSION_SUGGESTIONS.map((p) => (
                               <SelectItem key={p} id={p}>{p}</SelectItem>
                             ))}
-                            <SelectItem id="custom">custom…</SelectItem>
+                            <SelectItem id="custom">Custom…</SelectItem>
                           </Select>
                         </div>
                         <div className="mt-2 flex items-center gap-2">
@@ -264,41 +273,99 @@ export function WorkflowsView() {
       />
       {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
 
-      <DataTable
-        aria-label="Workflow definitions"
-        columns={workflowColumns}
-        rows={workflows.data?.data ?? []}
-        rowId={(row) => row.id}
-        isLoading={workflows.isLoading}
-        empty={<EmptyState icon={RiFlowChart} title="No workflows" body="Define a multi-step approval workflow to get started." />}
-      />
+      <section className="flex flex-col gap-3">
+        <div className="min-w-0">
+          <h2 className="text-title-3-semibold text-text-primary">Definitions</h2>
+          <p className="mt-0.5 text-body-2-regular text-text-secondary">
+            Reusable approval templates with ordered steps.
+          </p>
+        </div>
+        <DataTable
+          aria-label="Workflow definitions"
+          columns={workflowColumns}
+          rows={workflows.data?.data ?? []}
+          rowId={(row) => row.id}
+          isLoading={workflows.isLoading}
+          error={
+            workflows.isError ? (
+              <ErrorState
+                message="Workflows could not be loaded."
+                retry={
+                  <Button variant="secondary" size="small" onClick={() => void workflows.refetch()}>
+                    Try again
+                  </Button>
+                }
+              />
+            ) : undefined
+          }
+          empty={<EmptyState icon={RiFlowChart} title="No workflows" body="Define a multi-step approval workflow to get started." />}
+        />
+      </section>
 
-      <DataTable
-        aria-label="Workflow instances"
-        columns={instanceColumns}
-        rows={instances.data?.data ?? []}
-        rowId={(row) => row.id}
-        isLoading={instances.isLoading}
-        empty={<EmptyState icon={RiFlowChart} title="No instances" body="Started workflow instances will appear here." />}
-      />
+      <section className="flex flex-col gap-3">
+        <div className="min-w-0">
+          <h2 className="text-title-3-semibold text-text-primary">Instances</h2>
+          <p className="mt-0.5 text-body-2-regular text-text-secondary">
+            Running and finished approval flows, with the step each one is on.
+          </p>
+        </div>
+        <DataTable
+          aria-label="Workflow instances"
+          columns={instanceColumns}
+          rows={instances.data?.data ?? []}
+          rowId={(row) => row.id}
+          isLoading={instances.isLoading}
+          error={
+            instances.isError ? (
+              <ErrorState
+                message="Workflow instances could not be loaded."
+                retry={
+                  <Button variant="secondary" size="small" onClick={() => void instances.refetch()}>
+                    Try again
+                  </Button>
+                }
+              />
+            ) : undefined
+          }
+          empty={<EmptyState icon={RiFlowChart} title="No instances" body="Start a published workflow to create one." />}
+        />
+      </section>
 
       {historyFor && (
-        <div className="rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
-          <p className="mb-2 text-body-2-medium text-text-primary">Execution history</p>
-          {history.isLoading ? (
-            <p className="text-body-2-regular text-text-secondary">Loading history…</p>
-          ) : (history.data?.data ?? []).length === 0 ? (
-            <p className="text-body-2-regular text-text-secondary">No events recorded yet.</p>
-          ) : (
-            <ul className="flex flex-col gap-1">
-              {(history.data?.data ?? []).map((event, index) => (
-                <li key={index} className="text-body-2-regular text-text-secondary">
-                  Step {String(event.step_index)} · {String(event.action)} · {formatDateTime(String(event.created_at))}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <SectionCard
+          title="Execution history"
+          description="Every recorded step transition for the selected instance."
+          action={
+            <Button variant="ghost" size="xs" onClick={() => setHistoryFor(null)}>
+              Close
+            </Button>
+          }
+        >
+          <div className="p-5">
+            {history.isLoading ? (
+              <p className="text-body-2-regular text-text-secondary">Loading history…</p>
+            ) : history.isError ? (
+              <ErrorState
+                message="History could not be loaded."
+                retry={
+                  <Button variant="secondary" size="small" onClick={() => void history.refetch()}>
+                    Try again
+                  </Button>
+                }
+              />
+            ) : (history.data?.data ?? []).length === 0 ? (
+              <p className="text-body-2-regular text-text-secondary">No events recorded yet.</p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {(history.data?.data ?? []).map((event, index) => (
+                  <li key={index} className="text-body-2-regular text-text-secondary">
+                    Step {String(event.step_index)} · {String(event.action)} · {formatDateTime(String(event.created_at))}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </SectionCard>
       )}
     </div>
   );

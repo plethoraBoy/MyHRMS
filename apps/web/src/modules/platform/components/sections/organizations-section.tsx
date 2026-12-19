@@ -10,6 +10,8 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { toast } from "@workspace/ui/components/base/toast/toast";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
+import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
@@ -69,7 +71,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     mutationFn: ({ id, status }: { id: string; status: "active" | "suspended" }) =>
       api.setPlatformOrganizationStatus(id, status),
     onSuccess: (_data, vars) => {
-      toast.success(vars.status === "suspended" ? "Organization suspended successfully." : "Organization activated successfully.");
+      toast.success(vars.status === "suspended" ? "Organization suspended." : "Organization activated.");
       refresh();
     },
     onError: fail,
@@ -101,11 +103,12 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
   const migrateAllMutation = useMutation({
     mutationFn: () => api.migrateAllPlatformTenants(),
     onSuccess: (result) => {
-      const parts = [`Migrated ${result.data.migrated.length} tenant(s)`];
+      const migrated = result.data.migrated.length;
+      const parts = [`Migrated ${migrated} ${migrated === 1 ? "tenant" : "tenants"}`];
       if (result.data.failed.length > 0) {
         parts.push(`${result.data.failed.length} failed`);
       }
-      toast.success(`${parts.join(", ")}.`);
+      toast.success(parts.join(", "));
       refresh();
     },
     onError: fail,
@@ -145,7 +148,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
     },
     onSuccess: (result, status) => {
       toast.success(
-        `${result.ok} organization(s) ${status === "suspended" ? "suspended" : "activated"}` +
+        `${result.ok} ${result.ok === 1 ? "organization" : "organizations"} ${status === "suspended" ? "suspended" : "activated"}` +
           (result.failed > 0 ? ` · ${result.failed} failed` : ""),
       );
       setSelectedIds([]);
@@ -185,7 +188,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
       header: "Status",
       cell: (row) => (
         <StatusBadge tone={row.status === "active" ? "success" : row.status === "suspended" ? "warning" : "neutral"}>
-          {row.status}
+          <span className="capitalize">{row.status}</span>
         </StatusBadge>
       ),
     },
@@ -210,7 +213,9 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
       header: "DB status",
       cell: (row) =>
         row.db_status ? (
-          <StatusBadge tone={DB_TONE[row.db_status] ?? "neutral"}>{row.db_status}</StatusBadge>
+          <StatusBadge tone={DB_TONE[row.db_status] ?? "neutral"}>
+            <span className="capitalize">{row.db_status}</span>
+          </StatusBadge>
         ) : (
           <span className="text-text-tertiary">-</span>
         ),
@@ -344,7 +349,14 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
             <Skeleton shape="text" className="h-10 w-full" />
           </div>
         ) : organizations.isError ? (
-          <ErrorState message="Platform administration requires the super admin role." />
+          <ErrorState
+            message="Platform administration requires the super admin role."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => void organizations.refetch()}>
+                Try again
+              </Button>
+            }
+          />
         ) : (
           <DataTable<PlatformOrganization>
             flush
@@ -353,33 +365,39 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
             rows={visibleRows}
             toolbar={
               <>
-                <Input
-                  label="Search organizations"
+                <SearchField
+                  aria-label="Search organizations"
+                  placeholder="Search name, slug or database"
                   value={search}
                   onChange={(v) => {
                     setSearch(v);
                     setPage(1);
                   }}
-                  placeholder="Name, slug or database…"
+                  size="small"
+                  className="min-w-56 flex-1"
                 />
                 <Select
-                  label="Status"
+                  aria-label="Status"
+                  placeholder="All statuses"
                   selectedKey={statusFilter || null}
                   onSelectionChange={(key) => {
                     setStatusFilter(key ? String(key) : "");
                     setPage(1);
                   }}
+                  className="w-40"
                 >
-                  <SelectItem id="active">active</SelectItem>
-                  <SelectItem id="suspended">suspended</SelectItem>
+                  <SelectItem id="active">Active</SelectItem>
+                  <SelectItem id="suspended">Suspended</SelectItem>
                 </Select>
                 <Select
-                  label="Plan"
+                  aria-label="Plan"
+                  placeholder="All plans"
                   selectedKey={planFilter || null}
                   onSelectionChange={(key) => {
                     setPlanFilter(key ? String(key) : "");
                     setPage(1);
                   }}
+                  className="w-40"
                 >
                   {planOptions.map((plan) => (
                     <SelectItem key={plan} id={plan}>
@@ -388,16 +406,18 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
                   ))}
                 </Select>
                 <Select
-                  label="DB status"
+                  aria-label="Database status"
+                  placeholder="All database statuses"
                   selectedKey={dbStatusFilter || null}
                   onSelectionChange={(key) => {
                     setDbStatusFilter(key ? String(key) : "");
                     setPage(1);
                   }}
+                  className="w-48"
                 >
                   {["active", "provisioning", "failed", "suspended"].map((s) => (
                     <SelectItem key={s} id={s}>
-                      {s}
+                      <span className="capitalize">{s}</span>
                     </SelectItem>
                   ))}
                 </Select>
@@ -412,18 +432,17 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
             }}
             filtersActive={Boolean(search || statusFilter || planFilter || dbStatusFilter)}
             footer={
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-caption-1-regular text-text-tertiary">
-                  {total} organization(s) · page {page}
+                  {total} {total === 1 ? "organization" : "organizations"}
                 </span>
-                <span className="flex gap-2">
-                  <Button variant="secondary" size="xs" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
-                    Previous
-                  </Button>
-                  <Button variant="secondary" size="xs" disabled={page * perPage >= total} onClick={() => setPage((p) => p + 1)}>
-                    Next
-                  </Button>
-                </span>
+                <Pagination
+                  page={page}
+                  totalPages={Math.max(1, Math.ceil(total / perPage))}
+                  onChange={setPage}
+                  aria-label="Organization pages"
+                  className="w-auto"
+                />
               </div>
             }
             rowId={(row) => row.id}

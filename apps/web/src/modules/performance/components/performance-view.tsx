@@ -5,15 +5,17 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiFlagLine, RiUserStarLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { ProgressTrack } from "@workspace/ui/components/base/progress/progress";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
-import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import { formatDate, formatDateTime } from "@workspace/shared/format";
@@ -21,6 +23,7 @@ import type { GoalRow, PerformanceCycleRow, ReviewRow } from "@workspace/shared/
 import { api, ApiError } from "@workspace/api-client/client";
 import {
   useCompetencies,
+  useEmployees,
   useGoals,
   usePerformanceCycles,
   usePerformanceMe,
@@ -46,6 +49,9 @@ const REVIEW_TONE: Record<ReviewRow["status"], StatusTone> = {
   completed: "success",
 };
 
+const sentence = (value: string) =>
+  value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
+
 function cycleName(cycles: PerformanceCycleRow[] | undefined, id: string): string {
   return cycles?.find((cycle) => cycle.id === id)?.name ?? id.slice(0, 8);
 }
@@ -62,6 +68,8 @@ export function PerformanceView() {
   const goals = useGoals({ page: 1, per_page: 100 });
   const reviews = useReviews({ page: 1, per_page: 100 });
   const competencies = useCompetencies();
+  const employees = useEmployees({ page: 1, per_page: 100 });
+  const employeeMap = new Map((employees.data?.data ?? []).map((e) => [e.id, `${e.first_name} ${e.last_name}`]));
 
   const [goalTitle, setGoalTitle] = useState("");
   const [goalWeight, setGoalWeight] = useState("");
@@ -112,6 +120,7 @@ export function PerformanceView() {
     onSuccess: () => {
       setCycleNameInput("");
       setError(null);
+      toast.success("Cycle created.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create cycle"),
@@ -122,6 +131,7 @@ export function PerformanceView() {
     onSuccess: () => {
       setCompetencyName("");
       setError(null);
+      toast.success("Competency added.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create competency"),
@@ -136,34 +146,38 @@ export function PerformanceView() {
       id: "progress",
       header: "Progress",
       cell: (row) => (
-        <div className="flex items-center gap-2">
-          <div className="h-1.5 w-24 overflow-hidden rounded-full bg-background-secondary-default">
-            <div className="h-full rounded-full bg-accent-500" style={{ width: `${Number(row.progress)}%` }} />
-          </div>
-          <span className="text-caption-1-regular text-text-tertiary">{Number(row.progress)}%</span>
+        <div className="flex w-32 items-center gap-2">
+          <ProgressTrack percentage={Number(row.progress)} size="sm" />
+          <span className="w-9 shrink-0 text-end text-caption-1-regular text-text-tertiary tabular-nums">{Number(row.progress)}%</span>
         </div>
       ),
     },
     {
       id: "status",
       header: "Status",
-      cell: (row) => <StatusBadge tone={row.status === "achieved" ? "success" : row.status === "missed" ? "danger" : "info"}>{row.status}</StatusBadge>,
+      cell: (row) => (
+        <StatusBadge tone={row.status === "achieved" ? "success" : row.status === "missed" ? "danger" : "info"}>
+          {sentence(row.status)}
+        </StatusBadge>
+      ),
     },
     {
       id: "actions",
       header: "",
       cell: (row) => (
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={() => {
-            setProgressGoal(row);
-            setProgress(row.progress);
-            setGoalStatus(row.status);
-          }}
-        >
-          Update
-        </Button>
+        <div className="flex justify-end">
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              setProgressGoal(row);
+              setProgress(row.progress);
+              setGoalStatus(row.status);
+            }}
+          >
+            Update
+          </Button>
+        </div>
       ),
     },
   ];
@@ -173,18 +187,20 @@ export function PerformanceView() {
       id: "who",
       header: "Employee",
       isRowHeader: true,
-      cell: (row) => (row.employee_id === myEmployeeId ? "You" : row.employee_id.slice(0, 8)),
+      cell: (row) => (row.employee_id === myEmployeeId ? "You" : employeeMap.get(row.employee_id) ?? row.employee_id.slice(0, 8)),
     },
     { id: "cycle", header: "Cycle", cell: (row) => cycleName(cycles.data?.data, row.cycle_id) },
-    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={REVIEW_TONE[row.status]}>{row.status.replaceAll("_", " ")}</StatusBadge> },
+    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={REVIEW_TONE[row.status]}>{sentence(row.status)}</StatusBadge> },
     { id: "rating", header: "Rating", cell: (row) => (row.rating ? `${row.rating} / 5` : "—") },
     {
       id: "actions",
       header: "",
       cell: (row) => (
-        <Button variant="ghost" size="xs" onClick={() => setOpenReview(row)}>
-          Open
-        </Button>
+        <div className="flex justify-end">
+          <Button variant="ghost" size="xs" onClick={() => setOpenReview(row)}>
+            Open
+          </Button>
+        </div>
       ),
     },
   ];
@@ -192,17 +208,46 @@ export function PerformanceView() {
   const cycleColumns: DataTableColumn<PerformanceCycleRow>[] = [
     { id: "name", header: "Cycle", isRowHeader: true, cell: (row) => row.name },
     { id: "dates", header: "Period", cell: (row) => `${formatDate(row.period_start)} – ${formatDate(row.period_end)}` },
-    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={CYCLE_TONE[row.status]}>{row.status}</StatusBadge> },
+    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={CYCLE_TONE[row.status]}>{sentence(row.status)}</StatusBadge> },
   ];
+
+  const competencyList = competencies.data?.data ?? [];
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Performance" description="Goals, review cycles and assessments." />
+      <PageHeader
+        title="Performance"
+        description="Goals, review cycles and assessments."
+        actions={
+          <ModalTrigger>
+            <Button variant="primary" size="small" leadingIcon={RiAddLine}>Add goal</Button>
+            <Modal size="sm" aria-label="Add goal">
+              <ModalHeader title="Add goal" description="Track an objective with a weight and a cycle." />
+              <ModalBody className="flex flex-col gap-4 py-2">
+                <Input label="Goal" value={goalTitle} onChange={setGoalTitle} placeholder="Ship the payroll module" />
+                <Input label="Weight %" value={goalWeight} onChange={setGoalWeight} inputMode="decimal" />
+                <Select label="Cycle (optional)" selectedKey={goalCycle || "none"} onSelectionChange={(key) => setGoalCycle(String(key) === "none" ? "" : String(key))}>
+                  <SelectItem id="none">Ongoing</SelectItem>
+                  {(cycles.data?.data ?? []).map((cycle) => (
+                    <SelectItem key={cycle.id} id={cycle.id}>{cycle.name}</SelectItem>
+                  ))}
+                </Select>
+                {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+              </ModalBody>
+              <ModalFooter>
+                <Button variant="primary" disabled={!goalTitle.trim() || createGoal.isPending} onClick={() => createGoal.mutate()}>
+                  {createGoal.isPending ? "Creating…" : "Create goal"}
+                </Button>
+              </ModalFooter>
+            </Modal>
+          </ModalTrigger>
+        }
+      />
 
       <PerformanceAnalytics />
 
       {error && (
-        <p role="alert" className="rounded-xl border border-border-error-default px-3 py-2 text-body-2-medium text-text-error-primary">
+        <p role="alert" className="rounded-xl border border-border-error-default bg-background-primary-default px-4 py-3 text-body-2-medium text-text-error-primary">
           {error}
         </p>
       )}
@@ -214,44 +259,46 @@ export function PerformanceView() {
           {canManage && <Tab id="cycles">Cycles</Tab>}
         </TabList>
 
-        <TabPanel id="goals" className="mt-4">
+        <TabPanel id="goals">
           <DataTable
             aria-label="Goals"
             columns={goalColumns}
             rows={goals.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={goals.isLoading}
-            empty={<EmptyState icon={RiFlagLine} title="No goals yet" body="Create a goal to track your objectives and progress." />}
-            toolbar={
-              <div className="flex flex-wrap items-end gap-2">
-                <Input label="Goal" value={goalTitle} onChange={setGoalTitle} placeholder="Ship the payroll module" className="w-64" />
-                <Input label="Weight %" value={goalWeight} onChange={setGoalWeight} inputMode="decimal" className="w-28" />
-                <Select label="Cycle" className="w-48" selectedKey={goalCycle || null} onSelectionChange={(key) => setGoalCycle(String(key ?? ""))}>
-                  {(cycles.data?.data ?? []).map((cycle) => (
-                    <SelectItem key={cycle.id} id={cycle.id}>{cycle.name}</SelectItem>
-                  ))}
-                </Select>
-                <Button variant="primary" size="small" leadingIcon={RiAddLine} disabled={!goalTitle.trim() || createGoal.isPending} onClick={() => createGoal.mutate()}>
-                  Add goal
-                </Button>
-              </div>
+            error={
+              goals.isError ? (
+                <ErrorState
+                  message="Unable to load goals"
+                  retry={<Button variant="secondary" size="small" onClick={() => goals.refetch()}>Try again</Button>}
+                />
+              ) : undefined
             }
+            empty={<EmptyState icon={RiFlagLine} title="No goals yet" body="Add a goal to track your objectives and progress." />}
           />
         </TabPanel>
 
-        <TabPanel id="reviews" className="mt-4">
+        <TabPanel id="reviews">
           <DataTable
             aria-label="Reviews"
             columns={reviewColumns}
             rows={reviews.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={reviews.isLoading}
+            error={
+              reviews.isError ? (
+                <ErrorState
+                  message="Unable to load reviews"
+                  retry={<Button variant="secondary" size="small" onClick={() => reviews.refetch()}>Try again</Button>}
+                />
+              ) : undefined
+            }
             empty={<EmptyState icon={RiUserStarLine} title="No reviews" body="HR starts reviews for each cycle." />}
           />
         </TabPanel>
 
         {canManage && (
-          <TabPanel id="cycles" className="mt-4">
+          <TabPanel id="cycles">
             <div className="flex flex-col gap-6">
               <DataTable
                 aria-label="Performance cycles"
@@ -259,6 +306,14 @@ export function PerformanceView() {
                 rows={cycles.data?.data ?? []}
                 rowId={(row) => row.id}
                 isLoading={cycles.isLoading}
+                error={
+                  cycles.isError ? (
+                    <ErrorState
+                      message="Unable to load cycles"
+                      retry={<Button variant="secondary" size="small" onClick={() => cycles.refetch()}>Try again</Button>}
+                    />
+                  ) : undefined
+                }
                 empty={<EmptyState icon={RiUserStarLine} title="No cycles" body="Create a review cycle to start assessments." />}
                 toolbar={
                   <div className="flex flex-wrap items-end gap-2">
@@ -266,31 +321,33 @@ export function PerformanceView() {
                     <Input label="Start" type="date" value={cycleStart} onChange={setCycleStart} className="w-40" />
                     <Input label="End" type="date" value={cycleEnd} onChange={setCycleEnd} className="w-40" />
                     <Button variant="primary" size="small" disabled={!cycleNameInput.trim() || createCycle.isPending} onClick={() => createCycle.mutate()}>
-                      Create cycle
+                      {createCycle.isPending ? "Creating…" : "Create cycle"}
                     </Button>
                   </div>
                 }
               />
 
-              <div className="rounded-3xl border border-border-button-default bg-background-primary-default p-5 shadow-card">
-                <h2 className="text-title-3-semibold text-text-primary">Competencies</h2>
-                <p className="mt-0.5 text-body-2-regular text-text-secondary">
-                  Rated by reviewers during assessments.
-                </p>
-                <div className="mt-4 flex flex-wrap items-end gap-2">
-                  <Input label="Competency" value={competencyName} onChange={setCompetencyName} className="w-64" />
-                  <Button variant="secondary" size="small" disabled={!competencyName.trim() || createCompetency.isPending} onClick={() => createCompetency.mutate()}>
-                    Add competency
-                  </Button>
+              <SectionCard title="Competencies" description="Rated by reviewers during assessments.">
+                <div className="flex flex-col gap-4 p-5 pt-4">
+                  <div className="flex flex-wrap items-end gap-2">
+                    <Input label="Competency" value={competencyName} onChange={setCompetencyName} className="w-64" />
+                    <Button variant="secondary" size="small" disabled={!competencyName.trim() || createCompetency.isPending} onClick={() => createCompetency.mutate()}>
+                      {createCompetency.isPending ? "Adding…" : "Add competency"}
+                    </Button>
+                  </div>
+                  {competencyList.length === 0 ? (
+                    <p className="text-body-2-regular text-text-secondary">No competencies yet. Add one to rate it during reviews.</p>
+                  ) : (
+                    <ul className="flex flex-wrap gap-2">
+                      {competencyList.map((competency) => (
+                        <li key={competency.id}>
+                          <Chip variant="caption" color="soft">{competency.name}</Chip>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-                <ul className="mt-4 flex flex-wrap gap-2">
-                  {(competencies.data?.data ?? []).map((competency) => (
-                    <li key={competency.id} className="rounded-full border border-separator-border px-3 py-1 text-body-2-regular text-text-secondary">
-                      {competency.name}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              </SectionCard>
             </div>
           </TabPanel>
         )}
@@ -406,25 +463,30 @@ function ReviewDetail({
     mutationFn: () => api.rateCompetency(review.id, { competency_id: competencyId, rating: competencyRating }),
     onSuccess: () => {
       setError(null);
+      toast.success("Competency rated.");
       onChanged();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to rate"),
   });
 
+  const feedbackRows = feedback.data?.data ?? [];
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-2">
-        <StatusBadge tone={REVIEW_TONE[review.status]}>{review.status.replaceAll("_", " ")}</StatusBadge>
+        <StatusBadge tone={REVIEW_TONE[review.status]}>{sentence(review.status)}</StatusBadge>
         {review.rating && <span className="text-body-2-medium text-text-secondary">Rating {review.rating} / 5</span>}
       </div>
 
       {isMine && review.status === "pending" && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-separator-border p-4">
+        <div className="flex flex-col gap-3 rounded-2xl border border-separator-border p-4">
           <p className="text-body-2-semibold text-text-primary">Your self-assessment</p>
           <Textarea label="Self-assessment" rows={3} value={selfText} onChange={setSelfText} />
-          <Button variant="primary" size="small" disabled={!selfText.trim() || submitSelf.isPending} onClick={() => submitSelf.mutate()}>
-            {submitSelf.isPending ? "Submitting…" : "Submit self-assessment"}
-          </Button>
+          <div>
+            <Button variant="primary" size="small" disabled={!selfText.trim() || submitSelf.isPending} onClick={() => submitSelf.mutate()}>
+              {submitSelf.isPending ? "Submitting…" : "Submit self-assessment"}
+            </Button>
+          </div>
         </div>
       )}
       {review.self_assessment && (
@@ -441,13 +503,15 @@ function ReviewDetail({
       )}
 
       {!isMine && canReview && review.status !== "completed" && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-separator-border p-4">
+        <div className="flex flex-col gap-3 rounded-2xl border border-separator-border p-4">
           <p className="text-body-2-semibold text-text-primary">Manager assessment</p>
           <Textarea label="Assessment" rows={3} value={managerText} onChange={setManagerText} />
           <Input label="Rating (1.0–5.0)" value={rating} onChange={setRating} inputMode="decimal" className="w-32" />
-          <Button variant="primary" size="small" disabled={!managerText.trim() || !rating || submitManager.isPending} onClick={() => submitManager.mutate()}>
-            {submitManager.isPending ? "Saving…" : "Complete review"}
-          </Button>
+          <div>
+            <Button variant="primary" size="small" disabled={!managerText.trim() || !rating || submitManager.isPending} onClick={() => submitManager.mutate()}>
+              {submitManager.isPending ? "Saving…" : "Complete review"}
+            </Button>
+          </div>
         </div>
       )}
 
@@ -468,7 +532,7 @@ function ReviewDetail({
       <div>
         <p className="text-caption-1-semibold text-text-tertiary">Feedback</p>
         <ul className="mt-1 divide-y divide-separator-border">
-          {(feedback.data?.data ?? []).map((entry) => (
+          {feedbackRows.map((entry) => (
             <li key={entry.id} className="py-2">
               <p className="text-body-2-regular text-text-primary">{entry.comment}</p>
               <p className="text-caption-1-regular text-text-tertiary">
@@ -476,7 +540,7 @@ function ReviewDetail({
               </p>
             </li>
           ))}
-          {(feedback.data?.data ?? []).length === 0 && (
+          {feedbackRows.length === 0 && (
             <li className="py-2 text-body-2-regular text-text-tertiary">No feedback yet.</li>
           )}
         </ul>

@@ -6,13 +6,14 @@ import { RiAddLine, RiBookOpenLine, RiCalendarEventLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
+import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
@@ -50,6 +51,19 @@ const ENROLLMENT_TONE: Record<LearningEnrollmentRow["status"], StatusTone> = {
   cancelled: "neutral",
   no_show: "danger",
 };
+
+function queryError(title: string, retry: () => void) {
+  return (
+    <ErrorState
+      title={title}
+      retry={
+        <Button variant="secondary" size="small" onClick={retry}>
+          Try again
+        </Button>
+      }
+    />
+  );
+}
 
 export function LearningView() {
   const user = useAuth((state) => state.user);
@@ -252,7 +266,8 @@ export function LearningView() {
               rows={courses.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={courses.isLoading}
-              empty={<EmptyState icon={RiBookOpenLine} title="No courses yet" body="HR can add courses and schedule sessions." />}
+              error={courses.isError ? queryError("Unable to load courses", () => void courses.refetch()) : undefined}
+              empty={<EmptyState icon={RiBookOpenLine} title="No courses yet" body={canManage ? "Add a course to build the catalogue." : "Courses HR publishes will appear here."} />}
               toolbar={
                 canManage ? (
                   <ModalTrigger>
@@ -262,10 +277,9 @@ export function LearningView() {
                       <ModalBody className="flex flex-col gap-4 py-2">
                         <Input label="Title" value={courseTitle} onChange={setCourseTitle} />
                         <Textarea label="Description" rows={2} value={courseDescription} onChange={setCourseDescription} />
-                        <label className="flex items-center gap-2 text-body-2-medium text-text-secondary">
-                          <input type="checkbox" checked={courseMandatory} onChange={(event) => setCourseMandatory(event.target.checked)} />
+                        <Checkbox isSelected={courseMandatory} onChange={setCourseMandatory}>
                           Mandatory training
-                        </label>
+                        </Checkbox>
                       </ModalBody>
                       <ModalFooter>
                         <Button variant="primary" disabled={!courseTitle.trim() || createCourse.isPending} onClick={() => createCourse.mutate()}>
@@ -284,6 +298,7 @@ export function LearningView() {
               rows={sessions.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={sessions.isLoading}
+              error={sessions.isError ? queryError("Unable to load sessions", () => void sessions.refetch()) : undefined}
               empty={<EmptyState icon={RiCalendarEventLine} title="No sessions" body={selectedCourse ? "No sessions scheduled for this course." : "Schedule a session to let employees enroll."} />}
               toolbar={
                 canManage ? (
@@ -297,14 +312,8 @@ export function LearningView() {
                             <SelectItem key={course.id} id={course.id}>{course.title}</SelectItem>
                           ))}
                         </Select>
-                        <label className="flex flex-col gap-1">
-                          <span className="text-body-2-medium text-text-secondary">Starts</span>
-                          <input type="datetime-local" className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" value={sessionStart} onChange={(event) => setSessionStart(event.target.value)} />
-                        </label>
-                        <label className="flex flex-col gap-1">
-                          <span className="text-body-2-medium text-text-secondary">Ends</span>
-                          <input type="datetime-local" className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" value={sessionEnd} onChange={(event) => setSessionEnd(event.target.value)} />
-                        </label>
+                        <Input label="Starts" type="datetime-local" value={sessionStart} onChange={setSessionStart} />
+                        <Input label="Ends" type="datetime-local" value={sessionEnd} onChange={setSessionEnd} />
                         <Input label="Capacity" value={sessionCapacity} onChange={setSessionCapacity} inputMode="numeric" />
                         <Input label="Location" value={sessionLocation} onChange={setSessionLocation} />
                       </ModalBody>
@@ -329,6 +338,7 @@ export function LearningView() {
               rows={enrollments.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={enrollments.isLoading}
+              error={enrollments.isError ? queryError("Unable to load enrollments", () => void enrollments.refetch()) : undefined}
               empty={<EmptyState icon={RiBookOpenLine} title="No enrollments" body="Enroll in a session from the catalogue." />}
             />
 
@@ -338,6 +348,7 @@ export function LearningView() {
               rows={certifications.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={certifications.isLoading}
+              error={certifications.isError ? queryError("Unable to load certifications", () => void certifications.refetch()) : undefined}
               empty={<EmptyState icon={RiBookOpenLine} title="No certifications" body="Certifications issued to you appear here." />}
               toolbar={
                 canManage ? (
@@ -423,6 +434,7 @@ function CompliancePanel() {
       rows={typed}
       rowId={(row) => row.id}
       isLoading={compliance.isLoading}
+      error={compliance.isError ? queryError("Unable to load the compliance calendar", () => void compliance.refetch()) : undefined}
       empty={
         <EmptyState
           icon={RiBookOpenLine}

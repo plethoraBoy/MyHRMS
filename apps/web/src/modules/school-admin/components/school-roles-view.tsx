@@ -1,23 +1,25 @@
 "use client";
 import { useAuth } from "@/stores/auth-store";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 
 import { RiAddLine, RiDeleteBinLine, RiEditLine, RiKey2Line, RiUserStarLine } from "@/lib/icons";
 
-import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
+import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { PERMISSIONS } from "@workspace/shared/permissions";
-import { useAccessPermissions, useAccessRoles, useAccessUsers } from "@workspace/api-client/hooks";
+import { useAccessPermissions, useAccessRoles } from "@workspace/api-client/hooks";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
@@ -103,39 +105,51 @@ export function SchoolRolesView() {
     );
   };
 
+  const permissions = user?.permissions ?? [];
+  const canManage = permissions.includes(PERMISSIONS.schoolRolesManage);
+
   const columns: DataTableColumn<any>[] = [
     {
-      id: "name", isRowHeader: true,
-      header: "Name",
+      id: "name",
+      isRowHeader: true,
+      header: "Role",
       cell: (row: any) => (
-        <span className="font-medium text-text-primary">{row.label ?? row.name}</span>
-      ),
-    },
-    {
-      id: "slug",
-      header: "Slug",
-      cell: (row: any) => (
-        <span className="font-mono text-sm text-text-error-primary">{row.name}</span>
+        <div className="min-w-0">
+          <p className="truncate font-medium text-text-primary">{row.label ?? row.name}</p>
+          <p className="truncate font-mono text-caption-1-regular text-text-tertiary">{row.name}</p>
+        </div>
       ),
     },
     {
       id: "users",
       header: "Users",
       cell: (row: any) => (
-        <span className="tabular-nums text-text-secondary">
-          {row.user_count ?? 0}
-        </span>
+        <span className="tabular-nums text-text-secondary">{row.user_count ?? 0}</span>
       ),
+    },
+    {
+      id: "permissions",
+      header: "Permissions",
+      cell: (row: any) => {
+        const count = (row.permissions ?? []).length;
+        return count > 0 ? (
+          <StatusBadge tone="info">
+            {count} {count === 1 ? "permission" : "permissions"}
+          </StatusBadge>
+        ) : (
+          <StatusBadge tone="neutral">No permissions</StatusBadge>
+        );
+      },
     },
     {
       id: "actions",
       header: "Actions",
       cell: (row: any) => (
         <div className="flex items-center justify-end gap-1">
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolRolesManage} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolRolesManage} fallback={null}>
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label={`Edit ${row.name}`} title={`Edit ${row.name}`} onClick={() => openEdit(row)} />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolRolesManage} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolRolesManage} fallback={null}>
             <Button
               variant="ghost"
               size="xs"
@@ -151,7 +165,7 @@ export function SchoolRolesView() {
               }}
             />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolPermissionsManage} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolPermissionsManage} fallback={null}>
             <Button
               variant="ghost"
               size="xs"
@@ -170,23 +184,41 @@ export function SchoolRolesView() {
   const allPermissions = permissionsData?.data ?? [];
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
-          <RiUserStarLine className="size-6 text-accent-600" aria-hidden />
-          Roles
-        </h1>
-        <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolRolesManage} fallback={null}>
-          <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
-            Add Role
-          </Button>
-        </PermissionGate>
-      </div>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Roles"
+        description="Group permissions into roles, then assign roles to users."
+        actions={
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolRolesManage} fallback={null}>
+            <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+              Add role
+            </Button>
+          </PermissionGate>
+        }
+      />
 
-      <SectionCard className="p-5">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+      <DataTable
+        aria-label="Roles"
+        columns={columns}
+        rows={rows}
+        rowId={(row: any) => row.name}
+        isLoading={isLoading}
+        onResetFilters={search ? () => setSearch("") : undefined}
+        filtersActive={search.trim() !== ""}
+        toolbar={
+          <>
+            <div className="w-full sm:w-64">
+              <Input
+                value={search}
+                onChange={(value: string) => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+                placeholder="Search roles"
+                aria-label="Search roles"
+              />
+            </div>
+            <span className="ms-auto flex items-center gap-2">
               <Select
                 aria-label="Entries per page"
                 selectedKey={String(perPage)}
@@ -202,101 +234,117 @@ export function SchoolRolesView() {
                   </SelectItem>
                 ))}
               </Select>
-              <span className="text-body-2-regular text-text-secondary">entries per page</span>
-            </div>
-            <div className="w-full sm:w-64">
-              <Input
-                value={search}
-                onChange={(value: string) => {
-                  setSearch(value);
-                  setPage(1);
-                }}
-                placeholder="Search..."
-                aria-label="Search roles"
-              />
-            </div>
-          </div>
-
-          {isLoading ? (
-            <div className="flex h-64 items-center justify-center text-body-regular text-text-tertiary">
-              Loading…
-            </div>
-          ) : (
-            <DataTable flush
-              aria-label="Roles"
-              columns={columns}
-              rows={rows}
-              rowId={(row: any) => row.name}
-              error={isError ? (
-                <ErrorState
-                  title="Could not load roles"
-                  message="The roles request failed. Try again."
-                  retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
-                />
-              ) : undefined}
-              empty={<EmptyState title="No roles" body="No roles found." />}
+              <span className="hidden text-body-2-regular text-text-secondary sm:inline">
+                per page
+              </span>
+            </span>
+          </>
+        }
+        error={
+          isError ? (
+            <ErrorState
+              title="Could not load roles"
+              message="The roles request failed. Check your connection and try again."
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void refetch()}>
+                  Try again
+                </Button>
+              }
             />
-          )}
-
+          ) : undefined
+        }
+        empty={
+          <EmptyState
+            icon={RiUserStarLine}
+            title={search ? "No roles match your search" : "No roles yet"}
+            body={
+              search
+                ? "Try a different search term, or clear the search."
+                : "Create a role to group permissions, then assign it to users."
+            }
+            action={
+              search ? (
+                <Button variant="secondary" size="small" onClick={() => setSearch("")}>
+                  Clear search
+                </Button>
+              ) : canManage ? (
+                <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+                  Add your first role
+                </Button>
+              ) : undefined
+            }
+          />
+        }
+        footer={
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-body-2-regular text-text-secondary">
               {total === 0
-                ? "Showing 0 of 0 entries"
-                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
+                ? "Showing 0 of 0"
+                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total}`}
             </p>
-            <Pagination
-              aria-label="Roles pages"
-              page={page}
-              totalPages={totalPages}
-              onChange={setPage}
-              className="w-auto"
-            />
+            <Pagination aria-label="Roles pages" page={page} totalPages={totalPages} onChange={setPage} className="w-auto" />
           </div>
-        </div>
-      </SectionCard>
+        }
+      />
 
-      <Modal isOpen={open} onOpenChange={setOpen}>
-        <ModalHeader title={editingName ? "Edit Role" : "Add Role"}>
-          <div className="space-y-4">
-            {!editingName && (
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Role Name *</label>
-                <Input aria-label="Role Name" value={roleName} onChange={(v: string) => setRoleName(v)} placeholder="e.g. Nurse" />
-              </div>
-            )}
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Label</label>
-              <Input aria-label="Label" value={label} onChange={(v: string) => setLabel(v)} placeholder="Display name" />
+      <Modal isOpen={open} onOpenChange={setOpen} size="lg">
+        <ModalHeader
+          title={editingName ? "Edit role" : "Add role"}
+          description={
+            editingName
+              ? "Update the display name or what this role is allowed to do."
+              : "Name the role, then pick the permissions it should grant."
+          }
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          {!editingName && (
+            <Input
+              label="Role name"
+              value={roleName}
+              onChange={(v: string) => setRoleName(v)}
+              placeholder="e.g. nurse"
+              hint="Saved as a slug: lowercase, words separated by dashes."
+            />
+          )}
+          <Input
+            label="Display label"
+            value={label}
+            onChange={(v: string) => setLabel(v)}
+            placeholder="e.g. School nurse"
+          />
+          <div>
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-caption-1-semibold text-text-tertiary">Permissions</p>
+              <p className="text-caption-1-regular text-text-tertiary tabular-nums">
+                {selectedPermissions.length} of {allPermissions.length} selected
+              </p>
             </div>
-            <div>
-              <p className="mb-2 text-caption-1-semibold text-text-tertiary">Permissions</p>
-              <div className="flex max-h-64 flex-col gap-1 overflow-y-auto rounded-xl border border-separator-border p-2">
-                {allPermissions.map((permission) => (
-                  <label
-                    key={permission.code}
-                    className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-body-2-regular text-text-primary hover:bg-background-secondary-hover"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedPermissions.includes(permission.code)}
-                      onChange={(event) => togglePermission(permission.code, event.target.checked)}
-                      className="size-4 shrink-0 accent-accent-600"
-                    />
-                    <span className="min-w-0 flex-1 truncate">{permission.description || permission.code}</span>
+            <div className="flex max-h-64 flex-col gap-1 overflow-y-auto rounded-xl border border-separator-border p-2">
+              {allPermissions.map((permission) => (
+                <Checkbox
+                  key={permission.code}
+                  isSelected={selectedPermissions.includes(permission.code)}
+                  onChange={(checked) => togglePermission(permission.code, checked)}
+                  className="w-full rounded-lg px-2 py-1.5 hover:bg-background-secondary-hover"
+                >
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-body-2-regular text-text-primary">
+                      {permission.description || permission.code}
+                    </span>
                     <span className="shrink-0 font-mono text-caption-1-regular text-text-tertiary">
                       {permission.code}
                     </span>
-                  </label>
-                ))}
-                {allPermissions.length === 0 && (
-                  <p className="py-3 text-center text-body-2-regular text-text-tertiary">
-                    No permissions available.
-                  </p>
-                )}
-              </div>
+                  </span>
+                </Checkbox>
+              ))}
+              {allPermissions.length === 0 && (
+                <p className="py-3 text-center text-body-2-regular text-text-tertiary">
+                  No permissions available.
+                </p>
+              )}
             </div>
           </div>
-        </ModalHeader>
+        </ModalBody>
         <ModalFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
@@ -307,7 +355,7 @@ export function SchoolRolesView() {
             disabled={saveMutate.isPending || (!editingName && !roleName.trim())}
             onClick={() => saveMutate.mutate()}
           >
-            {editingName ? "Save Changes" : "Add Role"}
+            {editingName ? "Save changes" : "Create role"}
           </Button>
         </ModalFooter>
       </Modal>

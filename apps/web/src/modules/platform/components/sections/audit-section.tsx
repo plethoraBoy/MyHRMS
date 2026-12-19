@@ -6,11 +6,14 @@ import { RiDownloadLine, RiInboxLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { api } from "@workspace/api-client/client";
 import { usePlatformAuditLogs } from "@workspace/api-client/hooks";
+
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 /** Audit explorer: server-side filter (action/actor/date) with pagination + CSV export. */
 export function AuditSection({ limit, presetAction = "" }: { limit?: number; presetAction?: string }) {
@@ -19,9 +22,12 @@ export function AuditSection({ limit, presetAction = "" }: { limit?: number; pre
   const [from, setFrom] = useState("");
   const [page, setPage] = useState(1);
   const perPage = 50;
+  // Applied as you type (debounced) instead of behind a Search button.
+  const debouncedAction = useDebouncedValue(action);
+  const debouncedActor = useDebouncedValue(actorId);
   const filters = {
-    action: action.trim() || undefined,
-    actor_id: actorId.trim() || undefined,
+    action: debouncedAction.trim() || undefined,
+    actor_id: debouncedActor.trim() || undefined,
     from: from ? new Date(from).toISOString() : undefined,
     page,
     per_page: perPage,
@@ -49,7 +55,7 @@ export function AuditSection({ limit, presetAction = "" }: { limit?: number; pre
             Export CSV
           </Button>
         ) : (
-          <Link href="/platform/security" className="text-body-2-medium text-accent-700 hover:underline">
+          <Link href="/platform/security" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
             Open explorer
           </Link>
         )
@@ -58,11 +64,8 @@ export function AuditSection({ limit, presetAction = "" }: { limit?: number; pre
       {!compact && (
         <div className="flex flex-wrap items-end gap-3 border-b border-separator-border px-5 py-4">
           <Input label="Action contains" value={action} onChange={(v) => { setAction(v); setPage(1); }} placeholder="e.g. tenant, invoice, plan" className="min-w-48 flex-1" />
-          <Input label="Actor (UUID, optional)" value={actorId} onChange={(v) => { setActorId(v); setPage(1); }} className="min-w-48 flex-1" />
+          <Input label="Actor ID (optional)" value={actorId} onChange={(v) => { setActorId(v); setPage(1); }} className="min-w-48 flex-1" />
           <Input label="From" type="date" value={from} onChange={(v) => { setFrom(v); setPage(1); }} />
-          <Button variant="secondary" size="small" onClick={() => audit.refetch()} disabled={audit.isFetching}>
-            Search
-          </Button>
         </div>
       )}
       {audit.isLoading ? (
@@ -95,16 +98,15 @@ export function AuditSection({ limit, presetAction = "" }: { limit?: number; pre
             ))}
           </ul>
           {!compact && (
-            <div className="flex items-center justify-between border-t border-separator-border px-5 py-3">
+            <div className="flex items-center justify-between gap-3 border-t border-separator-border px-5 py-3">
               <span className="text-caption-1-regular text-text-tertiary">Page {page}</span>
-              <span className="flex gap-2">
-                <Button variant="secondary" size="xs" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
-                  Previous
-                </Button>
-                <Button variant="secondary" size="xs" disabled={rows.length < perPage} onClick={() => setPage((p) => p + 1)}>
-                  Next
-                </Button>
-              </span>
+              <Pagination
+                page={page}
+                totalPages={rows.length < perPage ? page : page + 1}
+                onChange={setPage}
+                aria-label="Audit pages"
+                className="w-auto"
+              />
             </div>
           )}
         </>

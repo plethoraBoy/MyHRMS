@@ -97,9 +97,9 @@ const styles = sortCx({
   //   Xs     → forces 24×24, content-centered — used for the calendar
   //            template's edit-icon buttons (timezone/participants/reminder).
   iconOnlySize: {
-    medium: "",                // base size already produces 36×36 with a 20px icon
-    small:  "size-8 p-0",      // hard 32×32, content-centered
-    xs:     "size-6 p-0",      // hard 24×24, content-centered
+    medium: "rounded-full",    // base size already produces 36×36 with a 20px icon
+    small:  "size-8 rounded-full p-0",      // hard 32×32, content-centered
+    xs:     "size-6 rounded-full p-0",      // hard 24×24, content-centered
   },
 
   icon: {

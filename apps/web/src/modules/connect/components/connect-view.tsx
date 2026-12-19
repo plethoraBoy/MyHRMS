@@ -193,9 +193,8 @@ export function ConnectView() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
-        eyebrow="Encrypted workspace"
         title="Connect"
-        description="End-to-end encrypted mail and chat. The server stores ciphertext only — content is encrypted on your device before sending."
+        description="End-to-end encrypted mail and chat. Content is encrypted on your device; the server stores ciphertext only."
         actions={
           <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openNewConversation}>
             New conversation
@@ -214,7 +213,7 @@ export function ConnectView() {
               <p className="mt-0.5 max-w-2xl text-body-2-regular text-text-secondary">
                 Connect creates a device key pair in this browser. The private key never leaves the
                 device; only the public key is registered with the server. Clearing this
-                browser&apos;s storage removes access to past messages on this device — there is no
+                browser&apos;s storage removes access to past messages on this device. There is no
                 server-side recovery.
               </p>
             </div>
@@ -830,7 +829,7 @@ function Thread({
               className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center"
               icon={RiInboxLine}
               title="No messages yet"
-              body="Say hello — everything you send is encrypted before it leaves this device."
+              body="Say hello. Everything you send is encrypted before it leaves this device."
             />
           ) : (
             rows.map((msg, index) => {
@@ -916,7 +915,7 @@ function Thread({
           rows={2}
           autoResize
           maxRows={6}
-          placeholder="Write a message — it is encrypted before it leaves this device."
+          placeholder="Write a message. It is encrypted before it leaves this device."
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <input
@@ -1109,7 +1108,7 @@ function Details({
       <div className="relative min-h-0 flex-1">
         <div onScroll={detailsFade.onScroll} className="flex h-full flex-col gap-5 overflow-y-auto overscroll-contain p-4">
           <section>
-            <h3 className="text-caption-1-semibold tracking-wide text-text-tertiary uppercase">About</h3>
+            <h3 className="text-caption-1-semibold text-text-tertiary">About</h3>
             <dl className="mt-2 flex flex-col gap-2">
               {conversation.kind === "group" && (
                 <div className="flex items-center justify-between gap-3">
@@ -1151,7 +1150,7 @@ function Details({
 
           <section>
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-caption-1-semibold tracking-wide text-text-tertiary uppercase">Members</h3>
+              <h3 className="text-caption-1-semibold text-text-tertiary">Members</h3>
               {canManage && (
                 <Button
                   variant="ghost"
@@ -1225,7 +1224,7 @@ function Details({
           </section>
 
           <section>
-            <h3 className="text-caption-1-semibold tracking-wide text-text-tertiary uppercase">
+            <h3 className="text-caption-1-semibold text-text-tertiary">
               Shared encrypted files
             </h3>
             {attachments.isPending ? (

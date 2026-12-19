@@ -82,6 +82,8 @@ export interface NavItem {
   /** Module code that must be enabled for the tenant (e.g. "school_health").
    * Checked against the tenant's enabled modules from the platform control plane. */
   module?: string;
+  /** Restrict the page to specific tenant slugs (customer-specific surfaces). */
+  tenantSlugs?: string[];
 }
 
 /** Roles that manage people/workforce data; plain employees never see HR pages. */
@@ -125,9 +127,12 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   {
     label: "Workspace",
     items: [
+      { href: "/crm", label: "CRM", icon: RiBriefcaseLine, tenantOnly: true },
       { href: "/servicedesk", label: "Service Desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView, tenantOnly: true },
       { href: "/connect", label: "Connect", icon: RiMessage3Line, permission: PERMISSIONS.connectUse, tenantOnly: true },
       { href: "/assets", label: "Assets", icon: RiComputerLine, permission: PERMISSIONS.assetView, tenantOnly: true },
+      { href: "/warehouse", label: "Warehouse", icon: RiStackLine, tenantOnly: true, tenantSlugs: ["dorcas"] },
+      { href: "/health-samples", label: "Health Samples", icon: RiHeartPulseLine, tenantOnly: true, tenantSlugs: ["dorcas"] },
       { href: "/documents", label: "Documents", icon: RiFileTextLine, permission: PERMISSIONS.documentsView, tenantOnly: true },
       { href: "/forms", label: "Forms", icon: RiInputField, permission: PERMISSIONS.documentsView, tenantOnly: true },
       { href: "/reports", label: "Reports", icon: RiBarChartLine, permission: PERMISSIONS.reportsExport, tenantOnly: true },
@@ -312,6 +317,7 @@ export function visibleSections(
         (!item.roles || item.roles.some((role) => roles.includes(role))) &&
         (!item.platformOnly || isPlatformWorkspace(tenantSlug)) &&
         (!item.tenantOnly || !isPlatformWorkspace(tenantSlug)) &&
+        (!item.tenantSlugs || (tenantSlug !== undefined && item.tenantSlugs.includes(tenantSlug))) &&
         (!item.module || !enabledModules || enabledModules.includes(item.module)),
     ),
   })).filter((section) => section.items.length > 0);
@@ -334,6 +340,7 @@ export function visibleSectionsForWorkspace(
       items: section.items.filter(
         (item) =>
           !item.platformOnly &&
+          (!item.tenantSlugs || (tenantSlug !== undefined && item.tenantSlugs.includes(tenantSlug))) &&
           (!item.permission || hasPermission(previewPermissions, item.permission)),
       ),
     })).filter((section) => section.items.length > 0);
@@ -347,6 +354,7 @@ export function visibleSectionsForWorkspace(
             (!item.roles || item.roles.some((role) => roles.includes(role))) &&
             (!item.platformOnly || isPlatformWorkspace(tenantSlug)) &&
             (!item.tenantOnly || !isPlatformWorkspace(tenantSlug)) &&
+            (!item.tenantSlugs || (tenantSlug !== undefined && item.tenantSlugs.includes(tenantSlug))) &&
             (!item.module || !enabledModules || enabledModules.includes(item.module)),
         ),
       })).filter((section) => section.items.length > 0)

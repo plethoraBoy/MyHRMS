@@ -10,9 +10,10 @@ import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
@@ -253,6 +254,18 @@ export function ServiceDeskView() {
             rows={tickets.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={tickets.isLoading}
+            error={
+              tickets.isError ? (
+                <ErrorState
+                  title="Unable to load tickets"
+                  retry={
+                    <Button variant="secondary" size="small" onClick={() => void tickets.refetch()}>
+                      Try again
+                    </Button>
+                  }
+                />
+              ) : undefined
+            }
             empty={<EmptyState icon={RiQuestionAnswerLine} title="No tickets" body="When you need HR, raise a ticket and track it here." />}
             toolbar={
               <div className="flex flex-wrap items-end gap-2">
@@ -289,6 +302,18 @@ export function ServiceDeskView() {
               rows={categories.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={categories.isLoading}
+              error={
+                categories.isError ? (
+                  <ErrorState
+                    title="Unable to load categories"
+                    retry={
+                      <Button variant="secondary" size="small" onClick={() => void categories.refetch()}>
+                        Try again
+                      </Button>
+                    }
+                  />
+                ) : undefined
+              }
               empty={<EmptyState icon={RiQuestionAnswerLine} title="No categories" body="Categories route tickets to the right HR team." />}
               toolbar={
                 <div className="flex flex-wrap items-end gap-2">
@@ -313,7 +338,20 @@ export function ServiceDeskView() {
           />
           <ModalBody className="flex flex-col gap-4 py-2">
             {ticketDetail.isLoading ? (
-              <p className="text-body-2-regular text-text-secondary">Loading…</p>
+              <div className="flex flex-col gap-3" aria-busy="true">
+                <Skeleton shape="text" className="w-1/2" />
+                <Skeleton shape="text" className="w-2/3" />
+                <Skeleton shape="text" className="w-1/3" />
+              </div>
+            ) : ticketDetail.isError ? (
+              <ErrorState
+                title="Unable to load this ticket"
+                retry={
+                  <Button variant="secondary" size="small" onClick={() => void ticketDetail.refetch()}>
+                    Try again
+                  </Button>
+                }
+              />
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2">

@@ -18,6 +18,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@works
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { toast } from "@workspace/ui/components/base/toast/toast";
+import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import {
@@ -212,7 +213,7 @@ export function CalendarView() {
     }
     if (failures.length > 0) {
       toast.error(
-        `Could not fetch ${failures.length} feed(s). Some providers block browser requests — use “Import .ics” instead.`,
+        `Could not fetch ${failures.length} feed(s). Some providers block browser requests. Use “Import .ics” instead.`,
       );
     }
   };
@@ -284,7 +285,7 @@ export function CalendarView() {
 
       {(applications.isError || compliance.isError) && (
         <p role="alert" className="text-body-2-medium text-text-error-primary">
-          Some HRMS sources could not be loaded — showing what is available. External and local events still work.
+          Some HRMS sources could not be loaded. Showing what is available. External and local events still work.
         </p>
       )}
 
@@ -315,7 +316,7 @@ export function CalendarView() {
 
       <SectionCard
         title="External calendars (Google, Apple, Outlook)"
-        description="Subscribe with an iCal (.ics) feed address. In Google Calendar: Settings → Integrate calendar → copy the “Secret address”. Treat it like a password — anyone with it can read your calendar. If a provider blocks the browser fetch, export an .ics file from it and use “Import .ics” above."
+        description="Subscribe with an iCal (.ics) feed address. In Google Calendar: Settings → Integrate calendar → copy the “Secret address”. Treat it like a password. Anyone with it can read your calendar. If a provider blocks the browser fetch, export an .ics file from it and use “Import .ics” above."
       >
         <div className="flex flex-col gap-4 p-5 pt-4">
           <div className="flex flex-wrap items-end gap-3">
@@ -342,7 +343,11 @@ export function CalendarView() {
             </Button>
           </div>
           {feedUrls.length === 0 ? (
-            <p className="text-body-2-regular text-text-secondary">No feeds yet. Events you import or create on this device stay in this browser.</p>
+            <EmptyState
+              icon={RiCalendarLine}
+              title="No feeds yet"
+              body="Add an iCal address above, or import an .ics file. Events you create on this device stay in this browser."
+            />
           ) : (
             <ul className="flex flex-col gap-2">
               {feedUrls.map((url) => (
@@ -370,7 +375,7 @@ export function CalendarView() {
           <ModalHeader title={selectedDay ? formatDay(selectedDay) : ""} description="Everything scheduled on this day." />
           <ModalBody className="flex flex-col gap-2 py-2">
             {dayEvents.length === 0 ? (
-              <p className="text-body-2-regular text-text-secondary">Nothing scheduled.</p>
+              <p className="text-body-2-regular text-text-secondary">Nothing scheduled. Add an event for this day below.</p>
             ) : (
               dayEvents.map((event) => (
                 <button
@@ -460,7 +465,7 @@ export function CalendarView() {
         onCreate={(event) => {
           setLocalEvents((prev) => [event, ...prev]);
           setCreateOpen(false);
-          toast.success("Event added. It is stored on this device — export it to .ics or Google Calendar to share it.");
+          toast.success("Event added. It is stored on this device. Export it to .ics or Google Calendar to share it.");
         }}
       />
     </div>

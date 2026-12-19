@@ -144,11 +144,18 @@ export function TenantModulesView() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Modules & Add-ons"
-        description={`Modules available to your organization${plan ? ` on the ${plan} plan` : " (no active subscription plan)"}. Platform enablement decides access — requests go to MyHRMSAdmin.`}
+        title="Modules and add-ons"
+        description={`Modules available to your organization${plan ? ` on the ${plan} plan` : " (no active subscription plan)"}. Platform enablement decides access; requests go to MyHRMSAdmin.`}
       />
       {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
 
+      <section className="flex flex-col gap-3">
+        <div className="min-w-0">
+          <h2 className="text-title-3-semibold text-text-primary">Modules</h2>
+          <p className="mt-0.5 text-body-2-regular text-text-secondary">
+            What your plan includes, and what can be requested as an add-on.
+          </p>
+        </div>
       <DataTable
         aria-label="Organization modules"
         columns={columns}
@@ -157,7 +164,15 @@ export function TenantModulesView() {
         isLoading={query.isLoading}
         empty={query.isError ? <ErrorState message={query.error instanceof ApiError ? query.error.message : "Modules could not be loaded."} retry={<Button variant="secondary" size="xs" onClick={() => void query.refetch()}>Retry</Button>} /> : <EmptyState icon={RiApps2Line} title="No modules" body="The module catalogue is empty for this workspace." />}
       />
+      </section>
 
+      <section className="flex flex-col gap-3">
+        <div className="min-w-0">
+          <h2 className="text-title-3-semibold text-text-primary">Features</h2>
+          <p className="mt-0.5 text-body-2-regular text-text-secondary">
+            Feature-level entitlements and any tenant overrides.
+          </p>
+        </div>
       <DataTable
         aria-label="Features"
         columns={featureColumns}
@@ -166,6 +181,7 @@ export function TenantModulesView() {
         isLoading={query.isLoading}
         empty={query.isError ? <ErrorState message="Feature entitlements could not be loaded." retry={<Button variant="secondary" size="xs" onClick={() => void query.refetch()}>Retry</Button>} /> : <EmptyState icon={RiApps2Line} title="No features" body="Feature-level entitlements will appear here." />}
       />
+      </section>
     </div>
   );
 }

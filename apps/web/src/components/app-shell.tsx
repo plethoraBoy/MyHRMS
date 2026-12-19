@@ -128,16 +128,18 @@ function NavList({
         aria-label={collapsed ? label : undefined}
         aria-current={active ? "page" : undefined}
         className={cx(
-          // BoardUI's own sidebar row: selected is a filled accent pill, not
-          // an outlined one. Collapsed, the row is a 36px icon square.
-          "group flex items-center rounded-2lg p-2 text-body-medium outline-none transition-[width,background-color] duration-300 ease-in-out motion-reduce:transition-none",
+          // Reference language: pill-shaped rows; the collapsed rail is a
+          // column of outlined circles, exactly like the CRM sidebar rail.
+          "group flex items-center rounded-full p-2 text-body-medium outline-none transition-[width,background-color] duration-300 ease-in-out motion-reduce:transition-none",
           "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
           // No gap when collapsed: with the label slot at max-w-0, a gap
-          // would push the icon off-center inside the 36px row.
-          collapsed ? "w-9 shrink-0 justify-center gap-0" : "w-full gap-2",
+          // would push the icon off-center inside the 36px circle.
+          collapsed ? "size-9 shrink-0 justify-center gap-0" : "w-full gap-2",
           active
-            ? "bg-linear-to-b from-accent-800 to-accent-900 text-text-white shadow-nav-selected"
-            : "text-text-secondary hover:bg-background-secondary-hover",
+            ? "bg-accent-800 text-text-white"
+            : collapsed
+              ? "border border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover"
+              : "text-text-secondary hover:bg-background-secondary-hover",
         )}
       >
         <Icon
@@ -190,7 +192,7 @@ function NavList({
                 type="button"
                 onClick={() => toggleGroup(section.label)}
                 aria-expanded={open}
-                className="flex h-8 items-center justify-between gap-2 rounded-md px-2.5 text-caption-1-semibold text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                className="flex h-8 items-center justify-between gap-2 rounded-full px-2.5 text-caption-1-semibold text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
               >
                 <span className="truncate">{section.label}</span>
                 <RiArrowDownSLine
@@ -200,7 +202,7 @@ function NavList({
               </button>
             )}
             {open && (
-              <div className={cx("flex flex-col gap-0.5", collapsed && "items-center")}>
+              <div className={cx("flex flex-col gap-0.5", collapsed && "items-center gap-2")}>
                 {section.items.map(renderLink)}
               </div>
             )}
@@ -340,7 +342,7 @@ function TenantPreviewSwitcher({ collapsed = false }: { collapsed?: boolean }) {
 
   if (active) {
     return (
-      <div className="mx-1.5 mt-3 mb-3 flex flex-col gap-2 rounded-xl border border-border-button-default bg-background-secondary-default p-3">
+      <div className="mx-1.5 mt-3 mb-3 flex flex-col gap-2 rounded-2xl border border-border-button-default bg-background-secondary-default p-3">
         <p className="text-caption-1-semibold text-text-tertiary">Tenant preview</p>
         <p className="truncate text-body-2-medium text-text-primary" title={previewTenantName ?? undefined}>
           {previewTenantName}
@@ -372,7 +374,7 @@ function TenantPreviewSwitcher({ collapsed = false }: { collapsed?: boolean }) {
   // Nothing to preview: an empty picker in the sidebar is just noise.
   if (tenants.length === 0) return null;
   return (
-    <div className="mx-1.5 mt-3 mb-3 flex flex-col gap-2 rounded-xl border border-dashed border-border-button-hover p-3">
+    <div className="mx-1.5 mt-3 mb-3 flex flex-col gap-2 rounded-2xl border border-dashed border-border-button-hover p-3">
       <Select
         label="Preview tenant"
         selectedKey={tenantId}
@@ -617,7 +619,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       <aside
         className={cx(
-          "sticky top-3 m-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col overflow-hidden rounded-3xl border border-border-button-white bg-background-secondary-default p-[5px] shadow-sidebar transition-[width] duration-200 ease-out [contain:layout_paint] will-change-[width] lg:flex",
+          "sticky top-3 m-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col overflow-hidden rounded-3xl border border-border-button-white bg-background-secondary-default/70 backdrop-blur-xl p-[5px] shadow-sidebar transition-[width] duration-200 ease-out [contain:layout_paint] will-change-[width] lg:flex",
           collapsed ? "w-[60px]" : "w-[260px]",
         )}
       >
@@ -637,7 +639,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         >
           <div className={cx("flex min-w-0 items-center gap-3", collapsed && "justify-center")}>
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-950 text-body-medium text-text-white">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-950 text-body-medium text-text-white">
               {workspace.charAt(0)}
             </span>
             {!collapsed && (
@@ -659,6 +661,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 variant="secondary"
                 size="xs"
                 iconOnly
+                tabIndex={0}
                 aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
                 leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
                 onClick={toggleSidebar}
@@ -693,10 +696,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 border-b border-separator-border bg-background-primary-default/95 backdrop-blur">
+        <header className="sticky top-0 z-20 bg-background-full/80 backdrop-blur">
           <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-950 text-body-2-medium text-text-white lg:hidden">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-950 text-body-2-medium text-text-white lg:hidden">
                 {workspace.charAt(0)}
               </span>
               <div className="min-w-0">
@@ -720,7 +723,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   aria-label="Open user menu"
                   aria-haspopup="menu"
                   aria-expanded={userMenuOpen}
-                  className="flex items-center gap-2 rounded-lg px-1.5 py-1 outline-none transition-colors hover:bg-background-secondary-default focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                  className="flex items-center gap-2 rounded-full px-1.5 py-1 outline-none transition-colors hover:bg-background-secondary-default focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                 >
                   <Avatar size="md" color="blue" initials={initials(user?.fullName ?? "User")} />
                   <span className="hidden items-center gap-1 sm:flex">
@@ -746,7 +749,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <Link
                       href="/settings"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-body-2-medium text-text-primary outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                      className="flex items-center gap-2.5 rounded-full px-2.5 py-2 text-body-2-medium text-text-primary outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                     >
                       <RiSettings3Line aria-hidden className="size-4 shrink-0 text-text-tertiary" />
                       Account settings
@@ -755,7 +758,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <button
                       type="button"
                       onClick={signOut}
-                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-body-2-medium text-text-primary outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                      className="flex items-center gap-2.5 rounded-full px-2.5 py-2 text-body-2-medium text-text-primary outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                     >
                       <RiLogoutBoxRLine aria-hidden className="size-4 shrink-0 text-text-tertiary" />
                       Sign out

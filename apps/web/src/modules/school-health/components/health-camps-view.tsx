@@ -1,35 +1,34 @@
 "use client";
 import { useAuth } from "@/stores/auth-store";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   RiAddLine,
-  RiCloseLine,
   RiDeleteBinLine,
   RiEditLine,
   RiEyeLine,
-  RiFilter3Line,
   RiStethoscopeLine,
 } from "@/lib/icons";
 
-import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { LinkButton } from "@workspace/ui/components/base/buttons/link-button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
+import { ProgressTrack } from "@workspace/ui/components/base/progress/progress";
 import { formatDate } from "@workspace/shared/format";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import {
   useHealthCamps,
   useReportHealthCamps,
-  useSchools,
 } from "@workspace/api-client/hooks";
 import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
@@ -44,7 +43,7 @@ const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "info" | "n
 
 const STATUS_LABEL: Record<string, string> = {
   scheduled: "Scheduled",
-  in_progress: "In Progress",
+  in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
 };
@@ -61,11 +60,9 @@ export function HealthCampsView() {
   const { data: schoolsData } = useSchoolOptions();
   const schools = schoolsData?.data ?? [];
 
-  const [draftInstitutionId, setDraftInstitutionId] = useState<string | undefined>(undefined);
-  const [draftYearId, setDraftYearId] = useState<string | undefined>(undefined);
-  const [draftStatus, setDraftStatus] = useState("all");
-  const [appliedInstitutionId, setAppliedInstitutionId] = useState<string | undefined>(undefined);
-  const [appliedYearId, setAppliedYearId] = useState<string | undefined>(undefined);
+  const [institutionId, setInstitutionId] = useState<string | undefined>(undefined);
+  const [yearId, setYearId] = useState<string | undefined>(undefined);
+  const [statusFilter, setStatusFilter] = useState("all");
 
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
@@ -74,14 +71,14 @@ export function HealthCampsView() {
   const { data, isLoading, isError, refetch } = useHealthCamps({
     page,
     per_page: perPage,
-    institution_id: appliedInstitutionId,
-    status: draftStatus === "all" ? undefined : draftStatus,
+    institution_id: institutionId,
+    status: statusFilter === "all" ? undefined : statusFilter,
   });
   const total = data?.meta?.total ?? 0;
   const totalPages = Math.max(Math.ceil(total / perPage), 1);
 
   const { data: campReportData } = useReportHealthCamps({
-    institution_id: appliedInstitutionId,
+    institution_id: institutionId,
   });
   const progressByCampId = useMemo(() => {
     const map = new Map<string, { screened: number; total: number }>();
@@ -94,46 +91,35 @@ export function HealthCampsView() {
     return map;
   }, [campReportData]);
 
-  const { data: draftYearsData } = useQuery({
-    queryKey: ["academic-years", draftInstitutionId],
+  const { data: yearsData } = useQuery({
+    queryKey: ["academic-years", institutionId],
     queryFn: () =>
-      api.academicYears({ institution_id: draftInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(draftInstitutionId),
-  });
-  const academicYears = draftYearsData?.data ?? [];
-  const { data: appliedYearsData } = useQuery({
-    queryKey: ["academic-years", appliedInstitutionId],
-    queryFn: () =>
-      api.academicYears({ institution_id: appliedInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(appliedInstitutionId),
+      api.academicYears({ institution_id: institutionId as string, per_page: 100 }),
+    enabled: Boolean(institutionId),
   });
   const yearNameById = useMemo(
-    () => new Map((appliedYearsData?.data ?? []).map((year) => [year.id, year.name])),
-    [appliedYearsData],
+    () => new Map((yearsData?.data ?? []).map((year) => [year.id, year.name])),
+    [yearsData],
   );
   const schoolNameById = useMemo(
     () => new Map(schools.map((school) => [school.id, school.name])),
     [schools],
   );
 
-  const applyFilters = () => {
-    setAppliedInstitutionId(draftInstitutionId);
-    setAppliedYearId(draftYearId);
-    setPage(1);
-  };
+  const filtersActive =
+    Boolean(institutionId) || Boolean(yearId) || statusFilter !== "all" || search.trim() !== "";
+
   const clearFilters = () => {
-    setDraftInstitutionId(undefined);
-    setDraftYearId(undefined);
-    setDraftStatus("all");
-    setAppliedInstitutionId(undefined);
-    setAppliedYearId(undefined);
+    setInstitutionId(undefined);
+    setYearId(undefined);
+    setStatusFilter("all");
     setSearch("");
     setPage(1);
   };
 
   const needle = search.trim().toLowerCase();
   const allRows = (data?.data ?? []).filter(
-    (camp) => !appliedYearId || camp.academic_year_id === appliedYearId,
+    (camp) => !yearId || camp.academic_year_id === yearId,
   );
   const rows = (
     needle
@@ -157,7 +143,7 @@ export function HealthCampsView() {
   const [endTime, setEndTime] = useState("");
   const [location, setLocation] = useState("");
   const [status, setStatus] = useState("scheduled");
-  const [yearId, setYearId] = useState("");
+  const [formYearId, setFormYearId] = useState("");
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
 
@@ -180,7 +166,7 @@ export function HealthCampsView() {
   const openCreate = () => {
     setEditingId(null);
     setViewMode(false);
-    setFormInstitutionId(appliedInstitutionId ?? "");
+    setFormInstitutionId(institutionId ?? "");
     setName("");
     setCode("");
     setCampDate("");
@@ -188,7 +174,7 @@ export function HealthCampsView() {
     setEndTime("");
     setLocation("");
     setStatus("scheduled");
-    setYearId("");
+    setFormYearId("");
     setClassId("");
     setSectionId("");
     setOpen(true);
@@ -205,7 +191,7 @@ export function HealthCampsView() {
     setEndTime(row.end_time ?? "");
     setLocation(row.location ?? "");
     setStatus(row.status ?? "scheduled");
-    setYearId(row.academic_year_id ?? "");
+    setFormYearId(row.academic_year_id ?? "");
     setClassId(row.class_id ?? "");
     setSectionId(row.section_id ?? "");
     setOpen(true);
@@ -223,7 +209,7 @@ export function HealthCampsView() {
         start_time: startTime || undefined,
         end_time: endTime || undefined,
         location: location.trim() || undefined,
-        academic_year_id: yearId || undefined,
+        academic_year_id: formYearId || undefined,
         class_id: classId || undefined,
         section_id: sectionId || undefined,
       };
@@ -261,14 +247,28 @@ export function HealthCampsView() {
     onError: (err: any) => toast.error(err.message ?? "Failed to cancel health camp"),
   });
 
+  const permissions = user?.permissions ?? [];
+  const canManage = permissions.includes(PERMISSIONS.schoolHealthCampsManage);
+
   const columns: DataTableColumn<any>[] = [
     {
-      id: "name", isRowHeader: true,
-      header: "Camp Name",
+      id: "name",
+      isRowHeader: true,
+      header: "Camp",
       cell: (row: any) => (
-        <Button variant="ghost" size="xs" onClick={() => openCamp(row, "view")}>
-          {row.name}
-        </Button>
+        <div className="min-w-0">
+          <LinkButton
+            variant="primary"
+            size="small"
+            onClick={() => openCamp(row, "view")}
+            className="max-w-full truncate text-left"
+          >
+            {row.name}
+          </LinkButton>
+          {row.code ? (
+            <p className="truncate font-mono text-caption-1-regular text-text-tertiary">{row.code}</p>
+          ) : null}
+        </div>
       ),
     },
     {
@@ -276,9 +276,9 @@ export function HealthCampsView() {
       header: "School",
       cell: (row: any) =>
         row.institution_id ? (
-          (schoolNameById.get(row.institution_id) ?? <span className="text-text-tertiary">-</span>)
+          (schoolNameById.get(row.institution_id) ?? <span className="text-text-tertiary">–</span>)
         ) : (
-          <span className="text-text-tertiary">-</span>
+          <span className="text-text-tertiary">–</span>
         ),
     },
     {
@@ -286,18 +286,23 @@ export function HealthCampsView() {
       header: "Year",
       cell: (row: any) =>
         row.academic_year_id ? (
-          (yearNameById.get(row.academic_year_id) ?? <span className="text-text-tertiary">-</span>)
+          (yearNameById.get(row.academic_year_id) ?? <span className="text-text-tertiary">–</span>)
         ) : (
-          <span className="text-text-tertiary">-</span>
+          <span className="text-text-tertiary">–</span>
         ),
     },
     {
-      id: "dates",
-      header: "Dates",
+      id: "date",
+      header: "Date",
       cell: (row: any) => (
         <span className="whitespace-nowrap">
           {formatDate(row.camp_date)}
-          {row.end_time ? ` – ${formatDate(row.camp_date)}` : ""}
+          {row.start_time ? (
+            <span className="block text-caption-1-regular text-text-tertiary">
+              {String(row.start_time).slice(0, 5)}
+              {row.end_time ? `–${String(row.end_time).slice(0, 5)}` : ""}
+            </span>
+          ) : null}
         </span>
       ),
     },
@@ -312,12 +317,7 @@ export function HealthCampsView() {
           totalParticipants > 0 ? Math.round((screened / totalParticipants) * 100) : 0;
         return (
           <span className="flex items-center gap-2">
-            <span className="h-2 w-28 overflow-hidden rounded-full bg-chart-track">
-              <span
-                className="block h-full rounded-full bg-accent-600"
-                style={{ width: `${Math.min(pct, 100)}%` }}
-              />
-            </span>
+            <ProgressTrack percentage={pct} size="sm" className="w-24" />
             <span className="whitespace-nowrap text-caption-1-regular text-text-secondary tabular-nums">
               {screened}/{totalParticipants} ({pct}%)
             </span>
@@ -339,13 +339,13 @@ export function HealthCampsView() {
       header: "Actions",
       cell: (row: any) => (
         <div className="flex items-center justify-end gap-1">
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolHealthCampsView} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolHealthCampsView} fallback={null}>
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEyeLine} aria-label={`View ${row.name}`} title={`View ${row.name}`} onClick={() => openCamp(row, "view")} />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolHealthCampsManage} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolHealthCampsManage} fallback={null}>
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label={`Edit ${row.name}`} title={`Edit ${row.name}`} onClick={() => openCamp(row, "edit")} />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolHealthCampsManage} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolHealthCampsManage} fallback={null}>
             <Button
               variant="ghost"
               size="xs"
@@ -354,6 +354,7 @@ export function HealthCampsView() {
               aria-label={`Cancel ${row.name}`}
               title={`Cancel ${row.name}`}
               className="text-text-error-primary"
+              disabled={row.status === "cancelled" || row.status === "completed"}
               onClick={() => {
                 if (window.confirm("Cancel this health camp?")) cancelMutate.mutate(row.id);
               }}
@@ -365,103 +366,87 @@ export function HealthCampsView() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
-          <RiStethoscopeLine className="size-6 text-accent-600" aria-hidden />
-          Health Camps
-        </h1>
-        <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolHealthCampsManage} fallback={null}>
-          <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
-            New Camp
-          </Button>
-        </PermissionGate>
-      </div>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Health camps"
+        description="Screening camps by institution, with participation and completion."
+        actions={
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolHealthCampsManage} fallback={null}>
+            <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+              New camp
+            </Button>
+          </PermissionGate>
+        }
+      />
 
-      {/* Filters */}
-      <SectionCard className="p-4 sm:p-5">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_1fr_auto]">
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
+      <DataTable
+        aria-label="Health camps"
+        columns={columns}
+        rows={rows}
+        rowId={(row: any) => row.id}
+        isLoading={isLoading}
+        onResetFilters={clearFilters}
+        filtersActive={filtersActive}
+        toolbar={
+          <>
+            <div className="w-full sm:w-52">
+              <Input
+                value={search}
+                onChange={(value: string) => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+                placeholder="Search camps"
+                aria-label="Search camps"
+              />
+            </div>
             <Select
               aria-label="Institution"
-              selectedKey={draftInstitutionId ?? "all"}
+              selectedKey={institutionId ?? "all"}
               onSelectionChange={(key) => {
-                setDraftInstitutionId(key && String(key) !== "all" ? String(key) : undefined);
-                setDraftYearId(undefined);
+                setInstitutionId(key && String(key) !== "all" ? String(key) : undefined);
+                setYearId(undefined);
+                setPage(1);
               }}
-              className="w-full"
+              className="w-44"
             >
-              <SelectItem id="all">All Institutions</SelectItem>
+              <SelectItem id="all">All institutions</SelectItem>
               {schools.map((school) => (
                 <SelectItem key={school.id} id={school.id}>
                   {school.name}
                 </SelectItem>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Academic Year</label>
             <Select
-              aria-label="Academic Year"
-              selectedKey={draftYearId ?? "all"}
-              onSelectionChange={(key) =>
-                setDraftYearId(key && String(key) !== "all" ? String(key) : undefined)
-              }
-              className="w-full"
+              aria-label="Academic year"
+              selectedKey={yearId ?? "all"}
+              onSelectionChange={(key) => setYearId(key && String(key) !== "all" ? String(key) : undefined)}
+              isDisabled={!institutionId}
+              className="w-36"
             >
-              <SelectItem id="all">All Years</SelectItem>
-              {academicYears.map((year) => (
+              <SelectItem id="all">All years</SelectItem>
+              {(yearsData?.data ?? []).map((year) => (
                 <SelectItem key={year.id} id={year.id}>
                   {year.name}
                 </SelectItem>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
             <Select
               aria-label="Status"
-              selectedKey={draftStatus}
-              onSelectionChange={(key) => setDraftStatus(key ? String(key) : "all")}
-              className="w-full"
+              selectedKey={statusFilter}
+              onSelectionChange={(key) => {
+                setStatusFilter(key ? String(key) : "all");
+                setPage(1);
+              }}
+              className="w-36"
             >
-              <SelectItem id="all">All</SelectItem>
+              <SelectItem id="all">All statuses</SelectItem>
               <SelectItem id="scheduled">Scheduled</SelectItem>
-              <SelectItem id="in_progress">In Progress</SelectItem>
+              <SelectItem id="in_progress">In progress</SelectItem>
               <SelectItem id="completed">Completed</SelectItem>
               <SelectItem id="cancelled">Cancelled</SelectItem>
             </Select>
-          </div>
-          <div className="flex items-end gap-2">
-            <Button variant="primary" size="small" leadingIcon={RiFilter3Line} onClick={applyFilters}>
-              Filter
-            </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              onClick={() => {
-                setDraftInstitutionId(undefined);
-                setDraftYearId(undefined);
-                setDraftStatus("all");
-                setAppliedInstitutionId(undefined);
-                setAppliedYearId(undefined);
-                setSearch("");
-                setPage(1);
-              }}
-            >
-              Clear
-            </Button>
-          </div>
-        </div>
-      </SectionCard>
-
-      {/* Table */}
-      <SectionCard className="p-5">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <span className="flex items-center gap-2">
               <Select
                 aria-label="Entries per page"
                 selectedKey={String(perPage)}
@@ -477,170 +462,140 @@ export function HealthCampsView() {
                   </SelectItem>
                 ))}
               </Select>
-              <span className="text-body-2-regular text-text-secondary">entries per page</span>
-            </div>
-            <div className="w-full sm:w-64">
-              <Input
-                value={search}
-                onChange={(value: string) => {
-                  setSearch(value);
-                  setPage(1);
-                }}
-                placeholder="Search camps..."
-                aria-label="Search camps"
-              />
-            </div>
-          </div>
-
-          {isLoading ? (
-            <div className="flex h-64 items-center justify-center text-body-regular text-text-tertiary">
-              Loading…
-            </div>
-          ) : (
-            <DataTable flush
-              aria-label="Health Camps"
-              columns={columns}
-              rows={rows}
-              rowId={(row: any) => row.id}
-              error={isError ? (
-                <ErrorState
-                  title="Could not load health camps"
-                  message="The health camps request failed. Try again."
-                  retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
-                />
-              ) : undefined}
-              empty={<EmptyState title="No health camps" body="Create your first health camp." />}
+            </span>
+          </>
+        }
+        error={
+          isError ? (
+            <ErrorState
+              title="Could not load health camps"
+              message="The health camps request failed. Check your connection and try again."
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void refetch()}>
+                  Try again
+                </Button>
+              }
             />
-          )}
-
+          ) : undefined
+        }
+        empty={
+          <EmptyState
+            icon={RiStethoscopeLine}
+            title={filtersActive ? "No camps match these filters" : "No health camps yet"}
+            body={
+              filtersActive
+                ? "Try a wider filter, or clear them to see everything."
+                : "Schedule the first camp to start screening students in bulk."
+            }
+            action={
+              filtersActive ? (
+                <Button variant="secondary" size="small" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              ) : canManage ? (
+                <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+                  New camp
+                </Button>
+              ) : undefined
+            }
+          />
+        }
+        footer={
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-body-2-regular text-text-secondary">
               {total === 0
-                ? "Showing 0 of 0 entries"
-                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
+                ? "Showing 0 of 0"
+                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total}`}
             </p>
-            <Pagination
-              aria-label="Health camps pages"
-              page={page}
-              totalPages={totalPages}
-              onChange={setPage}
-              className="w-auto"
-            />
+            <Pagination aria-label="Health camps pages" page={page} totalPages={totalPages} onChange={setPage} className="w-auto" />
           </div>
-        </div>
-      </SectionCard>
+        }
+      />
 
       {/* Create / edit / view modal */}
-      <Modal isOpen={open} onOpenChange={setOpen}>
-        <ModalHeader title={viewMode ? "View Health Camp" : editingId ? "Edit Health Camp" : "New Camp"}>
-          <div className="space-y-4">
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
-              <Select
-                aria-label="Institution"
-                selectedKey={formInstitutionId}
-                onSelectionChange={(key) => {
-                  setFormInstitutionId(key ? String(key) : "");
-                  setYearId("");
-                  setClassId("");
-                  setSectionId("");
-                }}
-                className="w-full"
-                isDisabled={viewMode || Boolean(editingId)}
-              >
-                <SelectItem id="">Select institution</SelectItem>
-                {schools.map((school) => (
-                  <SelectItem key={school.id} id={school.id}>
-                    {school.name}
-                  </SelectItem>
-                ))}
-              </Select>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Camp Name *</label>
-                <Input aria-label="Camp Name" value={name} onChange={(v: string) => setName(v)} isDisabled={viewMode} />
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
-                <Input aria-label="Code" value={code} onChange={(v: string) => setCode(v)} isDisabled={viewMode} />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Camp Date *</label>
-              <Input aria-label="Camp Date" value={campDate} onChange={(v: string) => setCampDate(v)} type="date" isDisabled={viewMode} />
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Start Time</label>
-                <Input aria-label="Start Time" value={startTime} onChange={(v: string) => setStartTime(v)} type="time" isDisabled={viewMode} />
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">End Time</label>
-                <Input aria-label="End Time" value={endTime} onChange={(v: string) => setEndTime(v)} type="time" isDisabled={viewMode} />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Location</label>
-              <Input aria-label="Location" value={location} onChange={(v: string) => setLocation(v)} isDisabled={viewMode} />
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Academic Year</label>
-                <Select aria-label="Academic Year" selectedKey={yearId} onSelectionChange={(key) => setYearId(key ? String(key) : "")} className="w-full" isDisabled={viewMode}>
-                  <SelectItem id="">—</SelectItem>
-                  {(formYearsData?.data ?? []).map((year) => (
-                    <SelectItem key={year.id} id={year.id}>{year.name}</SelectItem>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Class</label>
-                <Select
-                  aria-label="Class"
-                  selectedKey={classId}
-                  onSelectionChange={(key) => {
-                    setClassId(key ? String(key) : "");
-                    setSectionId("");
-                  }}
-                  className="w-full"
-                  isDisabled={viewMode}
-                >
-                  <SelectItem id="">—</SelectItem>
-                  {(formClassesData?.data ?? []).map((klass) => (
-                    <SelectItem key={klass.id} id={klass.id}>{klass.name}</SelectItem>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Section</label>
-                <Select aria-label="Section" selectedKey={sectionId} onSelectionChange={(key) => setSectionId(key ? String(key) : "")} className="w-full" isDisabled={viewMode}>
-                  <SelectItem id="">—</SelectItem>
-                  {(formSectionsData?.data ?? []).map((section) => (
-                    <SelectItem key={section.id} id={section.id}>{section.name}</SelectItem>
-                  ))}
-                </Select>
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-              <Select aria-label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key as string)} className="w-full" isDisabled={viewMode}>
-                <SelectItem id="scheduled">Scheduled</SelectItem>
-                <SelectItem id="in_progress">In Progress</SelectItem>
-                <SelectItem id="completed">Completed</SelectItem>
-                <SelectItem id="cancelled">Cancelled</SelectItem>
-              </Select>
-            </div>
+      <Modal isOpen={open} onOpenChange={setOpen} size="lg">
+        <ModalHeader
+          title={viewMode ? "Health camp" : editingId ? "Edit health camp" : "New camp"}
+          description={
+            viewMode
+              ? "Camp details and the students it covers."
+              : "Pick the institution and class, then set the date and time."
+          }
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          <Select
+            label="Institution"
+            selectedKey={formInstitutionId}
+            onSelectionChange={(key) => {
+              setFormInstitutionId(key ? String(key) : "");
+              setFormYearId("");
+              setClassId("");
+              setSectionId("");
+            }}
+            className="w-full"
+            isDisabled={viewMode || Boolean(editingId)}
+          >
+            <SelectItem id="">Select institution</SelectItem>
+            {schools.map((school) => (
+              <SelectItem key={school.id} id={school.id}>
+                {school.name}
+              </SelectItem>
+            ))}
+          </Select>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Camp name" isRequired value={name} onChange={(v: string) => setName(v)} isDisabled={viewMode} />
+            <Input label="Code" value={code} onChange={(v: string) => setCode(v)} isDisabled={viewMode} />
           </div>
-        </ModalHeader>
+          <Input label="Camp date" isRequired value={campDate} onChange={(v: string) => setCampDate(v)} type="date" isDisabled={viewMode} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Start time" value={startTime} onChange={(v: string) => setStartTime(v)} type="time" isDisabled={viewMode} />
+            <Input label="End time" value={endTime} onChange={(v: string) => setEndTime(v)} type="time" isDisabled={viewMode} />
+          </div>
+          <Input label="Location" value={location} onChange={(v: string) => setLocation(v)} isDisabled={viewMode} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Select label="Academic year" selectedKey={formYearId} onSelectionChange={(key) => setFormYearId(key ? String(key) : "")} className="w-full" isDisabled={viewMode}>
+              <SelectItem id="">–</SelectItem>
+              {(formYearsData?.data ?? []).map((year) => (
+                <SelectItem key={year.id} id={year.id}>{year.name}</SelectItem>
+              ))}
+            </Select>
+            <Select
+              label="Class"
+              selectedKey={classId}
+              onSelectionChange={(key) => {
+                setClassId(key ? String(key) : "");
+                setSectionId("");
+              }}
+              className="w-full"
+              isDisabled={viewMode}
+            >
+              <SelectItem id="">–</SelectItem>
+              {(formClassesData?.data ?? []).map((klass) => (
+                <SelectItem key={klass.id} id={klass.id}>{klass.name}</SelectItem>
+              ))}
+            </Select>
+            <Select label="Section" selectedKey={sectionId} onSelectionChange={(key) => setSectionId(key ? String(key) : "")} className="w-full" isDisabled={viewMode}>
+              <SelectItem id="">–</SelectItem>
+              {(formSectionsData?.data ?? []).map((section) => (
+                <SelectItem key={section.id} id={section.id}>{section.name}</SelectItem>
+              ))}
+            </Select>
+          </div>
+          <Select label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key as string)} className="w-full" isDisabled={viewMode}>
+            <SelectItem id="scheduled">Scheduled</SelectItem>
+            <SelectItem id="in_progress">In progress</SelectItem>
+            <SelectItem id="completed">Completed</SelectItem>
+            <SelectItem id="cancelled">Cancelled</SelectItem>
+          </Select>
+        </ModalBody>
         <ModalFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             {viewMode ? "Close" : "Cancel"}
           </Button>
           {viewMode && editingId && (status === "scheduled" || status === "in_progress") && (
-            <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolHealthCampsManage} fallback={null}>
+            <PermissionGate permissions={permissions} require={PERMISSIONS.schoolHealthCampsManage} fallback={null}>
               <Button variant="primary" size="small" onClick={() => completeMutate.mutate(editingId)}>
-                Mark Completed
+                Mark completed
               </Button>
             </PermissionGate>
           )}
@@ -651,7 +606,7 @@ export function HealthCampsView() {
               disabled={!formInstitutionId || !name.trim() || !campDate || saveMutate.isPending}
               onClick={() => saveMutate.mutate()}
             >
-              {editingId ? "Save Changes" : "Create Camp"}
+              {editingId ? "Save changes" : "Create camp"}
             </Button>
           )}
         </ModalFooter>

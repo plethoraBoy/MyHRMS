@@ -9,22 +9,20 @@ import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 import {
   RiAddLine,
-  RiCloseLine,
   RiDeleteBinLine,
   RiEditLine,
   RiEyeLine,
   RiFileExcel2Line,
-  RiFilter3Line,
   RiGraduationCapLine,
   RiListOrdered,
   RiUploadLine,
 } from "@/lib/icons";
 
-import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { LinkButton } from "@workspace/ui/components/base/buttons/link-button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -86,18 +84,12 @@ export function StudentsView() {
   const { data: schoolsData } = useSchoolOptions();
   const schools = schoolsData?.data ?? [];
 
-  // Draft filter selections (committed on Apply) vs applied server filters.
-  const [draftInstitutionId, setDraftInstitutionId] = useState<string | undefined>(undefined);
-  const [draftYearId, setDraftYearId] = useState<string | undefined>(undefined);
-  const [draftClassId, setDraftClassId] = useState<string | undefined>(undefined);
-  const [draftSectionId, setDraftSectionId] = useState<string | undefined>(undefined);
-  const [draftGender, setDraftGender] = useState("all");
-  const [draftStatus, setDraftStatus] = useState("all");
-  const [appliedInstitutionId, setAppliedInstitutionId] = useState<string | undefined>(undefined);
-  const [appliedYearId, setAppliedYearId] = useState<string | undefined>(undefined);
-  const [appliedClassId, setAppliedClassId] = useState<string | undefined>(undefined);
-  const [appliedSectionId, setAppliedSectionId] = useState<string | undefined>(undefined);
-  const [appliedGender, setAppliedGender] = useState("all");
+  const [institutionId, setInstitutionId] = useState<string | undefined>(undefined);
+  const [yearId, setYearId] = useState<string | undefined>(undefined);
+  const [classId, setClassId] = useState<string | undefined>(undefined);
+  const [sectionId, setSectionId] = useState<string | undefined>(undefined);
+  const [gender, setGender] = useState("all");
+  const [status, setStatus] = useState("all");
 
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
@@ -107,12 +99,12 @@ export function StudentsView() {
   const { data, isLoading, isError, refetch } = useStudents({
     page,
     per_page: perPage,
-    institution_id: appliedInstitutionId,
-    class_id: appliedClassId,
-    section_id: appliedSectionId,
-    academic_year_id: appliedYearId,
-    gender: appliedGender === "all" ? undefined : appliedGender,
-    status: draftStatus === "all" ? undefined : draftStatus,
+    institution_id: institutionId,
+    class_id: classId,
+    section_id: sectionId,
+    academic_year_id: yearId,
+    gender: gender === "all" ? undefined : gender,
+    status: status === "all" ? undefined : status,
     search: debouncedSearch.trim() || undefined,
   });
   const { data: allStudentsData } = useStudents({ per_page: 1 });
@@ -120,35 +112,35 @@ export function StudentsView() {
   const filteredTotal = data?.meta?.total ?? 0;
   const totalPages = Math.max(Math.ceil(filteredTotal / perPage), 1);
 
-  // Filter option lists (scoped by the draft institution / class).
-  const { data: draftYearsData } = useQuery({
-    queryKey: ["academic-years", draftInstitutionId],
+  // Filter option lists, scoped by the currently selected institution / class.
+  const { data: yearsData } = useQuery({
+    queryKey: ["academic-years", institutionId],
     queryFn: () =>
-      api.academicYears({ institution_id: draftInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(draftInstitutionId),
+      api.academicYears({ institution_id: institutionId as string, per_page: 100 }),
+    enabled: Boolean(institutionId),
   });
-  const { data: draftClassesData } = useQuery({
-    queryKey: ["classes", draftInstitutionId],
+  const { data: classesData } = useQuery({
+    queryKey: ["classes", institutionId],
     queryFn: () =>
-      api.classes({ institution_id: draftInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(draftInstitutionId),
+      api.classes({ institution_id: institutionId as string, per_page: 100 }),
+    enabled: Boolean(institutionId),
   });
-  const { data: draftSectionsData } = useQuery({
-    queryKey: ["sections", draftClassId],
-    queryFn: () => api.sections({ class_id: draftClassId as string, per_page: 100 }),
-    enabled: Boolean(draftClassId),
+  const { data: sectionsData } = useQuery({
+    queryKey: ["sections", classId],
+    queryFn: () => api.sections({ class_id: classId as string, per_page: 100 }),
+    enabled: Boolean(classId),
   });
-  const academicYears = draftYearsData?.data ?? [];
-  const filterClasses = draftClassesData?.data ?? [];
-  const filterSections = draftSectionsData?.data ?? [];
+  const academicYears = yearsData?.data ?? [];
+  const filterClasses = classesData?.data ?? [];
+  const filterSections = sectionsData?.data ?? [];
 
   // Default the academic year filter to the institution's active year.
   useEffect(() => {
-    if (draftInstitutionId && !draftYearId && academicYears.length > 0) {
+    if (institutionId && !yearId && academicYears.length > 0) {
       const active = academicYears.find((year) => year.is_active) ?? academicYears[0];
-      setDraftYearId(active.id);
+      setYearId(active.id);
     }
-  }, [draftInstitutionId, draftYearId, academicYears]);
+  }, [institutionId, yearId, academicYears]);
 
   const schoolNameById = useMemo(
     () => new Map(schools.map((school) => [school.id, school.name])),
@@ -165,27 +157,22 @@ export function StudentsView() {
 
   const rows = (data?.data ?? []).map((student) => ({ ...student }));
 
-  const applyFilters = () => {
-    setAppliedInstitutionId(draftInstitutionId);
-    setAppliedYearId(draftYearId);
-    setAppliedClassId(draftClassId);
-    setAppliedSectionId(draftSectionId);
-    setAppliedGender(draftGender);
-    setPage(1);
-  };
+  const filtersActive =
+    Boolean(institutionId) ||
+    Boolean(yearId) ||
+    Boolean(classId) ||
+    Boolean(sectionId) ||
+    gender !== "all" ||
+    status !== "all" ||
+    search.trim() !== "";
 
   const clearFilters = () => {
-    setDraftInstitutionId(undefined);
-    setDraftYearId(undefined);
-    setDraftClassId(undefined);
-    setDraftSectionId(undefined);
-    setDraftGender("all");
-    setDraftStatus("all");
-    setAppliedInstitutionId(undefined);
-    setAppliedYearId(undefined);
-    setAppliedClassId(undefined);
-    setAppliedSectionId(undefined);
-    setAppliedGender("all");
+    setInstitutionId(undefined);
+    setYearId(undefined);
+    setClassId(undefined);
+    setSectionId(undefined);
+    setGender("all");
+    setStatus("all");
     setSearch("");
     setPage(1);
   };
@@ -216,7 +203,7 @@ export function StudentsView() {
 
   const openCreate = () => {
     setEditingId(null);
-    setForm({ ...emptyForm, institutionId: appliedInstitutionId ?? "" });
+    setForm({ ...emptyForm, institutionId: institutionId ?? "" });
     setOpen(true);
   };
 
@@ -314,24 +301,27 @@ export function StudentsView() {
     toast.success("Roll numbers generated for the current page (CSV download)");
   };
 
+  const permissions = user?.permissions ?? [];
+
   const columns: DataTableColumn<any>[] = [
     {
-      id: "student_id", isRowHeader: true,
-      header: "Stu. ID",
-      cell: (row: any) => row.student_id || <span className="text-text-tertiary">-</span>,
-    },
-    {
-      id: "name",
-      header: "Name",
+      id: "student_id",
+      isRowHeader: true,
+      header: "Student",
       cell: (row: any) => (
-        <LinkButton
-          variant="primary"
-          size="small"
-          onClick={() => router.push(`/my-work/students/${row.id}`)}
-          className="text-left"
-        >
-          {`${row.first_name} ${row.last_name}`.trim()}
-        </LinkButton>
+        <div className="min-w-0">
+          <LinkButton
+            variant="primary"
+            size="small"
+            onClick={() => router.push(`/my-work/students/${row.id}`)}
+            className="max-w-full truncate text-left"
+          >
+            {`${row.first_name} ${row.last_name}`.trim()}
+          </LinkButton>
+          <p className="font-mono text-caption-1-regular text-text-tertiary">
+            {row.student_id || "No student ID"}
+          </p>
+        </div>
       ),
     },
     {
@@ -339,37 +329,32 @@ export function StudentsView() {
       header: "Institution",
       cell: (row: any) =>
         row.institution_id ? (
-          (schoolNameById.get(row.institution_id) ?? <span className="text-text-tertiary">-</span>)
+          (schoolNameById.get(row.institution_id) ?? <span className="text-text-tertiary">–</span>)
         ) : (
-          <span className="text-text-tertiary">-</span>
+          <span className="text-text-tertiary">–</span>
         ),
     },
     {
       id: "class",
-      header: "Class / Program / Batch",
+      header: "Class",
       cell: (row: any) =>
         row.class_id ? (
-          (classNameById.get(row.class_id) ?? <span className="text-text-tertiary">-</span>)
+          (classNameById.get(row.class_id) ?? <span className="text-text-tertiary">–</span>)
         ) : (
-          <span className="text-text-tertiary">-</span>
+          <span className="text-text-tertiary">–</span>
         ),
     },
     {
       id: "section",
-      header: "Section / Semester",
+      header: "Section",
       cell: (row: any) =>
         row.section_id ? (
-          (sectionNameById.get(row.section_id) ?? <span className="text-text-tertiary">-</span>)
+          (sectionNameById.get(row.section_id) ?? <span className="text-text-tertiary">–</span>)
         ) : (
-          <span className="text-text-tertiary">-</span>
+          <span className="text-text-tertiary">–</span>
         ),
     },
-    {
-      id: "roll",
-      header: "Roll",
-      cell: () => <span className="text-text-tertiary">-</span>,
-    },
-    { id: "gender", header: "Gender", cell: (row: any) => row.gender || <span className="text-text-tertiary">-</span> },
+    { id: "gender", header: "Gender", cell: (row: any) => row.gender || <span className="text-text-tertiary">–</span> },
     {
       id: "status",
       header: "Status",
@@ -384,33 +369,36 @@ export function StudentsView() {
       header: "Actions",
       cell: (row: any) => (
         <div className="flex items-center justify-end gap-1">
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolStudentsView} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolStudentsView} fallback={null}>
             <Button
               variant="ghost"
               size="xs"
               iconOnly
               leadingIcon={RiEyeLine}
               aria-label={`View ${row.first_name} ${row.last_name}`}
+              title={`View ${row.first_name} ${row.last_name}`}
               onClick={() => router.push(`/my-work/students/${row.id}`)}
             />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolStudentsUpdate} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolStudentsUpdate} fallback={null}>
             <Button
               variant="ghost"
               size="xs"
               iconOnly
               leadingIcon={RiEditLine}
               aria-label={`Edit ${row.first_name} ${row.last_name}`}
+              title={`Edit ${row.first_name} ${row.last_name}`}
               onClick={() => openEdit(row)}
             />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolStudentsArchive} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolStudentsArchive} fallback={null}>
             <Button
               variant="ghost"
               size="xs"
               iconOnly
               leadingIcon={RiDeleteBinLine}
               aria-label={`Archive ${row.first_name} ${row.last_name}`}
+              title={`Archive ${row.first_name} ${row.last_name}`}
               className="text-text-error-primary"
               onClick={() => {
                 if (window.confirm("Archive this student?")) archiveMutate.mutate(row.id);
@@ -423,191 +411,152 @@ export function StudentsView() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
-            <RiGraduationCapLine className="size-6 text-accent-600" aria-hidden />
-            Students
-          </h1>
-          <p className="mt-1 text-body-2-regular text-text-secondary">
-            {registeredTotal.toLocaleString()} total students registered · showing{" "}
-            {filteredTotal.toLocaleString()} filtered
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="small" leadingIcon={RiListOrdered} onClick={downloadRollNumbers}>
-            Bulk Roll Numbers
-          </Button>
-          <Button variant="secondary" size="small" leadingIcon={RiFileExcel2Line} onClick={downloadTemplate}>
-            CSV Template
-          </Button>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolStudentsImport} fallback={null}>
-            <Button
-              variant="secondary"
-              size="small"
-              leadingIcon={RiUploadLine}
-              onClick={() => router.push("/my-work/students/import")}
-            >
-              Bulk Import
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Students"
+        description={`${registeredTotal.toLocaleString()} students registered · ${filteredTotal.toLocaleString()} match the current filters`}
+        actions={
+          <>
+            <Button variant="secondary" size="small" leadingIcon={RiListOrdered} onClick={downloadRollNumbers} disabled={rows.length === 0}>
+              Bulk roll numbers
             </Button>
-          </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolStudentsCreate} fallback={null}>
-            <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
-              Add Student
+            <Button variant="secondary" size="small" leadingIcon={RiFileExcel2Line} onClick={downloadTemplate}>
+              CSV template
             </Button>
-          </PermissionGate>
-        </div>
-      </div>
+            <PermissionGate permissions={permissions} require={PERMISSIONS.schoolStudentsImport} fallback={null}>
+              <Button
+                variant="secondary"
+                size="small"
+                leadingIcon={RiUploadLine}
+                onClick={() => router.push("/my-work/students/import")}
+              >
+                Bulk import
+              </Button>
+            </PermissionGate>
+            <PermissionGate permissions={permissions} require={PERMISSIONS.schoolStudentsCreate} fallback={null}>
+              <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+                Add student
+              </Button>
+            </PermissionGate>
+          </>
+        }
+      />
 
-      {/* Filters */}
-      <SectionCard className="p-4 sm:p-5">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
+      <DataTable
+        aria-label="Students"
+        columns={columns}
+        rows={rows}
+        rowId={(row: any) => row.id}
+        isLoading={isLoading}
+        onResetFilters={clearFilters}
+        filtersActive={filtersActive}
+        toolbar={
+          <>
+            <div className="w-full sm:w-56">
+              <Input
+                value={search}
+                onChange={(value: string) => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+                placeholder="Search name, ID or roll no"
+                aria-label="Search students by name, ID, or roll number"
+              />
+            </div>
             <Select
               aria-label="Institution"
-              selectedKey={draftInstitutionId ?? "all"}
+              selectedKey={institutionId ?? "all"}
               onSelectionChange={(key) => {
-                setDraftInstitutionId(key && String(key) !== "all" ? String(key) : undefined);
-                setDraftYearId(undefined);
-                setDraftClassId(undefined);
-                setDraftSectionId(undefined);
+                setInstitutionId(key && String(key) !== "all" ? String(key) : undefined);
+                setYearId(undefined);
+                setClassId(undefined);
+                setSectionId(undefined);
+                setPage(1);
               }}
-              className="w-full"
+              className="w-44"
             >
-              <SelectItem id="all">All Institutions</SelectItem>
+              <SelectItem id="all">All institutions</SelectItem>
               {schools.map((school) => (
-                <SelectItem key={school.id} id={school.id}>
-                  {school.name}
-                </SelectItem>
+                <SelectItem key={school.id} id={school.id}>{school.name}</SelectItem>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Academic Year</label>
             <Select
-              aria-label="Academic Year"
-              selectedKey={draftYearId ?? "all"}
-              onSelectionChange={(key) =>
-                setDraftYearId(key && String(key) !== "all" ? String(key) : undefined)
-              }
-              className="w-full"
+              aria-label="Academic year"
+              selectedKey={yearId ?? "all"}
+              onSelectionChange={(key) => {
+                setYearId(key && String(key) !== "all" ? String(key) : undefined);
+                setPage(1);
+              }}
+              isDisabled={!institutionId}
+              className="w-36"
             >
-              <SelectItem id="all">All Years</SelectItem>
+              <SelectItem id="all">All years</SelectItem>
               {academicYears.map((year) => (
-                <SelectItem key={year.id} id={year.id}>
-                  {year.name}
-                </SelectItem>
+                <SelectItem key={year.id} id={year.id}>{year.name}</SelectItem>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Class</label>
             <Select
               aria-label="Class"
-              selectedKey={draftClassId ?? "all"}
+              selectedKey={classId ?? "all"}
               onSelectionChange={(key) => {
-                setDraftClassId(key && String(key) !== "all" ? String(key) : undefined);
-                setDraftSectionId(undefined);
+                setClassId(key && String(key) !== "all" ? String(key) : undefined);
+                setSectionId(undefined);
+                setPage(1);
               }}
-              className="w-full"
+              isDisabled={!institutionId}
+              className="w-36"
             >
-              <SelectItem id="all">All Classes</SelectItem>
+              <SelectItem id="all">All classes</SelectItem>
               {filterClasses.map((klass) => (
-                <SelectItem key={klass.id} id={klass.id}>
-                  {klass.name}
-                </SelectItem>
+                <SelectItem key={klass.id} id={klass.id}>{klass.name}</SelectItem>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Section</label>
             <Select
               aria-label="Section"
-              selectedKey={draftSectionId ?? "all"}
-              onSelectionChange={(key) =>
-                setDraftSectionId(key && String(key) !== "all" ? String(key) : undefined)
-              }
-              className="w-full"
+              selectedKey={sectionId ?? "all"}
+              onSelectionChange={(key) => {
+                setSectionId(key && String(key) !== "all" ? String(key) : undefined);
+                setPage(1);
+              }}
+              isDisabled={!classId}
+              className="w-32"
             >
-              <SelectItem id="all">All Sections</SelectItem>
+              <SelectItem id="all">All sections</SelectItem>
               {filterSections.map((section) => (
-                <SelectItem key={section.id} id={section.id}>
-                  {section.name}
-                </SelectItem>
+                <SelectItem key={section.id} id={section.id}>{section.name}</SelectItem>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Gender</label>
             <Select
               aria-label="Gender"
-              selectedKey={draftGender}
-              onSelectionChange={(key) => setDraftGender(key ? String(key) : "all")}
-              className="w-full"
+              selectedKey={gender}
+              onSelectionChange={(key) => {
+                setGender(key ? String(key) : "all");
+                setPage(1);
+              }}
+              className="w-32"
             >
-              <SelectItem id="all">All</SelectItem>
+              <SelectItem id="all">All genders</SelectItem>
               <SelectItem id="male">Male</SelectItem>
               <SelectItem id="female">Female</SelectItem>
               <SelectItem id="other">Other</SelectItem>
               <SelectItem id="prefer_not_to_say">Prefer not to say</SelectItem>
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
             <Select
               aria-label="Status"
-              selectedKey={draftStatus}
-              onSelectionChange={(key) => setDraftStatus(key ? String(key) : "all")}
-              className="w-full"
+              selectedKey={status}
+              onSelectionChange={(key) => {
+                setStatus(key ? String(key) : "all");
+                setPage(1);
+              }}
+              className="w-32"
             >
-              <SelectItem id="all">All</SelectItem>
+              <SelectItem id="all">All statuses</SelectItem>
               <SelectItem id="active">Active</SelectItem>
               <SelectItem id="archived">Archived</SelectItem>
               <SelectItem id="graduated">Graduated</SelectItem>
               <SelectItem id="withdrawn">Withdrawn</SelectItem>
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Search</label>
-            <Input
-              value={search}
-              onChange={(value: string) => {
-                setSearch(value);
-                setPage(1);
-              }}
-              placeholder="Name / ID / Roll No"
-              aria-label="Search students by name, ID, or roll number"
-            />
-          </div>
-        </div>
-        <div className="mt-3 flex items-center gap-2">
-          <Button
-            variant="primary"
-            size="xs"
-            iconOnly
-            leadingIcon={RiFilter3Line}
-            aria-label="Apply filters"
-            onClick={applyFilters}
-          />
-          <Button
-            variant="secondary"
-            size="xs"
-            iconOnly
-            leadingIcon={RiCloseLine}
-            aria-label="Clear filters"
-            onClick={clearFilters}
-          />
-        </div>
-      </SectionCard>
-
-      {/* Table card */}
-      <SectionCard className="p-5">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <span className="flex items-center gap-2">
               <Select
                 aria-label="Entries per page"
                 selectedKey={String(perPage)}
@@ -618,201 +567,152 @@ export function StudentsView() {
                 className="w-20"
               >
                 {[5, 10, 25, 50, 100].map((count) => (
-                  <SelectItem key={count} id={String(count)}>
-                    {count}
-                  </SelectItem>
+                  <SelectItem key={count} id={String(count)}>{count}</SelectItem>
                 ))}
               </Select>
-              <span className="text-body-2-regular text-text-secondary">entries per page</span>
-            </div>
-            <div className="w-full sm:w-64">
-              <Input
-                value={search}
-                onChange={(value: string) => {
-                  setSearch(value);
-                  setPage(1);
-                }}
-                placeholder="Search students..."
-                aria-label="Search students"
-              />
-            </div>
-          </div>
-
-          {isLoading ? (
-            <div className="flex h-64 items-center justify-center text-body-regular text-text-tertiary">
-              Loading…
-            </div>
-          ) : (
-            <DataTable flush
-              aria-label="Students"
-              columns={columns}
-              rows={rows}
-              rowId={(row: any) => row.id}
-              error={isError ? (
-                <ErrorState
-                  title="Could not load students"
-                  message="The students request failed. Try again."
-                  retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
-                />
-              ) : undefined}
-              empty={<EmptyState title="No students" body="Register your first student." />}
+            </span>
+          </>
+        }
+        error={
+          isError ? (
+            <ErrorState
+              title="Could not load students"
+              message="The students request failed. Check your connection and try again."
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void refetch()}>
+                  Try again
+                </Button>
+              }
             />
-          )}
-
+          ) : undefined
+        }
+        empty={
+          <EmptyState
+            icon={RiGraduationCapLine}
+            title={filtersActive ? "No students match these filters" : "No students yet"}
+            body={
+              filtersActive
+                ? "Try a wider filter, or clear them to see everyone."
+                : "Register the first student, or import a list from CSV."
+            }
+            action={
+              filtersActive ? (
+                <Button variant="secondary" size="small" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              ) : (
+                <PermissionGate permissions={permissions} require={PERMISSIONS.schoolStudentsCreate} fallback={null}>
+                  <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+                    Add student
+                  </Button>
+                </PermissionGate>
+              )
+            }
+          />
+        }
+        footer={
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-body-2-regular text-text-secondary">
               {filteredTotal === 0
-                ? "Showing 0 of 0 entries"
-                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, filteredTotal)} of ${filteredTotal} entries`}
+                ? "Showing 0 of 0"
+                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, filteredTotal)} of ${filteredTotal}`}
             </p>
-            <Pagination
-              aria-label="Students pages"
-              page={page}
-              totalPages={totalPages}
-              onChange={setPage}
-              className="w-auto"
-            />
+            <Pagination aria-label="Students pages" page={page} totalPages={totalPages} onChange={setPage} className="w-auto" />
           </div>
-        </div>
-      </SectionCard>
+        }
+      />
 
       {/* Create / edit modal */}
-      <Modal isOpen={open} onOpenChange={setOpen}>
-        <ModalHeader title={editingId ? "Edit Student" : "Add Student"}>
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Student ID *</label>
-                <Input aria-label="Student ID" value={form.studentId} onChange={(v: string) => setField("studentId", v)} isDisabled={Boolean(editingId)} />
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Gender</label>
-                <Select aria-label="Gender" selectedKey={form.gender} onSelectionChange={(key) => setField("gender", key ? String(key) : "")} className="w-full">
-                  <SelectItem id="">—</SelectItem>
-                  <SelectItem id="male">Male</SelectItem>
-                  <SelectItem id="female">Female</SelectItem>
-                  <SelectItem id="other">Other</SelectItem>
-                  <SelectItem id="prefer_not_to_say">Prefer not to say</SelectItem>
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">First Name *</label>
-                <Input aria-label="First Name" value={form.firstName} onChange={(v: string) => setField("firstName", v)} />
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Middle Name</label>
-                <Input aria-label="Middle Name" value={form.middleName} onChange={(v: string) => setField("middleName", v)} />
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Last Name *</label>
-                <Input aria-label="Last Name" value={form.lastName} onChange={(v: string) => setField("lastName", v)} />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
-                <Select
-                  aria-label="Institution"
-                  selectedKey={form.institutionId}
-                  onSelectionChange={(key) => {
-                    setField("institutionId", key ? String(key) : "");
-                    setField("yearId", "");
-                    setField("classId", "");
-                    setField("sectionId", "");
-                  }}
-                  className="w-full"
-                >
-                  <SelectItem id="">—</SelectItem>
-                  {schools.map((school) => (
-                    <SelectItem key={school.id} id={school.id}>
-                      {school.name}
-                    </SelectItem>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Academic Year</label>
-                <Select aria-label="Academic Year" selectedKey={form.yearId} onSelectionChange={(key) => setField("yearId", key ? String(key) : "")} className="w-full">
-                  <SelectItem id="">—</SelectItem>
-                  {(formYearsData?.data ?? []).map((year) => (
-                    <SelectItem key={year.id} id={year.id}>
-                      {year.name}
-                    </SelectItem>
-                  ))}
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Class</label>
-                <Select
-                  aria-label="Class"
-                  selectedKey={form.classId}
-                  onSelectionChange={(key) => {
-                    setField("classId", key ? String(key) : "");
-                    setField("sectionId", "");
-                  }}
-                  className="w-full"
-                >
-                  <SelectItem id="">—</SelectItem>
-                  {(formClassesData?.data ?? []).map((klass) => (
-                    <SelectItem key={klass.id} id={klass.id}>
-                      {klass.name}
-                    </SelectItem>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Section</label>
-                <Select aria-label="Section" selectedKey={form.sectionId} onSelectionChange={(key) => setField("sectionId", key ? String(key) : "")} className="w-full">
-                  <SelectItem id="">—</SelectItem>
-                  {(formSectionsData?.data ?? []).map((section) => (
-                    <SelectItem key={section.id} id={section.id}>
-                      {section.name}
-                    </SelectItem>
-                  ))}
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Date of Birth</label>
-                <Input aria-label="Date of Birth" value={form.dateOfBirth} onChange={(v: string) => setField("dateOfBirth", v)} type="date" />
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Admission Date</label>
-                <Input aria-label="Admission Date" value={form.admissionDate} onChange={(v: string) => setField("admissionDate", v)} type="date" />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Guardian Name</label>
-                <Input aria-label="Guardian Name" value={form.guardianName} onChange={(v: string) => setField("guardianName", v)} />
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Guardian Phone</label>
-                <Input aria-label="Guardian Phone" value={form.guardianPhone} onChange={(v: string) => setField("guardianPhone", v)} />
-              </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Guardian Email</label>
-                <Input aria-label="Guardian Email" value={form.guardianEmail} onChange={(v: string) => setField("guardianEmail", v)} />
-              </div>
-            </div>
-            {editingId && (
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-                <Select aria-label="Status" selectedKey={form.status} onSelectionChange={(key) => setField("status", key ? String(key) : "active")} className="w-full">
-                  <SelectItem id="active">Active</SelectItem>
-                  <SelectItem id="archived">Archived</SelectItem>
-                  <SelectItem id="graduated">Graduated</SelectItem>
-                  <SelectItem id="withdrawn">Withdrawn</SelectItem>
-                </Select>
-              </div>
-            )}
+      <Modal isOpen={open} onOpenChange={setOpen} size="xl">
+        <ModalHeader
+          title={editingId ? "Edit student" : "Add student"}
+          description={
+            editingId
+              ? "Update the student's details, enrolment or guardian contacts."
+              : "Register a student and place them in an institution, year, class and section."
+          }
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Student ID" isRequired value={form.studentId} onChange={(v: string) => setField("studentId", v)} isDisabled={Boolean(editingId)} />
+            <Select label="Gender" selectedKey={form.gender} onSelectionChange={(key) => setField("gender", key ? String(key) : "")} className="w-full">
+              <SelectItem id="">–</SelectItem>
+              <SelectItem id="male">Male</SelectItem>
+              <SelectItem id="female">Female</SelectItem>
+              <SelectItem id="other">Other</SelectItem>
+              <SelectItem id="prefer_not_to_say">Prefer not to say</SelectItem>
+            </Select>
           </div>
-        </ModalHeader>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Input label="First name" isRequired value={form.firstName} onChange={(v: string) => setField("firstName", v)} />
+            <Input label="Middle name" value={form.middleName} onChange={(v: string) => setField("middleName", v)} />
+            <Input label="Last name" isRequired value={form.lastName} onChange={(v: string) => setField("lastName", v)} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Select
+              label="Institution"
+              selectedKey={form.institutionId}
+              onSelectionChange={(key) => {
+                setField("institutionId", key ? String(key) : "");
+                setField("yearId", "");
+                setField("classId", "");
+                setField("sectionId", "");
+              }}
+              className="w-full"
+            >
+              <SelectItem id="">–</SelectItem>
+              {schools.map((school) => (
+                <SelectItem key={school.id} id={school.id}>{school.name}</SelectItem>
+              ))}
+            </Select>
+            <Select label="Academic year" selectedKey={form.yearId} onSelectionChange={(key) => setField("yearId", key ? String(key) : "")} className="w-full">
+              <SelectItem id="">–</SelectItem>
+              {(formYearsData?.data ?? []).map((year) => (
+                <SelectItem key={year.id} id={year.id}>{year.name}</SelectItem>
+              ))}
+            </Select>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Select
+              label="Class"
+              selectedKey={form.classId}
+              onSelectionChange={(key) => {
+                setField("classId", key ? String(key) : "");
+                setField("sectionId", "");
+              }}
+              className="w-full"
+            >
+              <SelectItem id="">–</SelectItem>
+              {(formClassesData?.data ?? []).map((klass) => (
+                <SelectItem key={klass.id} id={klass.id}>{klass.name}</SelectItem>
+              ))}
+            </Select>
+            <Select label="Section" selectedKey={form.sectionId} onSelectionChange={(key) => setField("sectionId", key ? String(key) : "")} className="w-full">
+              <SelectItem id="">–</SelectItem>
+              {(formSectionsData?.data ?? []).map((section) => (
+                <SelectItem key={section.id} id={section.id}>{section.name}</SelectItem>
+              ))}
+            </Select>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Date of birth" value={form.dateOfBirth} onChange={(v: string) => setField("dateOfBirth", v)} type="date" />
+            <Input label="Admission date" value={form.admissionDate} onChange={(v: string) => setField("admissionDate", v)} type="date" />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Input label="Guardian name" value={form.guardianName} onChange={(v: string) => setField("guardianName", v)} />
+            <Input label="Guardian phone" value={form.guardianPhone} onChange={(v: string) => setField("guardianPhone", v)} />
+            <Input label="Guardian email" value={form.guardianEmail} onChange={(v: string) => setField("guardianEmail", v)} />
+          </div>
+          <Input label="Medical alerts" value={form.medicalAlerts} onChange={(v: string) => setField("medicalAlerts", v)} hint="Allergies or conditions staff should know about before treatment." />
+          {editingId && (
+            <Select label="Status" selectedKey={form.status} onSelectionChange={(key) => setField("status", key ? String(key) : "active")} className="w-full">
+              <SelectItem id="active">Active</SelectItem>
+              <SelectItem id="archived">Archived</SelectItem>
+              <SelectItem id="graduated">Graduated</SelectItem>
+              <SelectItem id="withdrawn">Withdrawn</SelectItem>
+            </Select>
+          )}
+        </ModalBody>
         <ModalFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
@@ -828,7 +728,7 @@ export function StudentsView() {
             }
             onClick={() => saveMutate.mutate()}
           >
-            {editingId ? "Save Changes" : "Add Student"}
+            {editingId ? "Save changes" : "Add student"}
           </Button>
         </ModalFooter>
       </Modal>

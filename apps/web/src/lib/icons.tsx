@@ -159,7 +159,9 @@ function createHugeIcon(icon: IconSvgElement): RemixiconComponentType {
         size={size ?? sizeFromClassName(className)}
         color={color}
         strokeWidth={
-          typeof strokeWidth === "string" ? Number(strokeWidth) : strokeWidth
+          typeof strokeWidth === "string"
+            ? Number(strokeWidth)
+            : (strokeWidth ?? 1.5)
         }
       />
     );

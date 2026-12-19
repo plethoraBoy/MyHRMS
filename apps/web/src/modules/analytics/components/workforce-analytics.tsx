@@ -1,19 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { RiCloseLine } from "@/lib/icons";
 
 import { ActivityRings } from "@workspace/ui/components/application/charts/charts/activity-charts";
 import { BarList } from "@workspace/ui/components/application/charts/charts/traffic-charts";
 import { LineChart } from "@workspace/ui/components/application/charts/charts/revenue-charts";
-import { Button } from "@workspace/ui/components/base/buttons/button";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
-import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
 import { useDepartments, useEmployees, useWorkforceAnalytics } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/stores/auth-store";
 import { aggregateWorkforce, mapWorkforceAnalytics } from "../lib/aggregate";
-import { AnalyticsSectionHeader } from "./section-header";
+import { AnalyticsDrilldown, AnalyticsSectionHeader } from "./section-header";
 
 const STATUS_TONE: Record<string, StatusTone> = {
   active: "success",
@@ -184,27 +181,17 @@ function WorkforceAnalyticsBody() {
             }
           />
           {selectedDepartment && (
-            <div className="rounded-3xl border border-border-button-default bg-background-secondary-default p-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-body-medium text-text-primary">
-                  {selectedDepartment}
-                  <span className="ms-2 text-text-tertiary">({drilled.length})</span>
-                </p>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  iconOnly
-                  aria-label="Close department details"
-                  leadingIcon={RiCloseLine}
-                  onClick={() => setSelectedDepartment(null)}
-                />
-              </div>
+            <AnalyticsDrilldown
+              title={selectedDepartment}
+              count={drilled.length}
+              onClose={() => setSelectedDepartment(null)}
+            >
               {drilled.length === 0 ? (
                 <p className="py-4 text-center text-body-2-regular text-text-tertiary">
                   No employees in this department.
                 </p>
               ) : (
-                <ul className="flex max-h-64 flex-col divide-y divide-separator-border overflow-y-auto">
+                <ul className="flex flex-col divide-y divide-separator-border">
                   {drilled.map((employee) => (
                     <li key={employee.id} className="flex items-center justify-between gap-3 py-2">
                       <div className="min-w-0">
@@ -222,7 +209,7 @@ function WorkforceAnalyticsBody() {
                   ))}
                 </ul>
               )}
-            </div>
+            </AnalyticsDrilldown>
           )}
         </div>
         <BarList

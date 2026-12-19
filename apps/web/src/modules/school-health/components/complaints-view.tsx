@@ -6,13 +6,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { RiAddLine, RiDeleteBinLine, RiEditLine, RiListOrdered } from "@/lib/icons";
 
-import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
+import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
@@ -108,8 +109,33 @@ export function ComplaintsView() {
     setOpen(true);
   };
 
+  const permissions = user?.permissions ?? [];
+  const canManage = permissions.includes(PERMISSIONS.schoolComplaintsManage);
+
   const columns: DataTableColumn<any>[] = [
-    { id: "name", isRowHeader: true, header: "Name", cell: (row: any) => row.name },
+    {
+      id: "name",
+      isRowHeader: true,
+      header: "Complaint",
+      cell: (row: any) => (
+        <div className="min-w-0">
+          <p className="truncate font-medium text-text-primary">{row.name}</p>
+          {row.description ? (
+            <p className="truncate text-caption-1-regular text-text-tertiary">{row.description}</p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: "code",
+      header: "Code",
+      cell: (row: any) =>
+        row.code ? (
+          <span className="font-mono text-caption-1-medium text-text-secondary">{row.code}</span>
+        ) : (
+          <span className="text-text-tertiary">–</span>
+        ),
+    },
     {
       id: "status",
       header: "Status",
@@ -124,10 +150,10 @@ export function ComplaintsView() {
       header: "Actions",
       cell: (row: any) => (
         <div className="flex items-center justify-end gap-1">
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolComplaintsManage} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolComplaintsManage} fallback={null}>
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label={`Edit ${row.name}`} title={`Edit ${row.name}`} onClick={() => openEdit(row)} />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolComplaintsManage} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolComplaintsManage} fallback={null}>
             <Button
               variant="ghost"
               size="xs"
@@ -136,6 +162,7 @@ export function ComplaintsView() {
               aria-label={`Deactivate ${row.name}`}
               title={`Deactivate ${row.name}`}
               className="text-text-error-primary"
+              disabled={!row.is_active}
               onClick={() => {
                 if (window.confirm("Deactivate this complaint?")) deactivateMutate.mutate(row.id);
               }}
@@ -147,23 +174,41 @@ export function ComplaintsView() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
-          <RiListOrdered className="size-6 text-accent-600" aria-hidden />
-          Complaint Master
-        </h1>
-        <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolComplaintsManage} fallback={null}>
-          <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
-            Add Complaint
-          </Button>
-        </PermissionGate>
-      </div>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Complaints"
+        description="The complaint categories health staff can pick when logging an OP case."
+        actions={
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolComplaintsManage} fallback={null}>
+            <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+              Add complaint
+            </Button>
+          </PermissionGate>
+        }
+      />
 
-      <SectionCard className="p-5">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+      <DataTable
+        aria-label="Complaints"
+        columns={columns}
+        rows={rows}
+        rowId={(row: any) => row.id}
+        isLoading={isLoading}
+        onResetFilters={search ? () => setSearch("") : undefined}
+        filtersActive={search.trim() !== ""}
+        toolbar={
+          <>
+            <div className="w-full sm:w-64">
+              <Input
+                value={search}
+                onChange={(value: string) => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+                placeholder="Search complaints"
+                aria-label="Search complaints"
+              />
+            </div>
+            <span className="ms-auto flex items-center gap-2">
               <Select
                 aria-label="Entries per page"
                 selectedKey={String(perPage)}
@@ -179,85 +224,73 @@ export function ComplaintsView() {
                   </SelectItem>
                 ))}
               </Select>
-              <span className="text-body-2-regular text-text-secondary">entries per page</span>
-            </div>
-            <div className="w-full sm:w-64">
-              <Input
-                value={search}
-                onChange={(value: string) => {
-                  setSearch(value);
-                  setPage(1);
-                }}
-                placeholder="Search complaints..."
-                aria-label="Search complaints"
-              />
-            </div>
-          </div>
-
-          {isLoading ? (
-            <div className="flex h-64 items-center justify-center text-body-regular text-text-tertiary">
-              Loading…
-            </div>
-          ) : (
-            <DataTable flush
-              aria-label="Complaints"
-              columns={columns}
-              rows={rows}
-              rowId={(row: any) => row.id}
-              error={isError ? (
-                <ErrorState
-                  title="Could not load complaints"
-                  message="The complaints request failed. Try again."
-                  retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
-                />
-              ) : undefined}
-              empty={<EmptyState title="No complaint categories" body="Create your first complaint category." />}
+              <span className="hidden text-body-2-regular text-text-secondary sm:inline">per page</span>
+            </span>
+          </>
+        }
+        error={
+          isError ? (
+            <ErrorState
+              title="Could not load complaints"
+              message="The complaints request failed. Check your connection and try again."
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void refetch()}>
+                  Try again
+                </Button>
+              }
             />
-          )}
-
+          ) : undefined
+        }
+        empty={
+          <EmptyState
+            icon={RiListOrdered}
+            title={search ? "No complaints match your search" : "No complaint categories yet"}
+            body={
+              search
+                ? "Try a different search term, or clear the search."
+                : "Add the conditions staff see most often so OP cases can be categorised."
+            }
+            action={
+              search ? (
+                <Button variant="secondary" size="small" onClick={() => setSearch("")}>
+                  Clear search
+                </Button>
+              ) : canManage ? (
+                <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+                  Add complaint
+                </Button>
+              ) : undefined
+            }
+          />
+        }
+        footer={
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-body-2-regular text-text-secondary">
               {total === 0
-                ? "Showing 0 of 0 entries"
-                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
+                ? "Showing 0 of 0"
+                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total}`}
             </p>
-            <Pagination
-              aria-label="Complaints pages"
-              page={page}
-              totalPages={totalPages}
-              onChange={setPage}
-              className="w-auto"
-            />
+            <Pagination aria-label="Complaints pages" page={page} totalPages={totalPages} onChange={setPage} className="w-auto" />
           </div>
-        </div>
-      </SectionCard>
+        }
+      />
 
       <Modal isOpen={open} onOpenChange={setOpen}>
-        <ModalHeader title={editingId ? "Edit Complaint" : "Add Complaint"}>
-          <div className="space-y-4">
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Name *</label>
-              <Input aria-label="Name" value={name} onChange={(v: string) => setName(v)} placeholder="e.g. Fever" />
-            </div>
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
-              <Input aria-label="Code" value={code} onChange={(v: string) => setCode(v)} placeholder="Auto-generated if blank" />
-            </div>
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Description</label>
-              <Input aria-label="Description" value={description} onChange={(v: string) => setDescription(v)} />
-            </div>
-            {editingId && (
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-                <Select aria-label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "active")} className="w-full">
-                  <SelectItem id="active">Active</SelectItem>
-                  <SelectItem id="inactive">Inactive</SelectItem>
-                </Select>
-              </div>
-            )}
-          </div>
-        </ModalHeader>
+        <ModalHeader
+          title={editingId ? "Edit complaint" : "Add complaint"}
+          description={editingId ? "Update the label, code or status." : "Give the complaint a clear, short name."}
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          <Input label="Name" isRequired value={name} onChange={(v: string) => setName(v)} placeholder="e.g. Fever" />
+          <Input label="Code" value={code} onChange={(v: string) => setCode(v)} placeholder="Auto-generated if blank" hint="A short stable key, like FEVER." />
+          <Textarea label="Description" value={description} onChange={(v: string) => setDescription(v)} rows={3} placeholder="When should staff pick this complaint?" />
+          {editingId && (
+            <Select label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "active")} className="w-full">
+              <SelectItem id="active">Active</SelectItem>
+              <SelectItem id="inactive">Inactive</SelectItem>
+            </Select>
+          )}
+        </ModalBody>
         <ModalFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
@@ -268,7 +301,7 @@ export function ComplaintsView() {
             disabled={!name.trim() || saveMutate.isPending}
             onClick={() => saveMutate.mutate()}
           >
-            {editingId ? "Save Changes" : "Add Complaint"}
+            {editingId ? "Save changes" : "Add complaint"}
           </Button>
         </ModalFooter>
       </Modal>

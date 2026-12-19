@@ -9,7 +9,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/compon
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import type { ProvisioningJobRow } from "@workspace/shared/types";
@@ -26,7 +26,7 @@ export function ProvisioningJobsSection() {
   const retry = useMutation({
     mutationFn: (id: string) => api.retryPlatformProvisioningJob(id),
     onSuccess: () => {
-      toast.success("Provisioning retried successfully.");
+      toast.success("Provisioning retried.");
       setSelected(null);
       queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
@@ -49,7 +49,7 @@ export function ProvisioningJobsSection() {
       header: "Status",
       cell: (row) => (
         <StatusBadge tone={row.status === "succeeded" ? "success" : row.status === "failed" ? "danger" : "warning"}>
-          {row.status}
+          <span className="capitalize">{row.status}</span>
         </StatusBadge>
       ),
     },
@@ -86,6 +86,15 @@ export function ProvisioningJobsSection() {
         <div className="flex flex-col gap-3 p-5">
           <Skeleton shape="text" className="h-10 w-full" />
         </div>
+      ) : jobs.isError ? (
+        <ErrorState
+          message="Provisioning history could not be loaded."
+          retry={
+            <Button variant="secondary" size="small" onClick={() => jobs.refetch()}>
+              Try again
+            </Button>
+          }
+        />
       ) : (
         <DataTable<ProvisioningJobRow>
           flush

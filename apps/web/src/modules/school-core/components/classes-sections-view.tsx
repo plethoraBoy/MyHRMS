@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
-  RiAddLine,
   RiBankLine,
   RiBook2Line,
   RiBuilding2Line,
@@ -20,14 +19,17 @@ import {
   RiTeamLine,
 } from "@/lib/icons";
 
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { Tabs, Tab, TabList } from "@workspace/ui/components/base/tabs/tabs";
+import { PillTab, PillTabList } from "@workspace/ui/components/base/tabs/pill-tab";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
@@ -35,7 +37,6 @@ import { useClasses } from "@workspace/api-client/hooks";
 import { useSchoolOptions } from "@/lib/use-school-options";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { cx } from "@workspace/ui/utils/cx";
 
 type StructureTab = "school" | "college" | "academy";
 type SubTab = "classes" | "sections" | "departments" | "semesters" | "courses" | "batches";
@@ -58,22 +59,9 @@ function SubPill({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={cx(
-        "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-body-2-medium outline-none transition-colors",
-        "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-        active
-          ? "bg-accent-800 text-text-white"
-          : "border border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-      )}
-    >
-      <Icon className="size-4 shrink-0" aria-hidden />
+    <PillTab variant="gray" icon={Icon} isSelected={active} onSelect={onClick}>
       {children}
-    </button>
+    </PillTab>
   );
 }
 
@@ -87,12 +75,8 @@ function MasterEmpty({
   body: string;
 }) {
   return (
-    <SectionCard className="p-10">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <Icon className="size-12 text-text-tertiary" aria-hidden />
-        <p className="text-title-3-semibold text-text-primary">{title}</p>
-        <p className="max-w-md text-body-regular text-text-secondary">{body}</p>
-      </div>
+    <SectionCard bodyClassName="p-0">
+      <EmptyState icon={Icon} title={title} body={body} />
     </SectionCard>
   );
 }
@@ -279,9 +263,12 @@ export function ClassesSectionsView() {
     }
   };
 
+  const permissions = user?.permissions ?? [];
+
   const classColumns: DataTableColumn<any>[] = [
     { id: "name", isRowHeader: true, header: "Name", cell: (row: any) => <span className="font-medium text-text-primary">{row.name}</span> },
-    { id: "order", header: "Order", cell: (row: any) => row.level },
+    { id: "code", header: "Code", cell: (row: any) => row.code || <span className="text-text-tertiary">–</span> },
+    { id: "order", header: "Order", cell: (row: any) => <span className="tabular-nums text-text-secondary">{row.level}</span> },
     {
       id: "status",
       header: "Status",
@@ -296,11 +283,11 @@ export function ClassesSectionsView() {
       header: "Actions",
       cell: (row: any) => (
         <div className="flex items-center justify-end gap-1">
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
-            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label={`Edit ${row.name}`} onClick={() => openEdit(row)} />
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
+            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label={`Edit ${row.name}`} title={`Edit ${row.name}`} onClick={() => openEdit(row)} />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
-            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiDeleteBinLine} aria-label={`Deactivate ${row.name}`} className="text-text-error-primary" onClick={() => deactivate(row)} />
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
+            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiDeleteBinLine} aria-label={`Deactivate ${row.name}`} title={`Deactivate ${row.name}`} className="text-text-error-primary" onClick={() => deactivate(row)} />
           </PermissionGate>
         </div>
       ),
@@ -312,7 +299,7 @@ export function ClassesSectionsView() {
     {
       id: "code",
       header: "Code",
-      cell: (row: any) => row.code || <span className="text-text-tertiary">-</span>,
+      cell: (row: any) => row.code || <span className="text-text-tertiary">–</span>,
     },
     {
       id: "status",
@@ -328,11 +315,11 @@ export function ClassesSectionsView() {
       header: "Actions",
       cell: (row: any) => (
         <div className="flex items-center justify-end gap-1">
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
-            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label={`Edit ${row.name}`} onClick={() => openEdit(row)} />
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
+            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label={`Edit ${row.name}`} title={`Edit ${row.name}`} onClick={() => openEdit(row)} />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
-            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiDeleteBinLine} aria-label={`Deactivate ${row.name}`} className="text-text-error-primary" onClick={() => deactivate(row)} />
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
+            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiDeleteBinLine} aria-label={`Deactivate ${row.name}`} title={`Deactivate ${row.name}`} className="text-text-error-primary" onClick={() => deactivate(row)} />
           </PermissionGate>
         </div>
       ),
@@ -348,144 +335,116 @@ export function ClassesSectionsView() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Institution-type tabs */}
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-separator-border">
-        <div role="tablist" aria-label="Institution type" className="flex items-center gap-6">
-          {TYPE_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = typeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => switchType(tab.id)}
-                className={cx(
-                  "-mb-px flex items-center gap-1.5 border-b-2 pb-2 text-body-medium outline-none transition-colors",
-                  "focus-visible:ring-2 focus-visible:ring-border-focus-ring rounded-sm",
-                  active
-                    ? "border-accent-600 text-accent-600"
-                    : "border-transparent text-text-secondary hover:text-text-primary",
-                )}
-              >
-                <Icon className="size-4 shrink-0" aria-hidden />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-        <Button
-          variant="primary"
-          size="small"
-          leadingIcon={RiLinksLine}
-          className="mb-2"
-          onClick={() => router.push("/my-work/institutions")}
-        >
-          Assign to Institutions
-        </Button>
-      </div>
+      <PageHeader
+        title="Classes & sections"
+        description="Class and section masters for each institution."
+        actions={
+          <Button
+            variant="secondary"
+            size="small"
+            leadingIcon={RiLinksLine}
+            onClick={() => router.push("/my-work/institutions")}
+          >
+            Assign to institutions
+          </Button>
+        }
+      />
+
+      <Tabs
+        selectedKey={typeTab}
+        onSelectionChange={(key) => switchType(String(key) as StructureTab)}
+        aria-label="Institution type"
+      >
+        <TabList>
+          {TYPE_TABS.map((tab) => (
+            <Tab key={tab.id} id={tab.id} icon={tab.icon}>
+              {tab.label}
+            </Tab>
+          ))}
+        </TabList>
+      </Tabs>
 
       {typeTab === "school" && (
         <>
-          {/* Sub-tabs */}
-          <div role="tablist" aria-label="School structure" className="flex flex-wrap items-center gap-2">
+          <PillTabList aria-label="School structure" className="self-start">
             <SubPill active={subTab === "classes"} icon={RiStackLine} onClick={() => { setSubTab("classes"); setPage(1); }}>
               Classes
             </SubPill>
             <SubPill active={subTab === "sections"} icon={RiGridLine} onClick={() => { setSubTab("sections"); setPage(1); }}>
               Sections
             </SubPill>
-          </div>
+          </PillTabList>
 
-          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[380px_1fr]">
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[380px_1fr]">
             {/* Add form card */}
-            <SectionCard className="p-5">
+            <SectionCard
+              title={isClasses ? "Add class" : "Add section"}
+              description={
+                isClasses
+                  ? "Classes are the year groups students are enrolled in."
+                  : "Sections split a class into smaller groups."
+              }
+              bodyClassName="p-5"
+            >
               {isClasses ? (
                 <div className="flex flex-col gap-4">
-                  <h3 className="flex items-center gap-1.5 text-title-3-semibold text-text-primary">
-                    <RiAddLine className="size-4" aria-hidden /> Add Class
-                  </h3>
-                  <div>
-                    <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
-                    <Select
-                      aria-label="Institution"
-                      selectedKey={institutionId ?? ""}
-                      onSelectionChange={(key) => {
-                        setInstitutionId(key ? String(key) : undefined);
-                        setPage(1);
-                      }}
-                      className="w-full"
-                    >
-                      {schools.map((school) => (
-                        <SelectItem key={school.id} id={school.id}>
-                          {school.name}
-                        </SelectItem>
-                      ))}
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Class Name *</label>
-                    <Input aria-label="Class Name" value={className} onChange={(value: string) => setClassName(value)} placeholder="e.g. Class 6" />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Display Order</label>
-                    <Input aria-label="Display Order" value={classLevel} onChange={(value: string) => setClassLevel(value)} type="number" />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
-                    <Input aria-label="Code" value={classCode} onChange={(value: string) => setClassCode(value)} placeholder="e.g. CLS-6" />
-                  </div>
-                  <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
+                  <Select
+                    label="Institution"
+                    selectedKey={institutionId ?? ""}
+                    onSelectionChange={(key) => {
+                      setInstitutionId(key ? String(key) : undefined);
+                      setPage(1);
+                    }}
+                    className="w-full"
+                  >
+                    {schools.map((school) => (
+                      <SelectItem key={school.id} id={school.id}>
+                        {school.name}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                  <Input label="Class name" isRequired value={className} onChange={(value: string) => setClassName(value)} placeholder="e.g. Class 6" />
+                  <Input label="Display order" value={classLevel} onChange={(value: string) => setClassLevel(value)} type="number" />
+                  <Input label="Code" value={classCode} onChange={(value: string) => setClassCode(value)} placeholder="e.g. CLS-6" hint="Generated from the name when left blank." />
+                  <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
                     <Button
                       variant="primary"
                       className="w-full"
                       disabled={!institutionId || !className.trim() || createClassMutate.isPending}
                       onClick={() => createClassMutate.mutate()}
                     >
-                      Add Class
+                      Add class
                     </Button>
                   </PermissionGate>
                 </div>
               ) : (
                 <div className="flex flex-col gap-4">
-                  <h3 className="flex items-center gap-1.5 text-title-3-semibold text-text-primary">
-                    <RiAddLine className="size-4" aria-hidden /> Add Section
-                  </h3>
-                  <div>
-                    <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Class *</label>
-                    <Select
-                      aria-label="Class"
-                      selectedKey={selectedClassId ?? ""}
-                      onSelectionChange={(key) => {
-                        setSelectedClassId(key ? String(key) : undefined);
-                        setPage(1);
-                      }}
-                      className="w-full"
-                    >
-                      {allClasses.map((klass) => (
-                        <SelectItem key={klass.id} id={klass.id}>
-                          {klass.name}
-                        </SelectItem>
-                      ))}
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Section Name *</label>
-                    <Input aria-label="Section Name" value={sectionName} onChange={(value: string) => setSectionName(value)} placeholder="e.g. Section A" />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
-                    <Input aria-label="Code" value={sectionCode} onChange={(value: string) => setSectionCode(value)} placeholder="e.g. A" />
-                  </div>
-                  <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
+                  <Select
+                    label="Class"
+                    isRequired
+                    selectedKey={selectedClassId ?? ""}
+                    onSelectionChange={(key) => {
+                      setSelectedClassId(key ? String(key) : undefined);
+                      setPage(1);
+                    }}
+                    className="w-full"
+                  >
+                    {allClasses.map((klass) => (
+                      <SelectItem key={klass.id} id={klass.id}>
+                        {klass.name}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                  <Input label="Section name" isRequired value={sectionName} onChange={(value: string) => setSectionName(value)} placeholder="e.g. Section A" />
+                  <Input label="Code" value={sectionCode} onChange={(value: string) => setSectionCode(value)} placeholder="e.g. A" hint="Generated from the name when left blank." />
+                  <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
                     <Button
                       variant="primary"
                       className="w-full"
                       disabled={!selectedClassId || !sectionName.trim() || createSectionMutate.isPending}
                       onClick={() => createSectionMutate.mutate()}
                     >
-                      Add Section
+                      Add section
                     </Button>
                   </PermissionGate>
                 </div>
@@ -493,90 +452,111 @@ export function ClassesSectionsView() {
             </SectionCard>
 
             {/* Master table card */}
-            <SectionCard className="p-5">
-              <div className="flex flex-col gap-4">
-                <h3 className="flex items-center gap-2 text-title-3-semibold text-text-primary">
-                  {isClasses ? (
-                    <RiStackLine className="size-5 text-accent-600" aria-hidden />
-                  ) : (
-                    <RiGridLine className="size-5 text-accent-600" aria-hidden />
-                  )}
-                  {isClasses ? "Class Master" : "Section Master"}
-                </h3>
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <Select
-                      aria-label="Entries per page"
-                      selectedKey={String(perPage)}
-                      onSelectionChange={(key) => {
-                        setPerPage(Number(key));
-                        setPage(1);
-                      }}
-                      className="w-20"
-                    >
-                      {[5, 10, 25, 50, 100].map((count) => (
-                        <SelectItem key={count} id={String(count)}>
-                          {count}
-                        </SelectItem>
-                      ))}
-                    </Select>
-                    <span className="text-body-2-regular text-text-secondary">entries per page</span>
-                  </div>
-                  <div className="w-full sm:w-64">
-                    <Input
-                      value={search}
-                      onChange={(value: string) => {
-                        setSearch(value);
-                        setPage(1);
-                      }}
-                      placeholder="Search..."
-                      aria-label={isClasses ? "Search classes" : "Search sections"}
+            <SectionCard
+              title={isClasses ? "Class master" : "Section master"}
+              description={
+                isClasses
+                  ? "Every class in the selected institution."
+                  : "Sections in the selected class."
+              }
+              bodyClassName="p-5"
+            >
+              <DataTable
+                flush
+                aria-label={isClasses ? "Class master" : "Section master"}
+                columns={isClasses ? classColumns : sectionColumns}
+                rows={rows}
+                rowId={(row: any) => row.id}
+                isLoading={masterLoading}
+                onResetFilters={search ? () => setSearch("") : undefined}
+                filtersActive={search.trim() !== ""}
+                toolbar={
+                  <>
+                    <div className="w-full sm:w-56">
+                      <Input
+                        value={search}
+                        onChange={(value: string) => {
+                          setSearch(value);
+                          setPage(1);
+                        }}
+                        placeholder="Search by name or code"
+                        aria-label={isClasses ? "Search classes" : "Search sections"}
+                      />
+                    </div>
+                    <span className="ms-auto flex items-center gap-2">
+                      <Select
+                        aria-label="Entries per page"
+                        selectedKey={String(perPage)}
+                        onSelectionChange={(key) => {
+                          setPerPage(Number(key));
+                          setPage(1);
+                        }}
+                        className="w-20"
+                      >
+                        {[5, 10, 25, 50, 100].map((count) => (
+                          <SelectItem key={count} id={String(count)}>
+                            {count}
+                          </SelectItem>
+                        ))}
+                      </Select>
+                      <span className="hidden text-body-2-regular text-text-secondary sm:inline">per page</span>
+                    </span>
+                  </>
+                }
+                error={
+                  masterError ? (
+                    <ErrorState
+                      title={`Could not load ${isClasses ? "classes" : "sections"}`}
+                      message={`The ${isClasses ? "classes" : "sections"} request failed. Check your connection and try again.`}
+                      retry={
+                        <Button variant="secondary" size="small" onClick={() => void refetchMaster()}>
+                          Try again
+                        </Button>
+                      }
                     />
-                  </div>
-                </div>
-
-                {masterLoading ? (
-                  <div className="flex h-64 items-center justify-center text-body-regular text-text-tertiary">
-                    Loading…
-                  </div>
-                ) : (
-                  <DataTable flush
-                    aria-label={isClasses ? "Class Master" : "Section Master"}
-                    columns={isClasses ? classColumns : sectionColumns}
-                    rows={rows}
-                    rowId={(row: any) => row.id}
-                    error={masterError ? (
-                      <ErrorState
-                        title={`Could not load ${isClasses ? "classes" : "sections"}`}
-                        message={`The ${isClasses ? "classes" : "sections"} request failed. Try again.`}
-                        retry={<Button variant="secondary" size="small" onClick={() => void refetchMaster()}>Try again</Button>}
-                      />
-                    ) : undefined}
-                    empty={
-                      <EmptyState
-                        title={isClasses ? "No classes yet" : "No sections yet"}
-                        body={isClasses ? "Add your first class." : "Add your first section."}
-                      />
+                  ) : undefined
+                }
+                empty={
+                  <EmptyState
+                    icon={isClasses ? RiStackLine : RiGridLine}
+                    title={
+                      search
+                        ? `No ${isClasses ? "classes" : "sections"} match your search`
+                        : isClasses
+                          ? "No classes yet"
+                          : selectedClassId
+                            ? "No sections yet"
+                            : "Choose a class first"
+                    }
+                    body={
+                      search
+                        ? "Try a different search term, or clear the search."
+                        : isClasses
+                          ? "Use the form on the left to add your first class."
+                          : selectedClassId
+                            ? "Use the form on the left to add the first section to this class."
+                            : "Sections belong to a class. Add or pick a class to continue."
+                    }
+                    action={
+                      search ? (
+                        <Button variant="secondary" size="small" onClick={() => setSearch("")}>
+                          Clear search
+                        </Button>
+                      ) : undefined
                     }
                   />
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-body-2-regular text-text-secondary">
-                    {masterTotal === 0
-                      ? "Showing 0 of 0 entries"
-                      : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, masterTotal)} of ${masterTotal} entries`}
-                  </p>
-                  <Pagination
-                    aria-label="Master list pages"
-                    page={page}
-                    totalPages={totalPages}
-                    onChange={setPage}
-                    className="w-auto"
-                  />
-                </div>
-              </div>
+                }
+                footer={
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-body-2-regular text-text-secondary">
+                      {masterTotal === 0
+                        ? "Showing 0 of 0"
+                        : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, masterTotal)} of ${masterTotal}`}
+                    </p>
+                    <Pagination aria-label="Master list pages" page={page} totalPages={totalPages} onChange={setPage} className="w-auto" />
+                  </div>
+                }
+              />
             </SectionCard>
           </div>
         </>
@@ -584,17 +564,17 @@ export function ClassesSectionsView() {
 
       {typeTab === "college" && (
         <>
-          <div role="tablist" aria-label="College structure" className="flex flex-wrap items-center gap-2">
+          <PillTabList aria-label="College structure" className="self-start">
             <SubPill active={subTab === "departments"} icon={RiBankLine} onClick={() => setSubTab("departments")}>
-              Departments & Programs
+              Departments & programs
             </SubPill>
             <SubPill active={subTab === "semesters"} icon={RiCalendarLine} onClick={() => setSubTab("semesters")}>
               Semesters
             </SubPill>
-          </div>
+          </PillTabList>
           <MasterEmpty
             icon={RiBankLine}
-            title={subTab === "departments" ? "Departments & Programs aren't set up yet" : "Semesters aren't set up yet"}
+            title={subTab === "departments" ? "Departments & programs aren't set up yet" : "Semesters aren't set up yet"}
             body="College structure (departments, programs, and semesters) is not part of this workspace's data model yet. School classes and sections are fully available under the School tab."
           />
         </>
@@ -602,14 +582,14 @@ export function ClassesSectionsView() {
 
       {typeTab === "academy" && (
         <>
-          <div role="tablist" aria-label="Academy structure" className="flex flex-wrap items-center gap-2">
+          <PillTabList aria-label="Academy structure" className="self-start">
             <SubPill active={subTab === "courses"} icon={RiBook2Line} onClick={() => setSubTab("courses")}>
               Courses
             </SubPill>
             <SubPill active={subTab === "batches"} icon={RiTeamLine} onClick={() => setSubTab("batches")}>
               Batches
             </SubPill>
-          </div>
+          </PillTabList>
           <MasterEmpty
             icon={RiBook2Line}
             title={subTab === "courses" ? "No courses yet" : "Batches aren't set up yet"}
@@ -620,39 +600,29 @@ export function ClassesSectionsView() {
 
       {/* Edit modal */}
       <Modal isOpen={editOpen} onOpenChange={setEditOpen}>
-        <ModalHeader title={isClasses ? "Edit Class" : "Edit Section"}>
-          <div className="space-y-4">
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Name</label>
-              <Input aria-label="Name" value={editName} onChange={(value: string) => setEditName(value)} />
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Code</label>
-                <Input aria-label="Code" value={editCode} onChange={(value: string) => setEditCode(value)} />
-              </div>
-              {isClasses && (
-                <div>
-                  <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Display Order</label>
-                  <Input aria-label="Display Order" value={editLevel} onChange={(value: string) => setEditLevel(value)} type="number" />
-                </div>
-              )}
-            </div>
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-              <Select aria-label="Status" selectedKey={editStatus} onSelectionChange={(key) => setEditStatus(key as string)} className="w-full">
-                <SelectItem id="active">Active</SelectItem>
-                <SelectItem id="inactive">Inactive</SelectItem>
-              </Select>
-            </div>
+        <ModalHeader
+          title={isClasses ? "Edit class" : "Edit section"}
+          description="Rename the record, fix its code, or take it out of use."
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          <Input label="Name" value={editName} onChange={(value: string) => setEditName(value)} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Code" value={editCode} onChange={(value: string) => setEditCode(value)} />
+            {isClasses && (
+              <Input label="Display order" value={editLevel} onChange={(value: string) => setEditLevel(value)} type="number" />
+            )}
           </div>
-        </ModalHeader>
+          <Select label="Status" selectedKey={editStatus} onSelectionChange={(key) => setEditStatus(key as string)} className="w-full">
+            <SelectItem id="active">Active</SelectItem>
+            <SelectItem id="inactive">Inactive</SelectItem>
+          </Select>
+        </ModalBody>
         <ModalFooter>
           <Button variant="ghost" size="small" onClick={() => setEditOpen(false)}>
             Cancel
           </Button>
-          <Button variant="primary" size="small" onClick={saveEdit}>
-            Save Changes
+          <Button variant="primary" size="small" onClick={saveEdit} disabled={!editName.trim()}>
+            Save changes
           </Button>
         </ModalFooter>
       </Modal>

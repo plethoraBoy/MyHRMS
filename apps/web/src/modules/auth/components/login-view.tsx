@@ -101,7 +101,7 @@ export function LoginView({
           ? error.status === 401
             ? "Invalid credentials, or the account is locked."
             : error.message
-          : "Unable to reach the API. Is the gateway running?";
+          : "Unable to reach the server. Check your connection and try again.";
       setError("root", { message });
     }
   });
@@ -117,8 +117,7 @@ export function LoginView({
         </div>
 
         <div className="max-w-xl">
-          <p className="text-caption-1-semibold text-text-tertiary">Enterprise HRMS</p>
-          <h1 className="mt-4 text-display-3-medium text-text-primary">
+          <h1 className="text-display-3-medium text-text-primary">
             One workforce platform, from hire to exit.
           </h1>
           <p className="mt-5 max-w-md text-body-medium text-text-secondary">
@@ -166,7 +165,7 @@ export function LoginView({
             {errors.root?.message && (
               <p
                 role="alert"
-                className="rounded-xl border border-border-error-default bg-background-primary-default px-3 py-2 text-body-2-medium text-text-error-primary"
+                className="rounded-xl border border-border-error-default bg-background-tertiary-error px-3 py-2 text-body-2-medium text-text-error-primary"
               >
                 {errors.root.message}
               </p>

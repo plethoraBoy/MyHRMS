@@ -44,6 +44,13 @@ export function ModulesPanel({
       <StudioTable
         headers={["Module", "Category", "Service", "Version", "Lifecycle", "APIs", "Features", "Tenants", ""]}
       >
+        {modules.length === 0 && (
+          <tr>
+            <td colSpan={9} className="px-2 py-8 text-center text-body-2-regular text-text-secondary">
+              No modules yet. Create one to start the catalogue.
+            </td>
+          </tr>
+        )}
         {modules.map((row) => (
           <tr key={String(row.code)} className="border-t border-separator-border">
             <td className="p-2">
@@ -114,7 +121,7 @@ export function ModulesPanel({
       {(manifest || manifestError) && (
         <Modal size="lg" aria-label="Module manifest" isOpen onOpenChange={(open) => { if (!open) { setManifest(null); setManifestError(null); } }}>
           <ModalHeader
-            title={manifest ? `Manifest — ${manifest.code}` : "Module manifest"}
+            title={manifest ? `Manifest: ${manifest.code}` : "Module manifest"}
             description="Registry declaration composed from module, API, plan, release and service tables."
           />
           <ModalBody className="py-2">
@@ -158,6 +165,13 @@ export function ApisPanel({
         </Button>
       </div>
       <StudioTable headers={["Method", "Path", "Service", "Module", "Permission", "Status", ""]}>
+        {apis.length === 0 && (
+          <tr>
+            <td colSpan={7} className="px-2 py-8 text-center text-body-2-regular text-text-secondary">
+              No APIs registered yet. Register one to expose a service endpoint.
+            </td>
+          </tr>
+        )}
         {apis.map((row) => (
           <tr key={String(row.id)} className="border-t border-separator-border">
             <td className="p-2 font-medium text-text-primary">{text(row, "method")}</td>

@@ -255,3 +255,55 @@
   --text-caption-2-bold--letter-spacing: 0.2px;
   --text-caption-2-bold--font-weight: 700;
 }
+
+/* ===========================================================================
+ * Reference tracking: the CRM reference sets large type with tight, geometric
+ * tracking. Re-declaring the variables here (last wins) tightens only the big
+ * sizes; body and caption keep their own spacing.
+ * =========================================================================== */
+@theme {
+  --text-large-title-regular--letter-spacing: -0.02em;
+  --text-large-title-medium--letter-spacing: -0.02em;
+  --text-large-title-semibold--letter-spacing: -0.02em;
+  --text-large-title-bold--letter-spacing: -0.02em;
+
+  --text-display-1-regular--letter-spacing: -0.02em;
+  --text-display-1-medium--letter-spacing: -0.02em;
+  --text-display-1-semibold--letter-spacing: -0.02em;
+  --text-display-1-bold--letter-spacing: -0.02em;
+
+  --text-display-2-regular--letter-spacing: -0.02em;
+  --text-display-2-medium--letter-spacing: -0.02em;
+  --text-display-2-semibold--letter-spacing: -0.02em;
+  --text-display-2-bold--letter-spacing: -0.02em;
+
+  --text-display-3-regular--letter-spacing: -0.02em;
+  --text-display-3-medium--letter-spacing: -0.02em;
+  --text-display-3-semibold--letter-spacing: -0.02em;
+  --text-display-3-bold--letter-spacing: -0.02em;
+
+  --text-display-4-regular--letter-spacing: -0.02em;
+  --text-display-4-medium--letter-spacing: -0.02em;
+  --text-display-4-semibold--letter-spacing: -0.02em;
+  --text-display-4-bold--letter-spacing: -0.02em;
+
+  --text-title-1-regular--letter-spacing: -0.015em;
+  --text-title-1-medium--letter-spacing: -0.015em;
+  --text-title-1-semibold--letter-spacing: -0.015em;
+  --text-title-1-bold--letter-spacing: -0.015em;
+
+  --text-title-2-regular--letter-spacing: -0.01em;
+  --text-title-2-medium--letter-spacing: -0.01em;
+  --text-title-2-semibold--letter-spacing: -0.01em;
+  --text-title-2-bold--letter-spacing: -0.01em;
+
+  --text-title-3-regular--letter-spacing: -0.01em;
+  --text-title-3-medium--letter-spacing: -0.01em;
+  --text-title-3-semibold--letter-spacing: -0.01em;
+  --text-title-3-bold--letter-spacing: -0.01em;
+
+  --text-headline-regular--letter-spacing: -0.005em;
+  --text-headline-medium--letter-spacing: -0.005em;
+  --text-headline-semibold--letter-spacing: -0.005em;
+  --text-headline-bold--letter-spacing: -0.005em;
+}

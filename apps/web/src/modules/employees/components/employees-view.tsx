@@ -6,12 +6,14 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseDate, type CalendarDate } from "@internationalized/date";
-import { RiAddLine, RiDownloadLine, RiTeamLine } from "@/lib/icons";
+import { RiAddLine, RiDownloadLine, RiTeamLine, RiUploadLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";
+import { FileUpload } from "@workspace/ui/components/base/file-upload/file-upload";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
 import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
@@ -23,7 +25,7 @@ import { PermissionGate } from "@workspace/ui/components/patterns/permission-gat
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
-import { downloadCsv, humanize, toCsv } from "@workspace/shared/format";
+import { downloadCsv, formatDate, humanize } from "@workspace/shared/format";
 import type { Employee } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useCompanies, useCustomFieldDefinitions, useDepartments, useEmployees } from "@workspace/api-client/hooks";
@@ -41,6 +43,9 @@ const STATUS_TONE: Record<Employee["status"], StatusTone> = {
   suspended: "danger",
   terminated: "neutral",
 };
+
+const sentence = (value: string) =>
+  value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 
 const employeeSchema = z
   .object({
@@ -205,18 +210,19 @@ export function EmployeesView() {
         </div>
       ),
     },
-    { id: "number", header: "Number", cell: (e) => e.employee_number },
+    { id: "number", header: "Number", cell: (e) => <span className="tabular-nums">{e.employee_number}</span> },
     { id: "designation", header: "Designation", cell: (e) => e.designation },
     { id: "department", header: "Department", cell: (e) => departmentName(e.department_id) },
     {
       id: "status",
       header: "Status",
-      cell: (e) => <StatusBadge tone={STATUS_TONE[e.status]}>{e.status}</StatusBadge>,
+      cell: (e) => <StatusBadge tone={STATUS_TONE[e.status]}>{sentence(e.status)}</StatusBadge>,
     },
-    { id: "joined", header: "Joined", cell: (e) => e.joining_date },
+    { id: "joined", header: "Joined", cell: (e) => <span className="whitespace-nowrap">{formatDate(e.joining_date)}</span> },
   ];
 
   const companyItems = companies.data?.data ?? [];
+  const departmentItems = departments.data?.data ?? [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -234,27 +240,40 @@ export function EmployeesView() {
               Export CSV
             </Button>
             <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.employeeCreate}>
-              <ModalTrigger isOpen={importOpen} onOpenChange={setImportOpen}>
-                <Button variant="secondary" size="small" leadingIcon={RiDownloadLine}>
+              <ModalTrigger
+                isOpen={importOpen}
+                onOpenChange={(isOpen) => {
+                  setImportOpen(isOpen);
+                  if (!isOpen) {
+                    setImportFile(null);
+                    setImportResult(null);
+                  }
+                }}
+              >
+                <Button variant="secondary" size="small" leadingIcon={RiUploadLine}>
                   Import CSV
                 </Button>
                 <Modal size="md" aria-label="Import employees">
                   <ModalHeader
                     title="Import employees"
-                    description="CSV columns: employee_number, first_name, last_name, joining_date, designation, company_id (optional: department_id, manager_id, date_of_birth, employment_type, account_email, account_password, account_roles separated by ';'). Rows are validated individually; failures are reported per row."
+                    description="Upload a CSV and every row is validated individually; failures are reported per row."
                   />
                   <ModalBody className="flex flex-col gap-4 py-2">
-                    <input
-                      type="file"
-                      accept=".csv,text/csv"
-                      aria-label="CSV file"
-                      onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
+                    <FileUpload
+                      allowedExtensions={["csv"]}
+                      maxBytes={5 * 1024 * 1024}
+                      onUploadComplete={setImportFile}
                     />
-                    {importFile && (
-                      <p className="text-caption-1-regular text-text-secondary">{importFile.name}</p>
-                    )}
+                    <div className="flex flex-col gap-1">
+                      <p className="text-body-2-medium text-text-primary">Required columns</p>
+                      <p className="text-caption-1-regular text-text-tertiary">
+                        employee_number, first_name, last_name, joining_date, designation, company_id.
+                        Optional: department_id, manager_id, date_of_birth, employment_type, account_email,
+                        account_password, account_roles (separated by “;”).
+                      </p>
+                    </div>
                     {importResult && (
-                      <pre className="whitespace-pre-wrap rounded-xl bg-background-secondary-default p-3 text-caption-1-regular">
+                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-xl bg-background-secondary-default p-3 text-caption-1-regular text-text-secondary">
                         {importResult}
                       </pre>
                     )}
@@ -265,7 +284,7 @@ export function EmployeesView() {
                       disabled={!importFile || importCsv.isPending}
                       onClick={() => importCsv.mutate()}
                     >
-                      {importCsv.isPending ? "Importing…" : "Import"}
+                      {importCsv.isPending ? "Importing…" : importFile ? `Import ${importFile.name}` : "Import"}
                     </Button>
                   </ModalFooter>
                 </Modal>
@@ -303,7 +322,7 @@ export function EmployeesView() {
                         control={control}
                         render={({ field, fieldState }) => (
                           <div className="flex flex-col gap-1">
-                            <span className="text-body-2-medium text-text-secondary">Joining date</span>
+                            <span className="text-body-medium text-text-primary">Joining date</span>
                             <DatePicker
                               aria-label="Joining date"
                               maxValue={parseDate(new Date().toISOString().slice(0, 10))}
@@ -382,7 +401,7 @@ export function EmployeesView() {
                             >
                               <SelectItem id="employee">Employee</SelectItem>
                               <SelectItem id="manager">Manager</SelectItem>
-                              <SelectItem id="hr_manager">HR Manager</SelectItem>
+                              <SelectItem id="hr_manager">HR manager</SelectItem>
                             </Select>
                           )}
                         />
@@ -430,8 +449,12 @@ export function EmployeesView() {
         empty={
           <EmptyState
             icon={RiTeamLine}
-            title="No employees match these filters"
-            body="Clear the filters, or add the first employee to this workspace."
+            title={search || status !== "all" || departmentId !== "all" ? "No employees match these filters" : "No employees yet"}
+            body={
+              search || status !== "all" || departmentId !== "all"
+                ? "Clear the filters to see the full directory."
+                : "Add the first employee to this workspace."
+            }
           />
         }
         toolbar={
@@ -441,6 +464,7 @@ export function EmployeesView() {
               placeholder="Search name or employee number"
               value={search}
               onChange={setSearch}
+              isLoading={employees.isFetching}
               className="w-full sm:w-72"
             />
             <Select
@@ -454,7 +478,7 @@ export function EmployeesView() {
             >
               <SelectItem id="all">All statuses</SelectItem>
               {STATUSES.map((value) => (
-                <SelectItem key={value} id={value}>{value}</SelectItem>
+                <SelectItem key={value} id={value}>{sentence(value)}</SelectItem>
               ))}
             </Select>
             <Select
@@ -467,7 +491,7 @@ export function EmployeesView() {
               }}
             >
               <SelectItem id="all">All departments</SelectItem>
-              {(departments.data?.data ?? []).map((department) => (
+              {departmentItems.map((department) => (
                 <SelectItem key={department.id} id={department.id}>{department.name}</SelectItem>
               ))}
             </Select>
@@ -482,17 +506,20 @@ export function EmployeesView() {
         }}
         filtersActive={search !== "" || status !== "all" || departmentId !== "all"}
         footer={
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-caption-1-regular text-text-tertiary">Page {page}</p>
-            <div className="flex gap-2">
-              <Button variant="secondary" size="small" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
-                Previous
-              </Button>
-              <Button variant="secondary" size="small" disabled={!hasNext} onClick={() => setPage((p) => p + 1)}>
-                Next
-              </Button>
+          (page > 1 || hasNext) && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-caption-1-regular text-text-tertiary">
+                Page {page} · {PER_PAGE} per page
+              </p>
+              <Pagination
+                aria-label="Employee pages"
+                page={page}
+                totalPages={hasNext ? page + 1 : page}
+                onChange={setPage}
+                className="w-auto"
+              />
             </div>
-          </div>
+          )
         }
       />
 
@@ -556,32 +583,46 @@ function CustomFieldsPanel({ employees }: { employees: Employee[] }) {
   const currentValues = valuesQuery.data?.data ?? [];
 
   return (
-    <SectionCard title="Custom fields" description="Tenant-defined employee fields (e.g. badge number, relocation city) beyond the standard record.">
-      <div className="flex flex-col gap-4 p-5 pt-4">
-        <Select
-          label="Employee"
-          selectedKey={employeeId || "none"}
-          onSelectionChange={(key) => {
-            setEmployeeId(String(key) === "none" ? "" : String(key));
-            setValues({});
-          }}
-          className="w-72"
-        >
-          <SelectItem id="none">Select employee</SelectItem>
-          {employees.map((employee) => (
-            <SelectItem key={employee.id} id={employee.id}>
-              {employee.first_name} {employee.last_name}
-            </SelectItem>
-          ))}
-        </Select>
+    <SectionCard
+      title="Custom fields"
+      description="Tenant-defined employee fields (e.g. badge number, relocation city) beyond the standard record."
+    >
+      <div className="flex flex-col gap-5 p-5">
+        <div className="flex flex-wrap items-end gap-3">
+          <Select
+            label="Employee"
+            selectedKey={employeeId || "none"}
+            onSelectionChange={(key) => {
+              setEmployeeId(String(key) === "none" ? "" : String(key));
+              setValues({});
+            }}
+            className="w-full sm:w-72"
+          >
+            <SelectItem id="none">Select employee</SelectItem>
+            {employees.map((employee) => (
+              <SelectItem key={employee.id} id={employee.id}>
+                {employee.first_name} {employee.last_name}
+              </SelectItem>
+            ))}
+          </Select>
+          {employeeId && defs.length > 0 && canUpdate && (
+            <Button variant="primary" size="small" disabled={save.isPending} onClick={() => save.mutate()}>
+              {save.isPending ? "Saving…" : "Save custom fields"}
+            </Button>
+          )}
+        </div>
 
-        {employeeId && defs.length === 0 && (
+        {!employeeId ? (
           <p className="text-body-2-regular text-text-secondary">
-            No custom fields defined yet{canCreate ? " — define one below" : ""}.
+            Pick an employee to view and edit their custom field values.
           </p>
-        )}
-
-        {employeeId && defs.length > 0 && (
+        ) : definitions.isLoading || valuesQuery.isLoading ? (
+          <p className="text-body-2-regular text-text-secondary">Loading fields…</p>
+        ) : defs.length === 0 ? (
+          <p className="text-body-2-regular text-text-secondary">
+            No custom fields defined yet{canCreate ? ". Define one below." : "."}
+          </p>
+        ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {defs.map((def) => {
               const existing = currentValues.find((v) => v.field_key === def.field_key)?.value ?? "";
@@ -592,41 +633,42 @@ function CustomFieldsPanel({ employees }: { employees: Employee[] }) {
                   value={values[def.field_key] ?? existing}
                   onChange={(v) => setValues((prev) => ({ ...prev, [def.field_key]: v }))}
                   placeholder={def.field_type === "select" ? def.options.join(", ") : ""}
+                  isReadOnly={!canUpdate}
                 />
               );
             })}
           </div>
         )}
 
-        {employeeId && defs.length > 0 && canUpdate && (
-          <div>
-            <Button variant="primary" size="small" disabled={save.isPending} onClick={() => save.mutate()}>
-              {save.isPending ? "Saving…" : "Save custom fields"}
-            </Button>
-          </div>
-        )}
-
         {canCreate && (
-          <div className="flex flex-wrap items-end gap-2 border-t border-separator-border pt-4">
-            <Input label="Field key" value={newKey} onChange={setNewKey} placeholder="badge_number" />
-            <Input label="Label" value={newLabel} onChange={setNewLabel} placeholder="Badge number" />
-            <Select label="Type" selectedKey={newType} onSelectionChange={(key) => setNewType(String(key))} className="w-36">
-              <SelectItem id="text">text</SelectItem>
-              <SelectItem id="number">number</SelectItem>
-              <SelectItem id="date">date</SelectItem>
-              <SelectItem id="select">select</SelectItem>
-            </Select>
-            {newType === "select" && (
-              <Input label="Options (comma separated)" value={newOptions} onChange={setNewOptions} placeholder="A, B, C" />
-            )}
-            <Button
-              variant="secondary"
-              size="small"
-              disabled={!newKey.trim() || !newLabel.trim() || defineField.isPending}
-              onClick={() => defineField.mutate()}
-            >
-              {defineField.isPending ? "Defining…" : "Define field"}
-            </Button>
+          <div className="flex flex-col gap-3 border-t border-separator-border pt-5">
+            <div>
+              <p className="text-body-2-semibold text-text-primary">Define a new field</p>
+              <p className="text-caption-1-regular text-text-tertiary">
+                Available on every employee record in this workspace.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <Input label="Field key" value={newKey} onChange={setNewKey} placeholder="badge_number" className="w-full sm:w-44" />
+              <Input label="Label" value={newLabel} onChange={setNewLabel} placeholder="Badge number" className="w-full sm:w-48" />
+              <Select label="Type" selectedKey={newType} onSelectionChange={(key) => setNewType(String(key))} className="w-36">
+                <SelectItem id="text">Text</SelectItem>
+                <SelectItem id="number">Number</SelectItem>
+                <SelectItem id="date">Date</SelectItem>
+                <SelectItem id="select">Select</SelectItem>
+              </Select>
+              {newType === "select" && (
+                <Input label="Options (comma separated)" value={newOptions} onChange={setNewOptions} placeholder="A, B, C" className="w-full sm:w-56" />
+              )}
+              <Button
+                variant="secondary"
+                size="small"
+                disabled={!newKey.trim() || !newLabel.trim() || defineField.isPending}
+                onClick={() => defineField.mutate()}
+              >
+                {defineField.isPending ? "Defining…" : "Define field"}
+              </Button>
+            </div>
           </div>
         )}
 

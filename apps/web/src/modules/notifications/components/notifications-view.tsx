@@ -10,7 +10,7 @@ import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { toast } from "@workspace/ui/components/base/toast/toast";
@@ -35,11 +35,15 @@ export function NotificationsView() {
   const markRead = useMutation({
     mutationFn: (id: string) => api.markNotificationRead(id),
     onSuccess: invalidate,
+    onError: (err) =>
+      toast.error(err instanceof ApiError ? err.message : "Unable to mark the notification as read"),
   });
 
   const markAll = useMutation({
     mutationFn: () => api.markAllNotificationsRead(),
     onSuccess: invalidate,
+    onError: (err) =>
+      toast.error(err instanceof ApiError ? err.message : "Unable to mark all notifications as read"),
   });
 
   return (
@@ -66,6 +70,15 @@ export function NotificationsView() {
             <Skeleton shape="text" className="w-1/2" />
             <Skeleton shape="text" className="w-2/3" />
           </div>
+        ) : notifications.isError ? (
+          <ErrorState
+            message="Notifications could not be loaded."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => notifications.refetch()}>
+                Try again
+              </Button>
+            }
+          />
         ) : items.length === 0 ? (
           <EmptyState
             icon={RiNotification3Line}
@@ -92,7 +105,14 @@ export function NotificationsView() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-body-2-medium text-text-primary">{item.title}</p>
-                    <Chip variant="caption" color="neutral">{item.category}</Chip>
+                    <Chip variant="caption" color="neutral">
+                      <span className="capitalize">{item.category}</span>
+                    </Chip>
+                    {item.read_at === null && (
+                      <Chip variant="caption" color="blue">
+                        Unread
+                      </Chip>
+                    )}
                   </div>
                   <p className="mt-0.5 text-body-2-regular text-text-secondary">{item.body}</p>
                   <p className="mt-1 text-caption-1-regular text-text-tertiary">
@@ -103,6 +123,7 @@ export function NotificationsView() {
                   <Button
                     variant="ghost"
                     size="xs"
+                    aria-label={`Mark ${item.title} as read`}
                     disabled={markRead.isPending}
                     onClick={() => markRead.mutate(item.id)}
                   >
@@ -169,7 +190,7 @@ function NotificationTemplatesPanel() {
       title="Notification templates"
       description="Tenant wording per event (e.g. leave.requested). Placeholders like {days} and {status} fill from the event payload; built-in wording is used when no active template exists."
     >
-      <div className="flex flex-col gap-4 p-5 pt-4">
+      <div className="flex flex-col gap-4 p-5">
         <div className="grid gap-3 md:grid-cols-2">
           <Input label="Event key" value={key} onChange={setKey} placeholder="leave.requested" />
           <Input label="Title" value={title} onChange={setTitle} placeholder="Leave request waiting" />
@@ -184,19 +205,39 @@ function NotificationTemplatesPanel() {
           </Button>
         </div>
         {preview && (
-          <pre className="whitespace-pre-wrap rounded-xl bg-background-secondary-default p-3 text-body-2-regular">{preview}</pre>
+          <pre className="whitespace-pre-wrap rounded-xl bg-background-secondary-default p-3 text-body-2-regular text-text-primary">{preview}</pre>
         )}
         {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-        {rows.length === 0 ? (
-          <p className="text-body-2-regular text-text-secondary">No templates yet — built-in wording applies.</p>
+        {templates.isError ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-body-2-regular text-text-error-primary">
+              Templates could not be loaded.
+            </p>
+            <Button variant="secondary" size="xs" onClick={() => void templates.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : rows.length === 0 ? (
+          <p className="text-body-2-regular text-text-secondary">No templates yet. Built-in wording applies.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {rows.map((row) => (
-              <li key={row.id} className="flex items-center justify-between rounded-xl border border-border-button-default p-3">
-                <span className="text-body-2-regular text-text-primary">
-                  <strong>{row.template_key}</strong> · {row.title} {row.is_active ? "" : "(inactive)"}
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-button-default p-3">
+                <span className="flex min-w-0 flex-wrap items-center gap-2 text-body-2-regular text-text-primary">
+                  <strong className="truncate">{row.template_key}</strong>
+                  <span className="truncate text-text-secondary">{row.title}</span>
+                  <Chip variant="caption" color={row.is_active ? "lime" : "neutral"}>
+                    {row.is_active ? "Active" : "Inactive"}
+                  </Chip>
                 </span>
-                <Button variant="danger" size="xs" leadingIcon={RiDeleteBinLine} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>
+                <Button
+                  variant="danger"
+                  size="xs"
+                  leadingIcon={RiDeleteBinLine}
+                  aria-label={`Delete template ${row.template_key}`}
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(row.id)}
+                >
                   Delete
                 </Button>
               </li>

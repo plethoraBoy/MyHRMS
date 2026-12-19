@@ -67,15 +67,20 @@ export function StudioTable({
     <div className={`overflow-x-auto ${className}`}>
       <table className="w-full text-body-2-regular">
         <thead>
-          <tr className="text-left text-text-tertiary">
+          <tr className="border-b border-separator-border text-left">
             {headers.map((header, index) => (
-              <th key={index} className={index === 0 ? "p-2" : ""}>
+              <th
+                key={index}
+                className="px-2 py-2 text-caption-1-semibold whitespace-nowrap text-text-tertiary"
+              >
                 {header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>{children}</tbody>
+        <tbody className="[&_td]:px-2 [&_td]:py-2 [&_td]:align-middle [&_tr:hover]:bg-background-secondary-default">
+          {children}
+        </tbody>
       </table>
     </div>
   );

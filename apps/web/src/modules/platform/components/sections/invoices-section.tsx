@@ -35,7 +35,7 @@ export function InvoicesSection() {
     onSuccess: () => {
       setForm(EMPTY_INVOICE);
       setError(null);
-      toast.success("Invoice created successfully.");
+      toast.success("Invoice created.");
       invalidate();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create invoice"),
@@ -101,7 +101,7 @@ export function InvoicesSection() {
           }
         />
       ) : rows.length === 0 ? (
-        <EmptyState icon={RiInboxLine} title="No invoices yet" />
+        <EmptyState icon={RiInboxLine} title="No invoices yet" body="Create one below to start the billing ledger." />
       ) : (
         <ul className="divide-y divide-separator-border">
           {rows.map((invoice) => (
@@ -119,14 +119,14 @@ export function InvoicesSection() {
                           : "warning"
                 }
               >
-                {invoice.status}
+                <span className="capitalize">{invoice.status}</span>
               </StatusBadge>
               <div className="min-w-0 flex-1">
                 <Link href={`/platform/billing/invoices/${invoice.id}`} className="block truncate text-body-2-medium text-text-primary hover:underline">
                   {invoice.organisation}
                 </Link>
                 <p className="text-caption-1-regular text-text-tertiary">
-                  {invoice.plan} - {invoice.currency} {invoice.amount} - {invoice.provider}
+                  {invoice.plan} · {invoice.currency} {invoice.amount} · {invoice.provider}
                 </p>
               </div>
               {invoice.status !== "paid" && invoice.status !== "void" && (
@@ -150,7 +150,7 @@ export function InvoicesSection() {
           </p>
         )}
         <Select
-          label="Organisation"
+          label="Organization"
           selectedKey={form.tenant_id || null}
           onSelectionChange={(key) => setForm((s) => ({ ...s, tenant_id: key ? String(key) : "" }))}
         >

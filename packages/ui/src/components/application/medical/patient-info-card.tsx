@@ -34,7 +34,7 @@ export function PatientInfoCard({ className }: { className?: string } = {}) {
   return localize((
     <section
       className={cx(
-        "flex h-[330px] w-full min-w-0 flex-col items-center gap-[15px] rounded-[20px] bg-background-secondary-default px-2.5 pt-6 pb-2.5",
+        "flex h-[330px] w-full min-w-0 flex-col items-center gap-[15px] rounded-3xl bg-background-secondary-default px-2.5 pt-6 pb-2.5",
         className,
       )}
     >

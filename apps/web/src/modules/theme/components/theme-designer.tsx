@@ -6,6 +6,8 @@ import { RiCheckLine, RiClipboardLine, RiRefreshLine } from "@/lib/icons";
 
 import { Accordion, AccordionItem } from "@workspace/ui/components/base/accordion/accordion";
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { ColorWell } from "@workspace/ui/components/base/color-picker/color-picker";
+import { Slider } from "@workspace/ui/components/base/slider/slider";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
@@ -260,23 +262,22 @@ export function ThemeDesigner() {
                     {group.tokens.map((token) => (
                       <div key={token.key} className="flex items-center gap-3">
                         {token.kind === "color" ? (
-                          <input
-                            type="color"
+                          <ColorWell
                             aria-label={`${token.label} color`}
-                            className="size-8 shrink-0 cursor-pointer rounded-lg border border-border-button-default bg-transparent p-0.5"
                             value={values[token.key] ?? token.fallback}
-                            onChange={(event) => apply(token.key, event.target.value)}
+                            onChange={(color) => apply(token.key, color.toString("hex"))}
                           />
                         ) : (
-                          <input
-                            type="range"
+                          <Slider
                             aria-label={`${token.label} radius`}
-                            min={0}
-                            max={40}
+                            thumbLabel={`${token.label} radius`}
+                            minValue={0}
+                            maxValue={40}
                             step={1}
-                            className="w-24 accent-accent-600"
+                            showTooltip={false}
+                            className="w-28"
                             value={parseFloat(values[token.key] ?? token.fallback)}
-                            onChange={(event) => apply(token.key, `${event.target.value}px`)}
+                            onChange={(value) => apply(token.key, `${value}px`)}
                           />
                         )}
                         <div className="min-w-0 flex-1">

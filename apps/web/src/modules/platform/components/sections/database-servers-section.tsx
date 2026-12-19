@@ -84,7 +84,7 @@ export function DatabaseServersSection() {
             </p>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Select label="Organisation" selectedKey={form.tenant_id || null} onSelectionChange={(key) => setForm((s) => ({ ...s, tenant_id: key ? String(key) : "" }))}>
+            <Select label="Organization" selectedKey={form.tenant_id || null} onSelectionChange={(key) => setForm((s) => ({ ...s, tenant_id: key ? String(key) : "" }))}>
               {orgs.map((org) => (
                 <SelectItem key={org.id} id={org.id}>
                   {org.name}
@@ -122,20 +122,24 @@ export function DatabaseServersSection() {
           }
         />
       ) : rows.length === 0 ? (
-        <EmptyState icon={RiDatabase2Line} title="No database servers registered" />
+        <EmptyState
+          icon={RiDatabase2Line}
+          title="No database servers registered"
+          body="Register one to point a tenant at its PostgreSQL server."
+        />
       ) : (
         <ul className="divide-y divide-separator-border">
           {rows.map((server) => (
             <li key={server.tenant_id} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
               <StatusBadge tone={server.status === "active" ? "success" : server.status === "failed" ? "danger" : "warning"}>
-                {server.status}
+                <span className="capitalize">{server.status}</span>
               </StatusBadge>
               <div className="min-w-0 flex-1">
                 <Link href={`/platform/organizations/${server.tenant_id}`} className="block truncate text-body-2-medium text-text-primary hover:underline">
                   {server.organisation}
                 </Link>
                 <p className="text-caption-1-regular text-text-tertiary">
-                  {server.provider} - {server.host}:{server.port}
+                  {server.provider} · {server.host}:{server.port}
                 </p>
               </div>
               <Button

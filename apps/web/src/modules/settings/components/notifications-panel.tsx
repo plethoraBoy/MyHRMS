@@ -108,7 +108,13 @@ export function NotificationsPanel() {
   const save = useMutation({
     mutationFn: (next: NotificationPreferences) => api.updateNotificationPreferences(next),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["notifications", "preferences"] }),
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Unable to save notification preferences"),
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : "Unable to save notification preferences");
+      // Drop the optimistic draft so the switches re-hydrate from the server
+      // instead of showing a value that was never saved.
+      setPrefs(null);
+      void queryClient.invalidateQueries({ queryKey: ["notifications", "preferences"] });
+    },
   });
 
   const update = (next: NotificationPreferences) => {
@@ -160,15 +166,15 @@ export function NotificationsPanel() {
     <div className="flex flex-col gap-4">
       <SectionCard
         title="Channels"
-        description="Choose where each kind of update reaches you. Email, push and Slack delivery are not connected yet — these choices are saved for when a provider is connected; in-app notifications are always delivered."
+        description="Choose where each kind of update reaches you. In-app notifications are always delivered."
         action={
-          <Chip variant="subtle" color="lime">
-            Turned on {on} of {total} notifications
+          <Chip variant="subtle" color="neutral">
+            {on} of {total} turned on
           </Chip>
         }
       >
         {/* shortcut: email/push/Slack senders do not exist yet, so these toggles only persist prefs; wire dispatch when a mailer lands. */}
-        <div className="overflow-x-auto p-5 pt-4">
+        <div className="overflow-x-auto p-5">
           <div className="min-w-[560px]">
             <div className="grid grid-cols-[1fr_repeat(3,88px)] items-center gap-3 border-b border-separator-border pb-2">
               <span className="text-caption-1-semibold text-text-tertiary">Notification</span>
@@ -205,6 +211,10 @@ export function NotificationsPanel() {
               </div>
             ))}
           </div>
+        </div>
+        <div className="mx-5 mb-5 rounded-xl bg-background-secondary-default px-3 py-2 text-caption-1-regular text-text-tertiary">
+          Email, push and Slack delivery are not connected yet. These choices are saved for when a
+          provider is connected.
         </div>
       </SectionCard>
 

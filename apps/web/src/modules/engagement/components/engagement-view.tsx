@@ -11,7 +11,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@works
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
@@ -22,6 +22,25 @@ import { api, ApiError } from "@workspace/api-client/client";
 import { useEmployees, useEngagementSurveys, useRecognitions, useSuccessionPlans } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/stores/auth-store";
+
+/** "ready_now" -> "Ready now". */
+function humanize(value: string): string {
+  const text = value.replaceAll("_", " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function queryError(title: string, retry: () => void) {
+  return (
+    <ErrorState
+      title={title}
+      retry={
+        <Button variant="secondary" size="small" onClick={retry}>
+          Try again
+        </Button>
+      }
+    />
+  );
+}
 
 export function EngagementView() {
   const user = useAuth((state) => state.user);
@@ -150,7 +169,7 @@ export function EngagementView() {
       cell: (row) => employeeName.get(row.receiver_employee_id) ?? row.receiver_employee_id.slice(0, 8),
     },
     { id: "from", header: "From", cell: (row) => employeeName.get(row.giver_employee_id) ?? row.giver_employee_id.slice(0, 8) },
-    { id: "category", header: "Category", cell: (row) => row.category },
+    { id: "category", header: "Category", cell: (row) => humanize(row.category) },
     { id: "message", header: "Message", cell: (row) => row.message },
     { id: "points", header: "Points", cell: (row) => String(row.points) },
     { id: "created", header: "When", cell: (row) => formatDateTime(row.created_at) },
@@ -163,7 +182,7 @@ export function EngagementView() {
       header: "Status",
       cell: (row) => (
         <StatusBadge tone={row.status === "open" ? "success" : "neutral"}>
-          {row.status}
+          {humanize(row.status)}
         </StatusBadge>
       ),
     },
@@ -217,7 +236,7 @@ export function EngagementView() {
       header: "Readiness",
       cell: (row) => (
         <StatusBadge tone={row.readiness === "ready_now" ? "success" : row.readiness === "development_needed" ? "warning" : "info"}>
-          {row.readiness.replaceAll("_", " ")}
+          {humanize(row.readiness)}
         </StatusBadge>
       ),
     },
@@ -228,7 +247,7 @@ export function EngagementView() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Engagement"
-        description="Recognitions, pulse surveys, skills and succession — the people side of performance."
+        description="Recognitions, pulse surveys, skills and succession in one place."
       />
       {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
 
@@ -250,11 +269,11 @@ export function EngagementView() {
                   {employeeSelect("Recognize", receiverId, setReceiverId)}
                   <div className="grid grid-cols-2 gap-3">
                     <Select label="Category" selectedKey={category} onSelectionChange={(key) => setCategory(String(key))}>
-                      <SelectItem id="peer">peer</SelectItem>
-                      <SelectItem id="manager">manager</SelectItem>
-                      <SelectItem id="values">values</SelectItem>
-                      <SelectItem id="milestone">milestone</SelectItem>
-                      <SelectItem id="customer">customer</SelectItem>
+                      <SelectItem id="peer">Peer</SelectItem>
+                      <SelectItem id="manager">Manager</SelectItem>
+                      <SelectItem id="values">Values</SelectItem>
+                      <SelectItem id="milestone">Milestone</SelectItem>
+                      <SelectItem id="customer">Customer</SelectItem>
                     </Select>
                     <Input label="Points" value={points} onChange={setPoints} inputMode="numeric" />
                   </div>
@@ -275,6 +294,7 @@ export function EngagementView() {
             rows={recognitions.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={recognitions.isLoading}
+            error={recognitions.isError ? queryError("Unable to load recognitions", () => void recognitions.refetch()) : undefined}
             empty={<EmptyState icon={RiUserHeartLine} title="No recognitions yet" body="Recognize a colleague's good work to get started." />}
           />
         </TabPanel>
@@ -299,11 +319,25 @@ export function EngagementView() {
               </ModalTrigger>
             </div>
           )}
-          {resultsFor && results.data && (
-            <p className="mb-3 text-body-2-regular text-text-secondary">
-              Results for selected survey: {results.data.data.responses} response(s), average score{" "}
-              {results.data.data.average_score ?? "—"} / 5.
-            </p>
+          {resultsFor && (
+            <div className="mb-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
+              {results.isLoading ? (
+                <p className="text-body-2-regular text-text-secondary">Loading results…</p>
+              ) : results.isError ? (
+                <p className="text-body-2-regular text-text-error-primary">Unable to load results for this survey.</p>
+              ) : results.data ? (
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                  <p className="text-title-2-semibold tabular-nums text-text-primary">
+                    {results.data.data.average_score ?? "—"}
+                    <span className="text-body-2-regular text-text-tertiary"> / 5</span>
+                  </p>
+                  <p className="text-body-2-regular text-text-secondary">average score</p>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    {results.data.data.responses} response{results.data.data.responses === 1 ? "" : "s"}
+                  </p>
+                </div>
+              ) : null}
+            </div>
           )}
           <DataTable
             aria-label="Engagement surveys"
@@ -311,6 +345,7 @@ export function EngagementView() {
             rows={surveys.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={surveys.isLoading}
+            error={surveys.isError ? queryError("Unable to load surveys", () => void surveys.refetch()) : undefined}
             empty={<EmptyState icon={RiUserHeartLine} title="No surveys" body="Pulse surveys will appear here once HR creates them." />}
           />
         </TabPanel>
@@ -340,6 +375,7 @@ export function EngagementView() {
             rows={skills.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={skills.isLoading}
+            error={skills.isError ? queryError("Unable to load skills", () => void skills.refetch()) : undefined}
             empty={
               <EmptyState
                 icon={RiUserHeartLine}
@@ -359,10 +395,10 @@ export function EngagementView() {
               </div>
               <div className="flex flex-wrap items-end gap-2">
                 <Select label="Readiness" selectedKey={readiness} onSelectionChange={(key) => setReadiness(String(key))} className="w-56">
-                  <SelectItem id="ready_now">ready now</SelectItem>
-                  <SelectItem id="ready_1_year">ready in 1 year</SelectItem>
-                  <SelectItem id="ready_2_years">ready in 2 years</SelectItem>
-                  <SelectItem id="development_needed">development needed</SelectItem>
+                  <SelectItem id="ready_now">Ready now</SelectItem>
+                  <SelectItem id="ready_1_year">Ready in 1 year</SelectItem>
+                  <SelectItem id="ready_2_years">Ready in 2 years</SelectItem>
+                  <SelectItem id="development_needed">Development needed</SelectItem>
                 </Select>
                 <Button
                   variant="primary"
@@ -380,6 +416,7 @@ export function EngagementView() {
               rows={succession.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={succession.isLoading}
+              error={succession.isError ? queryError("Unable to load succession plans", () => void succession.refetch()) : undefined}
               empty={<EmptyState icon={RiUserHeartLine} title="No succession plans" body="Critical-role candidates and readiness will appear here." />}
             />
           </TabPanel>

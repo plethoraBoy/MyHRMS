@@ -18,11 +18,12 @@ export function InfrastructureView() {
   const migrateAll = useMutation({
     mutationFn: () => api.migrateAllPlatformTenants(),
     onSuccess: (result) => {
-      const parts = [`Migrated ${result.data.migrated.length} tenant(s)`];
+      const migrated = result.data.migrated.length;
+      const parts = [`Migrated ${migrated} ${migrated === 1 ? "tenant" : "tenants"}`];
       if (result.data.failed.length > 0) {
         parts.push(`${result.data.failed.length} failed`);
       }
-      toast.success(`${parts.join(", ")}.`);
+      toast.success(parts.join(", "));
       queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
     onError: (err) => toastApiError(err, "Migration failed"),

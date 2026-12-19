@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "react-qr-code";
-import { RiLockPasswordLine, RiPaletteLine, RiShieldCheckLine, RiUser3Line } from "@/lib/icons";
+import { RiComputerLine, RiLockPasswordLine, RiPaletteLine, RiShieldCheckLine, RiUser3Line } from "@/lib/icons";
 
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
 import { Button } from "@workspace/ui/components/base/buttons/button";
@@ -13,6 +13,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@works
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
@@ -58,7 +59,7 @@ function AccountPanel() {
   const user = useAuth((state) => state.user);
   const setSession = useAuth((state) => state.setSession);
   const queryClient = useQueryClient();
-  const { profile, isLoading } = useMeProfile();
+  const { profile, isLoading, isError, refetch } = useMeProfile();
   const [form, setForm] = useState<{ fullName: string; jobTitle: string; language: string; timezone: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,7 +107,16 @@ function AccountPanel() {
 
   return (
     <SectionCard title="Profile" description="Your photo, name and email, as your teammates see them.">
-      {isLoading || !form ? (
+      {isError ? (
+        <ErrorState
+          message="Your profile could not be loaded."
+          retry={
+            <Button variant="secondary" size="small" onClick={() => void refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      ) : isLoading || !form ? (
         <div className="p-5">
           <Skeleton shape="text" className="w-1/2" />
         </div>
@@ -313,7 +323,7 @@ function SecurityPanel() {
       title="Multi-factor authentication"
       description="A time-based code from an authenticator app, plus one-time recovery codes."
       action={
-        status.isLoading ? undefined : enabled ? (
+        status.isLoading || status.isError ? undefined : enabled ? (
           <Chip variant="subtle" color="lime">Enabled</Chip>
         ) : (
           <Chip variant="subtle" color="neutral">Not enabled</Chip>
@@ -323,6 +333,15 @@ function SecurityPanel() {
       <div className="flex flex-col gap-5 p-5">
         {status.isLoading ? (
           <Skeleton shape="text" className="w-2/3" />
+        ) : status.isError ? (
+          <ErrorState
+            message="Multi-factor status could not be loaded."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => void status.refetch()}>
+                Try again
+              </Button>
+            }
+          />
         ) : enabled ? (
           <>
             <p className="text-body-2-regular text-text-secondary">
@@ -358,7 +377,8 @@ function SecurityPanel() {
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="rounded-2xl border border-separator-border p-4">
                 <p className="text-body-2-semibold text-text-primary">1. Scan with your authenticator</p>
-                <div className="mt-3 flex justify-center rounded-xl bg-background-primary-default p-3">
+                {/* A QR code needs a light quiet zone in both themes to stay scannable. */}
+                <div className="mt-3 flex justify-center rounded-xl bg-text-white p-3">
                   <QRCode value={enrollment.otpauth_url} size={148} aria-label="Authenticator setup QR code" />
                 </div>
                 <p className="mt-3 text-caption-1-regular text-text-tertiary">
@@ -446,14 +466,27 @@ function SessionsPanel() {
         {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
         {sessions.isLoading ? (
           <Skeleton shape="text" className="w-2/3" />
+        ) : sessions.isError ? (
+          <ErrorState
+            message="Sessions could not be loaded."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => sessions.refetch()}>
+                Try again
+              </Button>
+            }
+          />
         ) : rows.length === 0 ? (
-          <p className="text-body-2-regular text-text-secondary">No sessions recorded yet.</p>
+          <EmptyState
+            icon={RiComputerLine}
+            title="No sessions recorded"
+            body="Sign in from another device and its session will appear here."
+          />
         ) : (
           <ul className="divide-y divide-separator-border rounded-xl border border-border-button-default">
             {rows.map((session) => (
               <li key={session.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <StatusBadge tone={session.revoked_at ? "neutral" : "success"}>
-                  {session.revoked_at ? "revoked" : "active"}
+                  {session.revoked_at ? "Revoked" : "Active"}
                 </StatusBadge>
                 <div className="min-w-0 flex-1">
                   <p className="text-body-2-medium text-text-primary">
@@ -626,10 +659,15 @@ function BrandingPanel() {
   return (
     <SectionCard title="Branding" description="Tenant-specific branding. The primary colour retints accent buttons after reload.">
       <div className="flex flex-col gap-4 p-5">
-        <p className="text-body-2-regular text-text-secondary">
-          Current: colour {values["brand.primary_color"] || "platform default"}
-          {values["brand.display_name"] ? ` · ${values["brand.display_name"]}` : ""}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 text-body-2-regular text-text-secondary">
+          <span>Current</span>
+          <Chip variant="caption" color="neutral">
+            {values["brand.primary_color"] || "Platform default colour"}
+          </Chip>
+          {values["brand.display_name"] && (
+            <Chip variant="caption" color="neutral">{values["brand.display_name"]}</Chip>
+          )}
+        </div>
         {settings.isError && (
           <div className="flex flex-wrap items-center gap-3">
             <p role="alert" className="text-body-2-medium text-text-error-primary">
@@ -869,30 +907,30 @@ export function SettingsView() {
           <Tab id="branding">Branding</Tab>
           {!platform && <Tab id="organization">Organization</Tab>}
         </TabList>
-        <TabPanel id="account" className="mt-4">
+        <TabPanel id="account">
           <AccountPanel />
         </TabPanel>
-        <TabPanel id="security" className="mt-4">
+        <TabPanel id="security">
           <div className="flex flex-col gap-4">
             <PasswordPanel />
             <SecurityPanel />
             <IpAllowlistPanel />
           </div>
         </TabPanel>
-        <TabPanel id="sessions" className="mt-4">
+        <TabPanel id="sessions">
           <SessionsPanel />
         </TabPanel>
-        <TabPanel id="notifications" className="mt-4">
+        <TabPanel id="notifications">
           <NotificationsPanel />
         </TabPanel>
-        <TabPanel id="appearance" className="mt-4">
+        <TabPanel id="appearance">
           <AppearancePanel />
         </TabPanel>
-        <TabPanel id="branding" className="mt-4">
+        <TabPanel id="branding">
           <BrandingPanel />
         </TabPanel>
         {!platform && (
-          <TabPanel id="organization" className="mt-4">
+          <TabPanel id="organization">
             <div className="flex flex-col gap-4">
               <LocationsPanel />
               <DesignationsPanel />

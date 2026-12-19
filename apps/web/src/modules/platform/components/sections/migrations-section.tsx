@@ -1,9 +1,10 @@
 "use client";
 
-import { RiRefreshLine } from "@/lib/icons";
+import { RiHistoryLine } from "@/lib/icons";
 
+import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { usePlatformMigrationRuns } from "@workspace/api-client/hooks";
@@ -19,8 +20,21 @@ export function MigrationsSection({ limit }: { limit?: number }) {
         <div className="p-5">
           <Skeleton shape="text" className="h-10 w-full" />
         </div>
+      ) : migrations.isError ? (
+        <ErrorState
+          message="Migration runs could not be loaded."
+          retry={
+            <Button variant="secondary" size="small" onClick={() => migrations.refetch()}>
+              Try again
+            </Button>
+          }
+        />
       ) : visible.length === 0 ? (
-        <EmptyState icon={RiRefreshLine} title="No migration runs yet" />
+        <EmptyState
+          icon={RiHistoryLine}
+          title="No migration runs yet"
+          body="Tenant schema migrations appear here once they run."
+        />
       ) : (
         <ul className="divide-y divide-separator-border">
           {visible.map((run) => (
@@ -28,7 +42,7 @@ export function MigrationsSection({ limit }: { limit?: number }) {
               <StatusBadge
                 tone={run.status === "succeeded" ? "success" : run.status === "failed" ? "danger" : "warning"}
               >
-                {run.status}
+                <span className="capitalize">{run.status}</span>
               </StatusBadge>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-body-2-medium text-text-primary">{run.organisation}</p>

@@ -1,20 +1,9 @@
 "use client";
 
-import { useMemo, useState, type ComponentType } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  RiAlertLine,
-  RiBuilding2Line,
-  RiCalendarCheckLine,
-  RiCalendarLine,
   RiCapsuleLine,
-  RiClipboardLine,
-  RiFileCheckLine,
-  RiFilter3Line,
-  RiGraduationCapLine,
-  RiHeartPulseLine,
-  RiHourglassLine,
-  RiUserHeartLine,
 } from "@/lib/icons";
 import { useInView } from "@/lib/use-in-view";
 import { useSchoolOptions } from "@/lib/use-school-options";
@@ -27,6 +16,8 @@ import { DataTable } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
+import { ProgressTrack } from "@workspace/ui/components/base/progress/progress";
 import { LineChart } from "@workspace/ui/components/application/charts/charts/revenue-charts";
 import { BarList } from "@workspace/ui/components/application/charts/charts/traffic-charts";
 import { chartColor } from "@workspace/ui/components/application/charts/chart-utils";
@@ -79,48 +70,30 @@ function toISODate(date: Date): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function KpiCard({
+function MetricCard({
   label,
   value,
   sub,
-  icon: Icon,
   tone = "default",
 }: {
   label: string;
   value: number | string;
   sub?: string;
-  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
   tone?: "default" | "success" | "danger";
 }) {
   return (
-    <SectionCard className="p-4 sm:p-5">
-      <div className="flex items-center gap-4">
-        <span
-          className={cx(
-            "flex size-11 shrink-0 items-center justify-center rounded-xl",
-            tone === "danger" ? "bg-background-secondary-default" : "bg-accent-100",
-          )}
-        >
-          <Icon
-            className={cx(
-              "size-5 shrink-0",
-              tone === "danger"
-                ? "text-text-error-primary"
-                : tone === "success"
-                  ? "text-state-success-text"
-                  : "text-accent-600",
-            )}
-            aria-hidden
-          />
-        </span>
-        <div className="min-w-0">
-          <p className="text-title-2-semibold text-text-primary">{value}</p>
-          <p className="truncate text-caption-1-regular text-text-tertiary">
-            {label}
-            {sub && <span className="text-state-success-text"> ({sub})</span>}
-          </p>
-        </div>
-      </div>
+    <SectionCard bodyClassName="p-4 sm:p-5">
+      <p className="text-caption-1-medium text-text-secondary">{label}</p>
+      <p
+        className={cx(
+          "mt-1 text-title-1-semibold tabular-nums text-text-primary",
+          tone === "danger" && "text-text-error-primary",
+          tone === "success" && "text-state-success-text",
+        )}
+      >
+        {value}
+      </p>
+      {sub ? <p className="mt-0.5 text-caption-1-regular text-text-tertiary">{sub}</p> : null}
     </SectionCard>
   );
 }
@@ -133,7 +106,7 @@ function ComplaintDonut({
   const total = data.reduce((sum, item) => sum + item.value, 0);
   if (total === 0) {
     return (
-      <p className="py-10 text-center text-body-regular text-text-tertiary">
+      <p className="py-10 text-center text-body-2-regular text-text-tertiary">
         No complaints recorded yet.
       </p>
     );
@@ -215,36 +188,34 @@ export function SchoolHealthDashboardView() {
     belowFold.inView && can(PERMISSIONS.schoolHealthCampsView),
   );
 
-  // Filters: draft selection in the card, committed on Apply. Reports that
-  // accept institution_id refetch with it; OP-derived lists filter locally.
-  const [draftInstitutionId, setDraftInstitutionId] = useState<string | undefined>(undefined);
-  const [draftYearId, setDraftYearId] = useState<string | undefined>(undefined);
-  const [appliedInstitutionId, setAppliedInstitutionId] = useState<string | undefined>(undefined);
-  const [appliedYearId, setAppliedYearId] = useState<string | undefined>(undefined);
+  // Filters apply instantly. Reports that accept institution_id refetch with
+  // it; OP-derived lists filter locally.
+  const [institutionId, setInstitutionId] = useState<string | undefined>(undefined);
+  const [yearId, setYearId] = useState<string | undefined>(undefined);
 
   // Aggregates (complaints, frequent visitors, recent) use a bounded
   // 200-case server fetch; today/month KPIs come from the trend report.
   const { data: opCasesData, isLoading: opLoading, isError: opError, refetch: refetchOpCases } = useOPCases(
     {
       per_page: 200,
-      institution_id: appliedInstitutionId,
+      institution_id: institutionId,
     },
     belowFold.inView && can(PERMISSIONS.schoolOPCasesView),
   );
 
   const { data: yearsData } = useQuery({
-    queryKey: ["academic-years", draftInstitutionId],
+    queryKey: ["academic-years", institutionId],
     queryFn: () =>
-      api.academicYears({ institution_id: draftInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(draftInstitutionId),
+      api.academicYears({ institution_id: institutionId as string, per_page: 100 }),
+    enabled: Boolean(institutionId),
   });
   const academicYears = yearsData?.data ?? [];
 
   const { data: classesData } = useQuery({
-    queryKey: ["classes", appliedInstitutionId],
+    queryKey: ["classes", institutionId],
     queryFn: () =>
-      api.classes({ institution_id: appliedInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(appliedInstitutionId),
+      api.classes({ institution_id: institutionId as string, per_page: 100 }),
+    enabled: Boolean(institutionId),
   });
 
   const today = toISODate(new Date());
@@ -258,11 +229,11 @@ export function SchoolHealthDashboardView() {
   );
   const { data: institutionData, isLoading: institutionLoading, isError: institutionError, refetch: refetchInstitutions } =
     useReportInstitutionTypes(
-      { institution_id: appliedInstitutionId },
+      { institution_id: institutionId },
       can(PERMISSIONS.schoolReportsView),
     );
   const { data: campReportData, isLoading: campReportLoading, isError: campReportError, refetch: refetchCampReport } = useReportHealthCamps(
-    { institution_id: appliedInstitutionId },
+    { institution_id: institutionId },
     belowFold.inView && can(PERMISSIONS.schoolHealthCampsView),
   );
   const { data: medicineData, isLoading: medicineLoading, isError: medicineError, refetch: refetchMedicines } = useReportMedicines(
@@ -292,7 +263,6 @@ export function SchoolHealthDashboardView() {
   );
 
   const allOpCases = opCasesData?.data ?? [];
-  const filteredOpCases = allOpCases;
 
   const trendRawRows = (trendData?.data ?? []) as unknown as HealthRoomRow[];
   const todayOps = trendRawRows
@@ -323,7 +293,7 @@ export function SchoolHealthDashboardView() {
     value: Number(row.total_op_cases ?? 0),
   }));
 
-  const recentOpCases = [...filteredOpCases]
+  const recentOpCases = [...allOpCases]
     .sort((a, b) => b.visit_date.localeCompare(a.visit_date))
     .slice(0, 8);
 
@@ -333,7 +303,7 @@ export function SchoolHealthDashboardView() {
 
   const complaintCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const opCase of filteredOpCases) {
+    for (const opCase of allOpCases) {
       const label = opCase.complaint_id
         ? (complaintNameById.get(opCase.complaint_id) ?? opCase.symptoms ?? "Unspecified")
         : (opCase.symptoms ?? "Unspecified");
@@ -342,51 +312,46 @@ export function SchoolHealthDashboardView() {
     return [...counts.entries()]
       .map(([label, value]) => ({ label, value }))
       .sort((a, b) => b.value - a.value);
-  }, [filteredOpCases, complaintNameById]);
+  }, [allOpCases, complaintNameById]);
 
   const frequentVisitors = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const opCase of filteredOpCases) {
+    for (const opCase of allOpCases) {
       counts.set(opCase.student_id_ref, (counts.get(opCase.student_id_ref) ?? 0) + 1);
     }
     return [...counts.entries()]
       .map(([studentId, visits]) => ({ studentId, visits }))
       .sort((a, b) => b.visits - a.visits)
       .slice(0, 8);
-  }, [filteredOpCases]);
+  }, [allOpCases]);
 
   const campCompletion = (
     (campReportData?.data ?? []) as unknown as CampCompletionRow[]
   ).filter((row) => {
-    if (!appliedYearId) return true;
-    return campById.get(row.camp_id)?.academic_year_id === appliedYearId;
+    if (!yearId) return true;
+    return campById.get(row.camp_id)?.academic_year_id === yearId;
   });
 
-  const applyFilters = () => {
-    setAppliedInstitutionId(draftInstitutionId);
-    setAppliedYearId(draftYearId);
-  };
-
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <PageHeader
-        title={`${SCHOOL_HEALTH_LABEL} Dashboard`}
-        description="Overview of institutions, students, health camps, OP cases, and pharmacy stock."
+        title={`${SCHOOL_HEALTH_LABEL} dashboard`}
+        description="Institutions, students, health camps, OP cases and pharmacy stock at a glance."
       />
 
       {/* Filters */}
-      <SectionCard className="p-4 sm:p-5">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+      <SectionCard bodyClassName="p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Select
             label="Institution"
-            selectedKey={draftInstitutionId ?? "all"}
+            selectedKey={institutionId ?? "all"}
             onSelectionChange={(key) => {
               const next = key && String(key) !== "all" ? String(key) : undefined;
-              setDraftInstitutionId(next);
-              setDraftYearId(undefined);
+              setInstitutionId(next);
+              setYearId(undefined);
             }}
           >
-            <SelectItem id="all">All Schools</SelectItem>
+            <SelectItem id="all">All institutions</SelectItem>
             {schools.map((school) => (
               <SelectItem key={school.id} id={school.id}>
                 {school.name}
@@ -394,105 +359,101 @@ export function SchoolHealthDashboardView() {
             ))}
           </Select>
           <Select
-            label="Academic Year"
-            selectedKey={draftYearId ?? "all"}
-            onSelectionChange={(key) =>
-              setDraftYearId(key && String(key) !== "all" ? String(key) : undefined)
-            }
+            label="Academic year"
+            selectedKey={yearId ?? "all"}
+            onSelectionChange={(key) => setYearId(key && String(key) !== "all" ? String(key) : undefined)}
+            isDisabled={!institutionId}
           >
-            <SelectItem id="all">All Years</SelectItem>
+            <SelectItem id="all">All years</SelectItem>
             {academicYears.map((year) => (
               <SelectItem key={year.id} id={year.id}>
                 {year.name}
               </SelectItem>
             ))}
           </Select>
-          <Button
-            variant="primary"
-            leadingIcon={RiFilter3Line}
-            onClick={applyFilters}
-            className="w-full md:w-40"
-          >
-            Apply
-          </Button>
         </div>
       </SectionCard>
 
       {/* KPIs */}
       {dashboardError ? (
-        <ErrorState
-          title="Could not load dashboard"
-          message="The dashboard request failed. Try again."
-          retry={<Button variant="secondary" size="small" onClick={() => void refetchDashboard()}>Try again</Button>}
-        />
+        <SectionCard bodyClassName="p-5">
+          <ErrorState
+            title="Could not load dashboard"
+            message="The dashboard request failed. Check your connection and try again."
+            retry={<Button variant="secondary" size="small" onClick={() => void refetchDashboard()}>Try again</Button>}
+          />
+        </SectionCard>
       ) : (
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <KpiCard label="Total Institutions" value={dashboard?.total_institutions ?? 0} icon={RiBuilding2Line} />
-        <KpiCard label="Total Students" value={dashboard?.total_students ?? 0} icon={RiGraduationCapLine} />
-        <KpiCard
-          label="Students Assessed"
-          value={dashboard?.students_screened ?? 0}
-          sub={assessedPercent}
-          icon={RiFileCheckLine}
-          tone="success"
-        />
-        <KpiCard label="Active Health Camps" value={dashboard?.upcoming_health_camps ?? 0} icon={RiCalendarCheckLine} />
-        <KpiCard label="Today's OP Visits" value={todayOps} icon={RiUserHeartLine} />
-        <KpiCard label="This Month OP Visits" value={monthOps} icon={RiCalendarLine} />
-        <KpiCard label="Open OP Cases" value={dashboard?.open_op_cases ?? 0} icon={RiHeartPulseLine} />
-        <KpiCard label="Completed Assessments" value={dashboard?.completed_assessments ?? 0} icon={RiClipboardLine} />
-        <KpiCard
-          label="Low Stock Medicines"
-          value={dashboard?.low_stock_medicines ?? 0}
-          icon={RiAlertLine}
-          tone="danger"
-        />
-        <KpiCard
-          label="Expiring Medicines"
-          value={dashboard?.expiring_batches ?? 0}
-          icon={RiHourglassLine}
-          tone="danger"
-        />
-      </div>
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <MetricCard label="Total institutions" value={dashboard?.total_institutions ?? 0} />
+          <MetricCard label="Total students" value={dashboard?.total_students ?? 0} />
+          <MetricCard
+            label="Students assessed"
+            value={dashboard?.students_screened ?? 0}
+            sub={assessedPercent ? `${assessedPercent} of all students` : "No students yet"}
+            tone="success"
+          />
+          <MetricCard label="Active health camps" value={dashboard?.upcoming_health_camps ?? 0} />
+          <MetricCard label="Today's OP visits" value={todayOps} />
+          <MetricCard label="This month's OP visits" value={monthOps} />
+          <MetricCard label="Open OP cases" value={dashboard?.open_op_cases ?? 0} />
+          <MetricCard label="Completed assessments" value={dashboard?.completed_assessments ?? 0} />
+          <MetricCard
+            label="Low stock medicines"
+            value={dashboard?.low_stock_medicines ?? 0}
+            sub="Needs restocking"
+            tone="danger"
+          />
+          <MetricCard
+            label="Expiring medicines"
+            value={dashboard?.expiring_batches ?? 0}
+            sub="Batches nearing expiry"
+            tone="danger"
+          />
+        </div>
       )}
 
       {/* Charts */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         {trendError ? (
-          <ErrorState
-            title="Could not load OP visits trend"
-            message="The health room report request failed. Try again."
-            retry={<Button variant="secondary" size="small" onClick={() => void refetchTrend()}>Try again</Button>}
-          />
+          <SectionCard className="xl:col-span-2" bodyClassName="p-5">
+            <ErrorState
+              title="Could not load OP visits trend"
+              message="The health room report request failed. Check your connection and try again."
+              retry={<Button variant="secondary" size="small" onClick={() => void refetchTrend()}>Try again</Button>}
+            />
+          </SectionCard>
         ) : (
-        <LineChart
-          className="xl:col-span-2"
-          title="OP Visits Trend (Last 30 Days)"
-          description="Cases opened and closed per day."
-          data={trendPoints}
-          series={[
-            { key: "opened", label: "Opened", color: "var(--color-accent-700)" },
-            { key: "closed", label: "Closed" },
-          ]}
-          showArea
-          height={280}
-          loading={trendLoading}
-        />
+          <LineChart
+            className="xl:col-span-2"
+            title="OP visits trend"
+            description="Cases opened and closed per day over the last 30 days."
+            data={trendPoints}
+            series={[
+              { key: "opened", label: "Opened", color: "var(--color-accent-700)" },
+              { key: "closed", label: "Closed" },
+            ]}
+            showArea
+            height={280}
+            loading={trendLoading}
+          />
         )}
         {institutionError ? (
-          <ErrorState
-            title="Could not load institution visits"
-            message="The institution report request failed. Try again."
-            retry={<Button variant="secondary" size="small" onClick={() => void refetchInstitutions()}>Try again</Button>}
-          />
+          <SectionCard bodyClassName="p-5">
+            <ErrorState
+              title="Could not load institution visits"
+              message="The institution report request failed. Check your connection and try again."
+              retry={<Button variant="secondary" size="small" onClick={() => void refetchInstitutions()}>Try again</Button>}
+            />
+          </SectionCard>
         ) : (
-        <BarList
-          title="Institution-wise OP Visits"
-          description="Total OP cases per institution."
-          data={institutionBars}
-          formatValue={(value) => String(value)}
-          loading={institutionLoading}
-        />
+          <BarList
+            title="OP visits by institution"
+            description="Total OP cases per institution."
+            data={institutionBars}
+            formatValue={(value) => String(value)}
+            loading={institutionLoading}
+          />
         )}
       </div>
 
@@ -500,31 +461,32 @@ export function SchoolHealthDashboardView() {
       <div ref={belowFold.ref} aria-hidden className="h-0" />
 
       {/* Recent OP cases + low stock */}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
-        <SectionCard title="Recent OP Cases" className="p-5">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <SectionCard title="Recent OP cases" bodyClassName="p-5">
           {opError ? (
             <ErrorState
               title="Could not load OP cases"
-              message="The OP cases request failed. Try again."
+              message="The OP cases request failed. Check your connection and try again."
               retry={<Button variant="secondary" size="small" onClick={() => void refetchOpCases()}>Try again</Button>}
             />
           ) : recentOpCases.length > 0 ? (
-            <DataTable flush
-              aria-label="Recent OP Cases"
+            <DataTable
+              flush
+              aria-label="Recent OP cases"
+              isLoading={opLoading}
               columns={[
                 {
-                  id: "case_number", isRowHeader: true,
-                  className: "w-[17%]",
-                  header: "Case #",
+                  id: "case_number",
+                  isRowHeader: true,
+                  header: "Case",
                   cell: (row: any) => (
-                    <span className="rounded-md border border-border-button-default px-1.5 py-0.5 text-caption-1-medium text-text-secondary">
+                    <span className="whitespace-nowrap rounded-md border border-border-button-default px-1.5 py-0.5 text-caption-1-medium text-text-secondary">
                       {row.case_number}
                     </span>
                   ),
                 },
                 {
                   id: "patient",
-                  className: "w-[21%]",
                   header: "Patient",
                   cell: (row: any) => {
                     const student = studentById.get(row.student_id_ref);
@@ -538,15 +500,13 @@ export function SchoolHealthDashboardView() {
                     );
                   },
                 },
-                { id: "type", className: "w-[10%]", header: "Type", cell: () => "Student" },
                 {
                   id: "school",
-                  className: "w-[34%]",
                   header: "School",
                   cell: (row: any) => {
                     const label = row.institution_id
-                      ? (schoolNameById.get(row.institution_id) ?? "—")
-                      : "—";
+                      ? (schoolNameById.get(row.institution_id) ?? "–")
+                      : "–";
                     return (
                       <span className="block max-w-[190px] truncate" title={label}>
                         {label}
@@ -554,22 +514,22 @@ export function SchoolHealthDashboardView() {
                     );
                   },
                 },
-                { id: "date", className: "w-[18%]", header: "Date", cell: (row: any) => formatDate(row.visit_date) },
+                { id: "date", header: "Date", cell: (row: any) => formatDate(row.visit_date) },
               ]}
               rows={recentOpCases}
               rowId={(row: any) => row.id}
               empty={<EmptyState title="No OP cases" body="OP visits will appear here." />}
             />
           ) : (
-            <EmptyState title="No OP cases" body="OP visits will appear here." />
+            <EmptyState title="No OP cases" body="OP visits will appear here once the health room logs them." />
           )}
         </SectionCard>
 
-        <SectionCard title="Low Stock & Expiring Medicines" className="p-5">
+        <SectionCard title="Low stock and expiring medicines" bodyClassName="p-5">
           {medicineError ? (
             <ErrorState
               title="Could not load medicines"
-              message="The medicines report request failed. Try again."
+              message="The medicines report request failed. Check your connection and try again."
               retry={<Button variant="secondary" size="small" onClick={() => void refetchMedicines()}>Try again</Button>}
             />
           ) : flaggedMedicines.length > 0 ? (
@@ -589,16 +549,8 @@ export function SchoolHealthDashboardView() {
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-1.5">
-                    {medicine.is_low_stock && (
-                      <span className="rounded-full bg-background-secondary-default px-2 py-0.5 text-caption-1-medium text-text-error-primary">
-                        Low stock
-                      </span>
-                    )}
-                    {medicine.expiring_soon && (
-                      <span className="rounded-full bg-background-secondary-default px-2 py-0.5 text-caption-1-medium text-text-error-primary">
-                        Expiring soon
-                      </span>
-                    )}
+                    {medicine.is_low_stock && <StatusBadge tone="danger">Low stock</StatusBadge>}
+                    {medicine.expiring_soon && <StatusBadge tone="warning">Expiring soon</StatusBadge>}
                   </div>
                 </li>
               ))}
@@ -606,10 +558,10 @@ export function SchoolHealthDashboardView() {
           ) : (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
               <RiCapsuleLine className="size-10 text-text-tertiary" aria-hidden />
-              <p className="text-body-regular text-text-secondary">
+              <p className="text-body-2-regular text-text-secondary">
                 {medicineLoading
                   ? "Checking medicine stock…"
-                  : "Stock levels look healthy — nothing to flag."}
+                  : "Stock levels look healthy. Nothing to flag."}
               </p>
             </div>
           )}
@@ -617,22 +569,24 @@ export function SchoolHealthDashboardView() {
       </div>
 
       {/* Complaints + frequent visitors */}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         <BarList
-          title="Most Common Complaints"
+          title="Most common complaints"
           description="OP cases by complaint, most frequent first."
           data={complaintCounts.slice(0, 6)}
           formatValue={(value) => String(value)}
           loading={opLoading}
         />
-        <SectionCard title="Frequent OP Visitors" className="p-5">
+        <SectionCard title="Frequent OP visitors" bodyClassName="p-5">
           {frequentVisitors.length > 0 ? (
-            <DataTable flush
-              aria-label="Frequent OP Visitors"
+            <DataTable
+              flush
+              aria-label="Frequent OP visitors"
+              isLoading={opLoading}
               columns={[
                 {
-                  id: "student", isRowHeader: true,
-                  className: "w-[28%]",
+                  id: "student",
+                  isRowHeader: true,
                   header: "Student",
                   cell: (row: any) => {
                     const student = studentById.get(row.studentId);
@@ -648,13 +602,12 @@ export function SchoolHealthDashboardView() {
                 },
                 {
                   id: "school",
-                  className: "w-[36%]",
                   header: "School",
                   cell: (row: any) => {
                     const student = studentById.get(row.studentId);
                     const label = student?.institution_id
-                      ? (schoolNameById.get(student.institution_id) ?? "—")
-                      : "—";
+                      ? (schoolNameById.get(student.institution_id) ?? "–")
+                      : "–";
                     return (
                       <span className="block max-w-[200px] truncate" title={label}>
                         {label}
@@ -664,13 +617,12 @@ export function SchoolHealthDashboardView() {
                 },
                 {
                   id: "class",
-                  className: "w-[24%]",
-                  header: "Class / Group",
+                  header: "Class",
                   cell: (row: any) => {
                     const student = studentById.get(row.studentId);
                     const label = student?.class_id
-                      ? (classNameById.get(student.class_id) ?? "—")
-                      : "—";
+                      ? (classNameById.get(student.class_id) ?? "–")
+                      : "–";
                     return (
                       <span className="block max-w-[140px] truncate" title={label}>
                         {label}
@@ -680,12 +632,9 @@ export function SchoolHealthDashboardView() {
                 },
                 {
                   id: "visits",
-                  className: "w-[12%]",
                   header: "Visits",
                   cell: (row: any) => (
-                    <span className="rounded-md border border-border-button-default px-1.5 py-0.5 text-caption-1-medium text-text-secondary">
-                      {row.visits}
-                    </span>
+                    <span className="tabular-nums text-text-secondary">{row.visits}</span>
                   ),
                 },
               ]}
@@ -694,26 +643,28 @@ export function SchoolHealthDashboardView() {
               empty={<EmptyState title="No OP visitors yet" />}
             />
           ) : (
-            <EmptyState title="No OP visitors yet" />
+            <EmptyState title="No OP visitors yet" body="Frequent visitors are counted from OP cases." />
           )}
         </SectionCard>
       </div>
 
       {/* Distribution + camp completion */}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
-        <SectionCard title="Complaint Distribution" className="p-5">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <SectionCard title="Complaint distribution" bodyClassName="p-5">
           <ComplaintDonut data={complaintCounts} />
         </SectionCard>
-        <SectionCard title="Health Camp Completion" className="p-5">
+        <SectionCard title="Health camp completion" bodyClassName="p-5">
           {campReportError ? (
             <ErrorState
               title="Could not load health camp completion"
-              message="The health camps report request failed. Try again."
+              message="The health camps report request failed. Check your connection and try again."
               retry={<Button variant="secondary" size="small" onClick={() => void refetchCampReport()}>Try again</Button>}
             />
           ) : campCompletion.length > 0 ? (
-            <DataTable flush
-              aria-label="Health Camp Completion"
+            <DataTable
+              flush
+              aria-label="Health camp completion"
+              isLoading={campReportLoading}
               columns={[
                 { id: "camp", isRowHeader: true, header: "Camp", cell: (row: any) => row.camp_name },
                 {
@@ -722,8 +673,8 @@ export function SchoolHealthDashboardView() {
                   cell: (row: any) => {
                     const institutionId = campById.get(row.camp_id)?.institution_id;
                     return institutionId
-                      ? (schoolNameById.get(institutionId) ?? "—")
-                      : "—";
+                      ? (schoolNameById.get(institutionId) ?? "–")
+                      : "–";
                   },
                 },
                 { id: "assessed", header: "Assessed", cell: (row: any) => row.screened },
@@ -738,12 +689,7 @@ export function SchoolHealthDashboardView() {
                         : 0;
                     return (
                       <span className="flex items-center gap-2">
-                        <span className="h-2 w-24 overflow-hidden rounded-full bg-chart-track">
-                          <span
-                            className="block h-full rounded-full bg-accent-600"
-                            style={{ width: `${Math.min(pct, 100)}%` }}
-                          />
-                        </span>
+                        <ProgressTrack percentage={pct} size="sm" className="w-24" />
                         <span className="text-caption-1-regular text-text-secondary tabular-nums">
                           {pct}%
                         </span>
@@ -759,7 +705,7 @@ export function SchoolHealthDashboardView() {
           ) : (
             <EmptyState
               title="No health camps"
-              body={campReportLoading ? "Loading camps…" : "Camp completion will appear here."}
+              body={campReportLoading ? "Loading camps…" : "Camp completion will appear here once camps have participants."}
             />
           )}
         </SectionCard>

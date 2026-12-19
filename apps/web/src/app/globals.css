@@ -31,3 +31,29 @@ button,
     font-size: 16px;
   }
 }
+
+/* Warehouse floor-plan visualization (decorative data colours for the
+ * Dorcas warehouse page). These ride existing palette primitives instead of
+ * literals so the scene stays consistent with the design system; they are
+ * data colours, not surfaces, so they intentionally do not flip in dark mode. */
+@theme inline {
+  --color-warehouse-panel: var(--color-blue-600);
+  --color-warehouse-rack: var(--color-green-500);
+  --color-warehouse-rack-deep: var(--color-green-600);
+  --color-warehouse-route: var(--color-green-500);
+  --color-warehouse-route-error: var(--color-red-500);
+  --color-warehouse-shelf: var(--color-neutral-200);
+  --color-warehouse-shelf-line: var(--color-neutral-400);
+
+  /* Health Samples dashboard (decorative data colours, light-mode design). */
+  --color-health-yellow: var(--color-yellow-300);
+  --color-health-cream: var(--color-yellow-200);
+  --color-health-pink: var(--color-pink-500);
+  --color-health-pink-soft: var(--color-pink-400);
+  --color-health-pink-deep: var(--color-rose-600);
+  --color-health-mint: var(--color-emerald-300);
+  --color-health-green: var(--color-emerald-500);
+  --color-health-orange: var(--color-orange-400);
+  --color-health-peach: var(--color-orange-300);
+  --color-health-blue: var(--color-sky-300);
+}

@@ -29,6 +29,13 @@ export function IntegrationsPanel({
         </Button>
       </div>
       <StudioTable headers={["Integration", "Endpoint", "Kind", "Status", ""]}>
+        {integrations.length === 0 && (
+          <tr>
+            <td colSpan={5} className="px-2 py-8 text-center text-body-2-regular text-text-secondary">
+              No integrations yet. Register a webhook to deliver events.
+            </td>
+          </tr>
+        )}
         {integrations.map((row) => (
           <tr key={String(row.id)} className="border-t border-separator-border">
             <td className="p-2 text-text-primary">
@@ -71,7 +78,7 @@ export function IntegrationsPanel({
                   <td className="p-2">{text(row, "event")}</td>
                   <td>
                     <StatusBadge tone={text(row, "status") === "delivered" ? "success" : "danger"}>
-                      {text(row, "status")}
+                      <span className="capitalize">{text(row, "status")}</span>
                     </StatusBadge>
                   </td>
                   <td>{text(row, "status_code")}</td>

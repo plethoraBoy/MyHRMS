@@ -6,21 +6,25 @@ import {
   RiBuilding2Line,
   RiCalendarCheckLine,
   RiGroupLine,
+  RiHistoryLine,
   RiInboxLine,
+  RiMailLine,
   RiMoneyRupeeCircleLine,
   RiTeamLine,
   RiTimeLine,
+  RiUserHeartLine,
 } from "@/lib/icons";
 
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { StatCards, type Stat } from "@workspace/ui/components/application/dashboard/stat-cards";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@workspace/ui/components/base/table/table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { Button } from "@workspace/ui/components/base/buttons/button";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
-import { formatDateTime } from "@workspace/shared/format";
+import { formatDate, formatDateTime } from "@workspace/shared/format";
 import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
 import {
   useAttendanceSummary,
@@ -174,16 +178,19 @@ function TenantOverview() {
     ["Department", ownDepartment?.name ?? "—"],
     ["Company", ownCompany?.name ?? "—"],
     ["Employment type", ownEmployee?.employment_type ?? "—"],
-    ["Joined", ownEmployee?.joining_date ?? "—"],
+    ["Joined", ownEmployee?.joining_date ? formatDate(ownEmployee.joining_date) : "—"],
     ["Status", ownEmployee?.status ?? "—"],
   ];
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow={new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
         title={`Welcome back, ${user?.fullName?.split(" ")[0] ?? "there"}`}
-        description={canViewWorkforce ? "Your HR workspace." : "Your workspace."}
+        description={
+          canViewWorkforce
+            ? "Your HR workspace: workforce, leave and activity at a glance."
+            : "Your workspace: balances, attendance and profile in one place."
+        }
         actions={
           <>
             {canApplyLeave && (
@@ -213,6 +220,93 @@ function TenantOverview() {
       <WorkforceAnalytics />
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
+        <SectionCard
+          className="xl:col-span-1"
+          title="Customer profile"
+          description="Key account details at a glance."
+        >
+          <div className="flex flex-col">
+            <div className="flex items-center gap-3 border-b border-separator-border px-5 py-4">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-background-secondary-default ring-1 ring-border-button-default">
+                <RiUserHeartLine className="size-5 text-foreground-icon-secondary" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-body-2-medium text-text-primary">{user?.fullName ?? "—"}</p>
+                <p className="truncate text-caption-1-regular text-text-tertiary">{ownEmployee?.designation || user?.roles?.[0] || "Workspace member"}</p>
+              </div>
+            </div>
+            <dl className="divide-y divide-separator-border">
+              {[
+                ["Company", ownCompany?.name ?? "—"],
+                ["Department", ownDepartment?.name ?? "—"],
+                ["Email", user?.email ?? "—"],
+                ["Joined", ownEmployee?.joining_date ? formatDate(ownEmployee.joining_date) : "—"],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-center justify-between gap-3 px-5 py-3">
+                  <dt className="shrink-0 text-caption-1-medium text-text-tertiary">{label}</dt>
+                  <dd className="truncate text-body-2-regular text-text-primary">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex flex-wrap gap-2 border-t border-separator-border px-5 py-3">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-secondary ring-1 ring-border-button-default">
+                <RiBuilding2Line className="size-3.5 text-foreground-icon-tertiary" aria-hidden />
+                {companyList.length} {companyList.length === 1 ? "company" : "companies"}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-secondary ring-1 ring-border-button-default">
+                <RiMailLine className="size-3.5 text-foreground-icon-tertiary" aria-hidden />
+                {ownEmployee?.status ?? "Active"}
+              </span>
+            </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          className="xl:col-span-2"
+          title="Customer journey"
+          description="Recent touchpoints and relationship milestones."
+        >
+          {canViewAudit && audit.isLoading ? (
+            <div className="flex flex-col gap-4 p-5">
+              <Skeleton shape="text" className="w-2/3" />
+              <Skeleton shape="text" className="w-1/2" />
+              <Skeleton shape="text" className="w-3/4" />
+            </div>
+          ) : (audit.data?.data?.length ?? 0) > 0 ? (
+            <ol className="relative m-5 ms-7 border-s border-separator-border">
+              {(audit.data?.data ?? []).slice(0, 6).map(([entityId, action, entityType, createdAt], index) => (
+                <li key={`${entityId}-${createdAt}-${action}`} className="relative pb-5 ps-5 last:pb-0">
+                  <span
+                    aria-hidden
+                    className="absolute -start-[5px] top-1.5 flex size-2.5 items-center justify-center rounded-full bg-accent-500 ring-4 ring-background-primary-default"
+                  />
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-body-2-medium text-text-primary">{action}</p>
+                      <p className="mt-0.5 text-caption-1-regular text-text-tertiary">
+                        {entityType} · {formatDateTime(createdAt)}
+                      </p>
+                    </div>
+                    {index === 0 && (
+                      <span className="inline-flex shrink-0 items-center rounded-full bg-background-secondary-default px-2 py-0.5 text-caption-1-medium text-text-secondary ring-1 ring-border-button-default">
+                        Latest
+                      </span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <EmptyState
+              icon={RiHistoryLine}
+              title="No journey activity yet"
+              body="Customer touchpoints, updates, and key actions will appear here as the relationship progresses."
+            />
+          )}
+        </SectionCard>
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
         {canViewLeave && (
           <SectionCard
             className="xl:col-span-2"
@@ -222,7 +316,7 @@ function TenantOverview() {
               <div className="flex items-center gap-2">
                 <SearchField
                   aria-label="Search leave requests"
-                  placeholder="Search..."
+                  placeholder="Search leave"
                   value={leaveSearch}
                   onChange={setLeaveSearch}
                   size="small"
@@ -236,7 +330,7 @@ function TenantOverview() {
             {leave.isLoading ? (
               <div className="p-5"><Skeleton shape="text" className="w-full" /></div>
             ) : leaveList.length === 0 ? (
-              <EmptyState icon={RiCalendarCheckLine} title="No leave requests yet" body="Leave requests in your scope will appear here." />
+              <EmptyState icon={RiCalendarCheckLine} title="No leave requests yet" body="Requests appear here once employees apply for leave." />
             ) : filteredLeave.length === 0 ? (
               <EmptyState icon={RiCalendarCheckLine} title="No matching requests" body="Try a different name, date or status." />
             ) : (
@@ -284,7 +378,8 @@ function TenantOverview() {
                 <div className="flex flex-col">
                   {!ownEmployee && (
                     <p className="px-5 pt-4 text-body-2-regular text-text-secondary">
-                      No employee record is linked to your account yet. Ask HR to create it — leave balance, attendance and payslips appear here once linked.
+                      No employee record is linked to your account yet. Ask HR to create it. Leave
+                      balance, attendance and payslips appear here once it is linked.
                     </p>
                   )}
                   <ul className="divide-y divide-separator-border">
@@ -364,7 +459,6 @@ function PlatformOverview() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow={new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
         title="Platform overview"
         description="Customer organizations, their dedicated databases and provisioning health."
         actions={
@@ -378,6 +472,15 @@ function PlatformOverview() {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
         </div>
+      ) : organizations.isError ? (
+        <ErrorState
+          message="Platform metrics could not be loaded."
+          retry={
+            <Button variant="secondary" size="small" onClick={() => void organizations.refetch()}>
+              Try again
+            </Button>
+          }
+        />
       ) : (
         <StatCards variant="plain" stats={stats} columns={4} />
       )}
@@ -412,7 +515,11 @@ function PlatformOverview() {
 
         <SectionCard title="Provisioning activity" description="Latest database provisioning runs.">
           {jobRows.length === 0 ? (
-            <EmptyState icon={RiInboxLine} title="No provisioning runs yet" />
+            <EmptyState
+              icon={RiInboxLine}
+              title="No provisioning runs yet"
+              body="Database provisioning for new organizations appears here."
+            />
           ) : (
             <ul className="divide-y divide-separator-border">
               {jobRows.slice(0, 8).map((job) => (

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { RiAddLine } from "@/lib/icons";
 
+import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
@@ -81,12 +82,9 @@ export function SchemaPanel({
           </div>
           <div className="flex flex-wrap gap-2">
             {schemaDetail.columns.map((column) => (
-              <span
-                key={String(column.id)}
-                className="rounded-lg bg-background-secondary-default px-2 py-1 text-caption-1-regular text-text-secondary"
-              >
+              <Chip key={String(column.id)} variant="caption" color="gray">
                 {text(column, "name")}: {text(column, "data_type")}
-              </span>
+              </Chip>
             ))}
           </div>
           <pre className="mt-3 overflow-auto rounded-lg bg-background-secondary-default p-3 text-caption-1-regular">

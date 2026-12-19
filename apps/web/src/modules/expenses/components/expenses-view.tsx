@@ -10,7 +10,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@works
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
@@ -29,6 +29,9 @@ const CLAIM_TONE: Record<ExpenseClaimRow["status"], StatusTone> = {
   reimbursed: "success",
   cancelled: "neutral",
 };
+
+const sentence = (value: string) =>
+  value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 
 interface DraftItem {
   /** Stable list identity: removing a row must not shift the others' state. */
@@ -59,6 +62,7 @@ export function ExpensesView() {
   const [viewClaimId, setViewClaimId] = useState<string | null>(null);
   const claimDetail = useExpenseClaim(viewClaimId);
 
+  const [claimFilter, setClaimFilter] = useState("all");
   const [title, setTitle] = useState("");
   const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
   const [categoryName, setCategoryName] = useState("");
@@ -133,16 +137,20 @@ export function ExpensesView() {
     }
   };
 
+  const claimRows = (claims.data?.data ?? []).filter(
+    (row) => claimFilter === "all" || row.status === claimFilter,
+  );
+
   const claimColumns: DataTableColumn<ExpenseClaimRow>[] = [
     { id: "title", header: "Claim", isRowHeader: true, cell: (row) => row.title },
     { id: "total", header: "Amount", cell: (row) => `${row.currency} ${Number(row.total_amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}` },
-    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={CLAIM_TONE[row.status]}>{row.status}</StatusBadge> },
+    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={CLAIM_TONE[row.status]}>{sentence(row.status)}</StatusBadge> },
     { id: "created", header: "Created", cell: (row) => formatDateTime(row.created_at) },
     {
       id: "actions",
       header: "",
       cell: (row) => (
-        <div className="flex gap-1">
+        <div className="flex justify-end gap-1">
           <Button variant="ghost" size="xs" onClick={() => setViewClaimId(row.id)}>View</Button>
           {allowedTargets(row).length > 0 && (
             <Button
@@ -155,7 +163,7 @@ export function ExpensesView() {
                 setError(null);
               }}
             >
-              Change
+              Change status
             </Button>
           )}
         </div>
@@ -193,7 +201,7 @@ export function ExpensesView() {
                 <Input label="Title" value={title} onChange={setTitle} placeholder="Client visit" />
                 <div className="flex flex-col gap-3">
                   {items.map((item, index) => (
-                    <div key={item.key} className="flex flex-col gap-2 rounded-2xl border border-separator-border p-3">
+                    <div key={item.key} className="flex flex-col gap-3 rounded-2xl border border-separator-border p-4">
                       <div className="flex items-center justify-between">
                         <p className="text-caption-1-semibold text-text-tertiary">Item {index + 1}</p>
                         <Button variant="danger" size="xs" iconOnly aria-label="Remove item" leadingIcon={RiDeleteBinLine} onClick={() => removeItem(index)} disabled={items.length === 1} />
@@ -203,18 +211,21 @@ export function ExpensesView() {
                           <SelectItem key={category.id} id={category.id}>{category.name}</SelectItem>
                         ))}
                       </Select>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-2 gap-3">
                         <Input label="Date" type="date" value={item.expense_date} onChange={(value) => setItem(index, { expense_date: value })} />
                         <Input label="Amount" value={item.amount} onChange={(value) => setItem(index, { amount: value })} inputMode="decimal" placeholder="1200.50" />
                       </div>
-                      <Input label="Description" value={item.description} onChange={(value) => setItem(index, { description: value })} />
+                      <Input label="Description (optional)" value={item.description} onChange={(value) => setItem(index, { description: value })} />
                     </div>
                   ))}
                   <Button variant="secondary" size="small" leadingIcon={RiAddLine} onClick={addItem}>Add item</Button>
                 </div>
-                <p className="text-body-2-medium text-text-secondary">
-                  Total: {draftTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                </p>
+                <div className="flex items-center justify-between border-t border-separator-border pt-4">
+                  <span className="text-body-2-medium text-text-secondary">Claim total</span>
+                  <span className="text-title-3-semibold text-text-primary tabular-nums">
+                    {draftTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
               </ModalBody>
               <ModalFooter>
@@ -231,38 +242,75 @@ export function ExpensesView() {
         }
       />
 
+      {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+
       <Tabs aria-label="Expense views">
         <TabList>
           <Tab id="claims">Claims</Tab>
           {canManage && <Tab id="categories">Categories</Tab>}
         </TabList>
 
-        <TabPanel id="claims" className="mt-4">
+        <TabPanel id="claims">
           <DataTable
             aria-label="Expense claims"
             columns={claimColumns}
-            rows={claims.data?.data ?? []}
+            rows={claimRows}
             rowId={(row) => row.id}
             isLoading={claims.isLoading}
-            empty={<EmptyState icon={RiMoneyDollarCircleLine} title="No expense claims" body="Create a claim with your expenses to get reimbursed." />}
+            error={
+              claims.isError ? (
+                <ErrorState
+                  message="Unable to load expense claims"
+                  retry={<Button variant="secondary" size="small" onClick={() => claims.refetch()}>Try again</Button>}
+                />
+              ) : undefined
+            }
+            empty={
+              <EmptyState
+                icon={RiMoneyDollarCircleLine}
+                title={claimFilter === "all" ? "No expense claims" : "No claims with this status"}
+                body={claimFilter === "all" ? "Create a claim with your expenses to get reimbursed." : "Clear the filter to see every claim."}
+              />
+            }
+            toolbar={
+              <Select aria-label="Filter by status" className="w-44" selectedKey={claimFilter} onSelectionChange={(key) => setClaimFilter(String(key))}>
+                <SelectItem id="all">All statuses</SelectItem>
+                <SelectItem id="draft">Draft</SelectItem>
+                <SelectItem id="submitted">Submitted</SelectItem>
+                <SelectItem id="approved">Approved</SelectItem>
+                <SelectItem id="rejected">Rejected</SelectItem>
+                <SelectItem id="reimbursed">Reimbursed</SelectItem>
+                <SelectItem id="cancelled">Cancelled</SelectItem>
+              </Select>
+            }
+            onResetFilters={() => setClaimFilter("all")}
+            filtersActive={claimFilter !== "all"}
           />
         </TabPanel>
 
         {canManage && (
-          <TabPanel id="categories" className="mt-4">
+          <TabPanel id="categories">
             <DataTable
               aria-label="Expense categories"
               columns={categoryColumns}
               rows={categories.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={categories.isLoading}
-              empty={<EmptyState icon={RiMoneyDollarCircleLine} title="No categories" body="Categories cap what a single item may cost." />}
+              error={
+                categories.isError ? (
+                  <ErrorState
+                    message="Unable to load expense categories"
+                    retry={<Button variant="secondary" size="small" onClick={() => categories.refetch()}>Try again</Button>}
+                  />
+                ) : undefined
+              }
+              empty={<EmptyState icon={RiMoneyDollarCircleLine} title="No categories" body="Add a category below; the cap limits what one item may cost." />}
               toolbar={
                 <div className="flex flex-wrap items-end gap-2">
                   <Input label="Category name" value={categoryName} onChange={setCategoryName} className="w-52" />
                   <Input label="Per-item cap (optional)" value={categoryCap} onChange={setCategoryCap} inputMode="decimal" className="w-44" />
                   <Button variant="primary" size="small" disabled={!categoryName.trim() || createCategory.isPending} onClick={() => createCategory.mutate()}>
-                    Add category
+                    {createCategory.isPending ? "Adding…" : "Add category"}
                   </Button>
                 </div>
               }
@@ -277,23 +325,36 @@ export function ExpensesView() {
         <Modal size="sm" aria-label="Expense claim detail">
           <ModalHeader
             title={claimDetail.data?.data.claim.title ?? "Expense claim"}
-            description={claimDetail.data ? `${claimDetail.data.data.claim.status} · ${claimDetail.data.data.claim.currency} ${Number(claimDetail.data.data.claim.total_amount).toLocaleString()}` : undefined}
+            description={claimDetail.data ? formatDateTime(claimDetail.data.data.claim.created_at) : undefined}
           />
           <ModalBody className="py-2">
             {claimDetail.isLoading ? (
               <p className="text-body-2-regular text-text-secondary">Loading…</p>
             ) : (
-              <ul className="divide-y divide-separator-border">
-                {(claimDetail.data?.data.items ?? []).map((item) => (
-                  <li key={item.id} className="flex items-center gap-3 py-2">
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-body-2-medium text-text-primary">{categoryName_(item.category_id)}</span>
-                      <span className="block text-caption-1-regular text-text-tertiary">{item.expense_date} · {item.description || "No description"}</span>
+              <div className="flex flex-col gap-3">
+                {claimDetail.data && (
+                  <div className="flex items-center gap-2">
+                    <StatusBadge tone={CLAIM_TONE[claimDetail.data.data.claim.status]}>
+                      {sentence(claimDetail.data.data.claim.status)}
+                    </StatusBadge>
+                    <span className="text-body-2-medium text-text-primary">
+                      {claimDetail.data.data.claim.currency}{" "}
+                      {Number(claimDetail.data.data.claim.total_amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                     </span>
-                    <span className="text-body-2-medium text-text-primary">{Number(item.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                  </li>
-                ))}
-              </ul>
+                  </div>
+                )}
+                <ul className="divide-y divide-separator-border">
+                  {(claimDetail.data?.data.items ?? []).map((item) => (
+                    <li key={item.id} className="flex items-center gap-3 py-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-body-2-medium text-text-primary">{categoryName_(item.category_id)}</span>
+                        <span className="block text-caption-1-regular text-text-tertiary">{formatDate(item.expense_date)} · {item.description || "No description"}</span>
+                      </span>
+                      <span className="text-body-2-medium text-text-primary tabular-nums">{Number(item.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </ModalBody>
         </Modal>
@@ -307,7 +368,7 @@ export function ExpensesView() {
           <ModalBody className="flex flex-col gap-4 py-2">
             <Select label="New status" selectedKey={targetStatus || null} onSelectionChange={(key) => setTargetStatus(String(key ?? ""))}>
               {statusClaim ? allowedTargets(statusClaim).map((status) => (
-                <SelectItem key={status} id={status}>{status}</SelectItem>
+                <SelectItem key={status} id={status}>{sentence(status)}</SelectItem>
               )) : null}
             </Select>
             {(targetStatus === "approved" || targetStatus === "rejected") && (

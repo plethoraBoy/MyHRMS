@@ -65,7 +65,7 @@ export function CreateOrganizationForm({
       setForm(EMPTY_FORM);
       setSlugEdited(false);
       setError(null);
-      toast.success(organizationId ? "Organization provisioning recovered successfully." : "Organization created and database provisioned successfully.");
+      toast.success(organizationId ? "Organization provisioning recovered." : "Organization created and its database provisioned.");
       queryClient.invalidateQueries({ queryKey: ["platform"] });
       onCreated?.();
     },

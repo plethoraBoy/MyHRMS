@@ -156,7 +156,7 @@ function NavItem({
         "transition-[width,background-color] duration-300 ease-in-out",
         collapsed ? "w-9" : "w-full",
         isSelected
-          ? "bg-linear-to-b from-accent-800 to-accent-900 shadow-nav-selected"
+          ? "bg-accent-800 shadow-nav-selected"
           : "hover:bg-background-secondary-hover",
       )}
     >

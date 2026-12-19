@@ -1,11 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { RiCloseLine } from "@/lib/icons";
 
 import { BarList, RadialChart } from "@workspace/ui/components/application/charts/charts/traffic-charts";
 import { LineChart } from "@workspace/ui/components/application/charts/charts/revenue-charts";
-import { Button } from "@workspace/ui/components/base/buttons/button";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { formatDate } from "@workspace/shared/format";
 import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
@@ -19,7 +17,7 @@ import {
 
 import { useAuth } from "@/stores/auth-store";
 import { aggregateLeave } from "../lib/aggregate";
-import { AnalyticsSectionHeader } from "./section-header";
+import { AnalyticsDrilldown, AnalyticsSectionHeader } from "./section-header";
 
 const LEAVE_TONE: Record<string, StatusTone> = {
   approved: "success",
@@ -151,27 +149,17 @@ function LeaveAnalyticsBody() {
             }
           />
           {selectedType && (
-            <div className="rounded-3xl border border-border-button-default bg-background-secondary-default p-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-body-medium text-text-primary">
-                  {selectedType}
-                  <span className="ms-2 text-text-tertiary">({drilled.length})</span>
-                </p>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  iconOnly
-                  aria-label="Close leave details"
-                  leadingIcon={RiCloseLine}
-                  onClick={() => setSelectedType(null)}
-                />
-              </div>
+            <AnalyticsDrilldown
+              title={selectedType}
+              count={drilled.length}
+              onClose={() => setSelectedType(null)}
+            >
               {drilled.length === 0 ? (
                 <p className="py-4 text-center text-body-2-regular text-text-tertiary">
                   No requests of this type.
                 </p>
               ) : (
-                <ul className="flex max-h-64 flex-col divide-y divide-separator-border overflow-y-auto">
+                <ul className="flex flex-col divide-y divide-separator-border">
                   {drilled.map((application) => (
                     <li key={application.id} className="flex items-center justify-between gap-3 py-2">
                       <div className="min-w-0">
@@ -190,7 +178,7 @@ function LeaveAnalyticsBody() {
                   ))}
                 </ul>
               )}
-            </div>
+            </AnalyticsDrilldown>
           )}
         </div>
         <BarList

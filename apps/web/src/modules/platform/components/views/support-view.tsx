@@ -8,7 +8,7 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
@@ -53,7 +53,7 @@ export function SupportAccessGrantsView() {
       setTenantId("");
       setReason("");
       setError(null);
-      toast.success("Support access granted successfully.");
+      toast.success("Support access granted.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create grant"),
@@ -62,7 +62,7 @@ export function SupportAccessGrantsView() {
   const revoke = useMutation({
     mutationFn: (id: string) => api.revokeSupportAccessGrant(id),
     onSuccess: () => {
-      toast.success("Support access revoked successfully.");
+      toast.success("Support access revoked.");
       refresh();
     },
     onError: fail,
@@ -84,21 +84,34 @@ export function SupportAccessGrantsView() {
           <div className="p-5">
             <Skeleton shape="text" className="h-10 w-full" />
           </div>
+        ) : grants.isError ? (
+          <ErrorState
+            message="Support access grants could not be loaded."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => grants.refetch()}>
+                Try again
+              </Button>
+            }
+          />
         ) : rows.length === 0 ? (
-          <EmptyState icon={RiInboxLine} title="No support access grants yet" />
+          <EmptyState
+            icon={RiInboxLine}
+            title="No support access grants yet"
+            body="Create one below to give a support engineer time-limited access to a tenant."
+          />
         ) : (
           <ul className="divide-y divide-separator-border">
             {rows.map((grant) => (
               <li key={grant.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
                 <StatusBadge tone={active(grant) ? "success" : "neutral"}>
-                  {grant.revoked_at ? "revoked" : active(grant) ? "active" : "expired"}
+                  {grant.revoked_at ? "Revoked" : active(grant) ? "Active" : "Expired"}
                 </StatusBadge>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body-2-medium text-text-primary">
                     {grant.organisation} - {grant.reason}
                   </p>
                   <p className="text-caption-1-regular text-text-tertiary">
-                    scopes: {grant.scopes.join(", ") || "tickets.view"} - until{" "}
+                    Scopes: {grant.scopes.join(", ") || "tickets.view"} · Until{" "}
                     {new Date(grant.expires_at).toLocaleString()}
                   </p>
                 </div>
@@ -117,7 +130,7 @@ export function SupportAccessGrantsView() {
               {error}
             </p>
           )}
-          <Select label="Organisation" selectedKey={tenantId || null} onSelectionChange={(key) => setTenantId(key ? String(key) : "")}>
+          <Select label="Organization" selectedKey={tenantId || null} onSelectionChange={(key) => setTenantId(key ? String(key) : "")}>
             {orgs.map((org) => (
               <SelectItem key={org.id} id={org.id}>
                 {org.name}

@@ -40,7 +40,7 @@ export function SetupProgressCard() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-caption-1-regular text-text-tertiary">
-            Organization, people, leave, attendance, payroll and access - resume any time.
+            Organization, people, leave, attendance, payroll and access. Resume any time.
           </p>
           <LinkButton href="/setup" variant="primary" size="small">
             Continue setup

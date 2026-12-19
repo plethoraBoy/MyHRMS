@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { RiDatabase2Line } from "@/lib/icons";
+import { RiAlertLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
@@ -26,7 +26,7 @@ function SystemMetricsSection() {
 
   return (
     <SectionCard title="System metrics" description="Database storage and connections across tenant databases. CPU/memory are not exposed by this infrastructure and are shown as unavailable.">
-      <div className="p-5 pt-4">
+      <div className="p-5">
         {usage.isLoading ? (
           <Skeleton className="h-20 rounded-xl" />
         ) : usage.isError ? (
@@ -37,7 +37,7 @@ function SystemMetricsSection() {
               { label: "Tenant databases reachable", value: `${reachable} / ${rows.length}` },
               { label: "Total database storage", value: `${(totalBytes / 1024 / 1024).toFixed(1)} MB` },
               { label: "Live connections", value: String(totalConns) },
-              { label: "CPU / memory", value: "unavailable" },
+              { label: "CPU and memory", value: "Unavailable" },
             ].map((stat) => (
               <div key={stat.label} className="rounded-2xl border border-separator-border bg-background-secondary-default p-4">
                 <p className="truncate text-caption-1-semibold text-text-tertiary">{stat.label}</p>
@@ -57,13 +57,13 @@ function RecentFailuresSection() {
   const rows = failures.data?.data ?? [];
   return (
     <SectionCard title="Recent failures" description="Failed provisioning, login and operational events from the audit trail.">
-      <div className="p-5 pt-4">
+      <div className="p-5">
         {failures.isLoading ? (
           <Skeleton className="h-20 rounded-xl" />
         ) : failures.isError ? (
           <ErrorState message="Recent failures could not be loaded." retry={<Button variant="secondary" size="small" onClick={() => failures.refetch()}>Try again</Button>} />
         ) : rows.length === 0 ? (
-          <EmptyState icon={RiDatabase2Line} title="No recent failures" body="Failed operations recorded in the audit trail appear here." />
+          <EmptyState icon={RiAlertLine} title="No recent failures" body="Failed operations recorded in the audit trail appear here." />
         ) : (
           <ul className="flex flex-col gap-2">
             {rows.map((row) => (
@@ -85,7 +85,7 @@ export function MonitoringView() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Monitoring & operations"
+        title="Monitoring and operations"
         description="Live service probes, provisioning and migration health, and platform announcements."
       />
       <ServiceHealthSection />

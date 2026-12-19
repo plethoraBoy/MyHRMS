@@ -4,18 +4,13 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  RiBarChartLine,
   RiFileExcel2Line,
   RiFilePdf2Line,
-  RiFilter3Line,
-  RiHeartPulseLine,
-  RiListOrdered,
-  RiSchoolLine,
-  RiTeamLine,
 } from "@/lib/icons";
 
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
-import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
+import { DataTable } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -27,7 +22,6 @@ import {
   useOPCases,
   useReportHealthRoom,
   useReportInstitutionTypes,
-  useSchools,
   useStudents,
 } from "@workspace/api-client/hooks";
 import { useSchoolOptions } from "@/lib/use-school-options";
@@ -44,6 +38,14 @@ interface InstitutionVisitRow {
   institution_name: string;
   total_op_cases: number;
 }
+
+const STATUS_LABEL: Record<string, string> = {
+  open: "Open",
+  in_treatment: "In treatment",
+  referred: "Referred",
+  closed: "Closed",
+  cancelled: "Cancelled",
+};
 
 function toISODate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -68,7 +70,7 @@ function Donut({
   const total = data.reduce((sum, item) => sum + item.value, 0);
   if (total === 0) {
     return (
-      <p className="py-16 text-center text-body-regular text-text-tertiary">
+      <p className="py-16 text-center text-body-2-regular text-text-tertiary">
         No data for the selected period.
       </p>
     );
@@ -128,7 +130,9 @@ function VerticalBars({ data }: { data: { label: string; value: number }[] }) {
   const max = Math.max(...data.map((item) => item.value), 1);
   if (data.length === 0) {
     return (
-      <p className="py-16 text-center text-body-regular text-text-tertiary">No data for the selected period.</p>
+      <p className="py-16 text-center text-body-2-regular text-text-tertiary">
+        No data for the selected period.
+      </p>
     );
   }
   return (
@@ -139,7 +143,7 @@ function VerticalBars({ data }: { data: { label: string; value: number }[] }) {
             {item.value.toLocaleString()}
           </span>
           <div
-            className="w-full max-w-16 rounded-t-lg bg-accent-600 transition-[height] duration-500 ease-out motion-reduce:transition-none"
+            className="w-full max-w-16 rounded-t-lg bg-accent-600"
             style={{ height: `${item.value > 0 ? Math.max((item.value / max) * 170, 6) : 2}px` }}
           />
           <span
@@ -154,49 +158,49 @@ function VerticalBars({ data }: { data: { label: string; value: number }[] }) {
   );
 }
 
+function KpiCard({ label, value }: { label: string; value: number | string }) {
+  return (
+    <SectionCard bodyClassName="p-4 sm:p-5">
+      <p className="text-caption-1-medium text-text-secondary">{label}</p>
+      <p className="mt-1 text-title-1-semibold tabular-nums text-text-primary">
+        {typeof value === "number" ? value.toLocaleString() : value}
+      </p>
+    </SectionCard>
+  );
+}
+
 export function HealthRoomReportView() {
   const { data: schoolsData } = useSchoolOptions();
   const schools = schoolsData?.data ?? [];
   const { data: studentsData } = useStudents({ per_page: 100 });
   const { data: complaintsData } = useComplaints({ per_page: 200 });
 
-  const [draftInstitutionId, setDraftInstitutionId] = useState<string | undefined>(undefined);
-  const [draftYearId, setDraftYearId] = useState<string | undefined>(undefined);
-  const [draftPatientType, setDraftPatientType] = useState("all");
-  const [draftFrom, setDraftFrom] = useState("");
-  const [draftTo, setDraftTo] = useState("");
-  const [appliedInstitutionId, setAppliedInstitutionId] = useState<string | undefined>(undefined);
-  const [appliedFrom, setAppliedFrom] = useState("");
-  const [appliedTo, setAppliedTo] = useState("");
+  const [institutionId, setInstitutionId] = useState<string | undefined>(undefined);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
 
-  const { data: opCasesData, isError: opCasesError, refetch: refetchOpCases } = useOPCases({
+  const { data: opCasesData, isLoading: opCasesLoading, isError: opCasesError, refetch: refetchOpCases } = useOPCases({
     per_page: 200,
-    institution_id: appliedInstitutionId,
-    from: appliedFrom || undefined,
-    to: appliedTo || undefined,
+    institution_id: institutionId,
+    from: from || undefined,
+    to: to || undefined,
   });
 
   const today = toISODate(new Date());
   const thirtyDaysAgo = toISODate(new Date(Date.now() - 29 * 86_400_000));
 
-  const { data: draftYearsData } = useQuery({
-    queryKey: ["academic-years", draftInstitutionId],
+  const { data: classesData } = useQuery({
+    queryKey: ["classes", institutionId],
     queryFn: () =>
-      api.academicYears({ institution_id: draftInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(draftInstitutionId),
-  });
-  const { data: appliedClassesData } = useQuery({
-    queryKey: ["classes", appliedInstitutionId],
-    queryFn: () =>
-      api.classes({ institution_id: appliedInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(appliedInstitutionId),
+      api.classes({ institution_id: institutionId as string, per_page: 100 }),
+    enabled: Boolean(institutionId),
   });
   const { data: trendData, isLoading: trendLoading, isError: trendError, refetch: refetchTrend } = useReportHealthRoom({
-    from: appliedFrom || thirtyDaysAgo,
-    to: appliedTo || today,
+    from: from || thirtyDaysAgo,
+    to: to || today,
   });
   const { data: institutionData } = useReportInstitutionTypes({
-    institution_id: appliedInstitutionId,
+    institution_id: institutionId,
   });
 
   const studentById = useMemo(
@@ -208,8 +212,8 @@ export function HealthRoomReportView() {
     [complaintsData],
   );
   const classNameById = useMemo(
-    () => new Map((appliedClassesData?.data ?? []).map((klass) => [klass.id, klass.name])),
-    [appliedClassesData],
+    () => new Map((classesData?.data ?? []).map((klass) => [klass.id, klass.name])),
+    [classesData],
   );
 
   const filteredCases = opCasesData?.data ?? [];
@@ -230,6 +234,15 @@ export function HealthRoomReportView() {
       .sort((a, b) => b.value - a.value);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredCases, complaintNameById]);
+
+  const statusCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const opCase of filteredCases) {
+      const label = STATUS_LABEL[opCase.status] ?? opCase.status;
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([label, value]) => ({ label, value }));
+  }, [filteredCases]);
 
   const frequentVisitors = useMemo(() => {
     const counts = new Map<string, number>();
@@ -261,15 +274,13 @@ export function HealthRoomReportView() {
       patientIds.add(opCase.student_id_ref);
     }
     return {
-      totalCases:
-        appliedFrom || appliedTo ? filteredCases.length : reportTotalCases,
-      schoolsWithActivity:
-        appliedFrom || appliedTo ? schoolIds.size : reportSchoolsWithActivity,
+      totalCases: from || to ? filteredCases.length : reportTotalCases,
+      schoolsWithActivity: from || to ? schoolIds.size : reportSchoolsWithActivity,
       uniqueComplaints: complaintLabels.size,
       frequentVisitorsCount: patientIds.size,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredCases, complaintNameById, appliedFrom, appliedTo, reportTotalCases, reportSchoolsWithActivity]);
+  }, [filteredCases, complaintNameById, from, to, reportTotalCases, reportSchoolsWithActivity]);
 
   const trendPoints = ((trendData?.data ?? []) as unknown as HealthRoomRow[]).map((row) => ({
     label: new Date(`${row.date.slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, {
@@ -312,139 +323,65 @@ export function HealthRoomReportView() {
     URL.revokeObjectURL(url);
   };
 
-  const applyFilters = () => {
-    setAppliedInstitutionId(draftInstitutionId);
-    setAppliedFrom(draftFrom);
-    setAppliedTo(draftTo);
-  };
-
   return (
-    <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
-          <RiBarChartLine className="size-6 text-accent-600" aria-hidden />
-          Health Room Reports
-        </h1>
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="small" leadingIcon={RiFileExcel2Line} onClick={exportCsv}>
-            Export CSV
-          </Button>
-          <Button
-            variant="secondary"
-            size="small"
-            leadingIcon={RiFilePdf2Line}
-            className="text-text-error-primary"
-            onClick={() => window.print()}
-          >
-            PDF
-          </Button>
-        </div>
-      </div>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Health room report"
+        description="OP visits, complaints and student activity by institution and date range."
+        actions={
+          <>
+            <Button variant="secondary" size="small" leadingIcon={RiFileExcel2Line} onClick={exportCsv} disabled={filteredCases.length === 0}>
+              Export CSV
+            </Button>
+            <Button variant="secondary" size="small" leadingIcon={RiFilePdf2Line} onClick={() => window.print()}>
+              Print PDF
+            </Button>
+          </>
+        }
+      />
 
       {/* Filters */}
-      <SectionCard className="p-4 sm:p-5">
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto]">
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
-            <Select
-              aria-label="Institution"
-              selectedKey={draftInstitutionId ?? "all"}
-              onSelectionChange={(key) => {
-                setDraftInstitutionId(key && String(key) !== "all" ? String(key) : undefined);
-                setDraftYearId(undefined);
-              }}
-              className="w-full"
-            >
-              <SelectItem id="all">All</SelectItem>
-              {schools.map((school) => (
-                <SelectItem key={school.id} id={school.id}>{school.name}</SelectItem>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Academic Year</label>
-            <Select
-              aria-label="Academic Year"
-              selectedKey={draftYearId ?? "all"}
-              onSelectionChange={(key) =>
-                setDraftYearId(key && String(key) !== "all" ? String(key) : undefined)
-              }
-              className="w-full"
-            >
-              <SelectItem id="all">All</SelectItem>
-              {(draftYearsData?.data ?? []).map((year) => (
-                <SelectItem key={year.id} id={year.id}>{year.name}</SelectItem>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Patient Type</label>
-            <Select
-              aria-label="Patient Type"
-              selectedKey={draftPatientType}
-              onSelectionChange={(key) => setDraftPatientType(key ? String(key) : "all")}
-              className="w-full"
-            >
-              <SelectItem id="all">All</SelectItem>
-              <SelectItem id="student">Student</SelectItem>
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Date From</label>
-            <Input value={draftFrom} onChange={(v: string) => setDraftFrom(v)} type="date" aria-label="Date from" />
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Date To</label>
-            <Input value={draftTo} onChange={(v: string) => setDraftTo(v)} type="date" aria-label="Date to" />
-          </div>
-          <div className="flex items-end">
-            <Button variant="primary" size="small" leadingIcon={RiFilter3Line} onClick={applyFilters}>
-              Apply
-            </Button>
-          </div>
+      <SectionCard bodyClassName="p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <Select
+            label="Institution"
+            selectedKey={institutionId ?? "all"}
+            onSelectionChange={(key) =>
+              setInstitutionId(key && String(key) !== "all" ? String(key) : undefined)
+            }
+          >
+            <SelectItem id="all">All institutions</SelectItem>
+            {schools.map((school) => (
+              <SelectItem key={school.id} id={school.id}>{school.name}</SelectItem>
+            ))}
+          </Select>
+          <Input label="Date from" value={from} onChange={(v: string) => setFrom(v)} type="date" />
+          <Input label="Date to" value={to} onChange={(v: string) => setTo(v)} type="date" />
         </div>
       </SectionCard>
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        {[
-          { label: "Total OP Cases", value: kpis.totalCases.toLocaleString(), icon: RiHeartPulseLine },
-          { label: "Schools with Activity", value: kpis.schoolsWithActivity, icon: RiSchoolLine },
-          { label: "Unique Complaints", value: kpis.uniqueComplaints, icon: RiListOrdered },
-          { label: "Frequent Visitors", value: kpis.frequentVisitorsCount, icon: RiTeamLine },
-        ].map((kpi) => {
-          const Icon = kpi.icon;
-          return (
-            <SectionCard key={kpi.label} className="p-4 sm:p-5">
-              <div className="flex items-center gap-4">
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent-100">
-                  <Icon className="size-5 text-accent-600" aria-hidden />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-title-2-semibold text-text-primary tabular-nums">{kpi.value}</p>
-                  <p className="text-caption-1-regular text-text-tertiary">{kpi.label}</p>
-                </div>
-              </div>
-            </SectionCard>
-          );
-        })}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <KpiCard label="Total OP cases" value={kpis.totalCases} />
+        <KpiCard label="Schools with activity" value={kpis.schoolsWithActivity} />
+        <KpiCard label="Unique complaints" value={kpis.uniqueComplaints} />
+        <KpiCard label="Students seen" value={kpis.frequentVisitorsCount} />
       </div>
 
       {/* Trend + complaint distribution */}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-3">
         {trendError ? (
-          <SectionCard className="p-5 xl:col-span-2">
+          <SectionCard className="xl:col-span-2" bodyClassName="p-5">
             <ErrorState
               title="Could not load OP visit trend"
-              message="The health room report request failed. Try again."
+              message="The health room report request failed. Check your connection and try again."
               retry={<Button variant="secondary" size="small" onClick={() => void refetchTrend()}>Try again</Button>}
             />
           </SectionCard>
         ) : (
           <LineChart
             className="xl:col-span-2"
-            title="OP Visits Trend (Last 30 Days)"
+            title="OP visits over time"
             description="Cases opened and closed per day."
             data={trendPoints}
             series={[
@@ -456,16 +393,18 @@ export function HealthRoomReportView() {
             loading={trendLoading}
           />
         )}
-        <SectionCard title="Complaint Distribution" className="p-5">
+        <SectionCard title="Complaint distribution" bodyClassName="p-5">
           <Donut data={complaintCounts} centerLabel="complaints" />
         </SectionCard>
       </div>
 
       {/* Frequent visitors + most common complaints */}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
-        <SectionCard title="Frequent OP Visitors (Top 10)" className="p-5">
-          <DataTable flush
-            aria-label="Frequent OP Visitors"
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <SectionCard title="Frequent OP visitors (top 10)" bodyClassName="p-5">
+          <DataTable
+            flush
+            aria-label="Frequent OP visitors"
+            isLoading={opCasesLoading}
             columns={[
               {
                 id: "patient",
@@ -484,13 +423,13 @@ export function HealthRoomReportView() {
               },
               {
                 id: "class_group",
-                header: "Class / Group",
+                header: "Class",
                 cell: (row: any) => {
                   const student = studentById.get(row.studentId);
                   return student?.class_id ? (
-                    (classNameById.get(student.class_id) ?? <span className="text-text-tertiary">-</span>)
+                    (classNameById.get(student.class_id) ?? <span className="text-text-tertiary">–</span>)
                   ) : (
-                    <span className="text-text-tertiary">-</span>
+                    <span className="text-text-tertiary">–</span>
                   );
                 },
               },
@@ -498,58 +437,54 @@ export function HealthRoomReportView() {
                 id: "visits",
                 header: "Visits",
                 cell: (row: any) => (
-                  <span className="inline-flex rounded-md bg-accent-100 px-1.5 py-0.5 text-caption-1-medium text-accent-900 tabular-nums">
-                    {row.visits}
-                  </span>
+                  <span className="tabular-nums text-text-secondary">{row.visits}</span>
                 ),
               },
             ]}
             rows={frequentVisitors}
             rowId={(row: any) => row.studentId}
-            error={opCasesError ? (
-              <ErrorState
-                title="Could not load OP visitors"
-                message="The OP cases request failed. Try again."
-                retry={<Button variant="secondary" size="small" onClick={() => void refetchOpCases()}>Try again</Button>}
-              />
-            ) : undefined}
-            empty={<EmptyState title="No OP visitors yet" />}
+            error={
+              opCasesError ? (
+                <ErrorState
+                  title="Could not load OP visitors"
+                  message="The OP cases request failed. Check your connection and try again."
+                  retry={<Button variant="secondary" size="small" onClick={() => void refetchOpCases()}>Try again</Button>}
+                />
+              ) : undefined
+            }
+            empty={<EmptyState title="No OP visitors yet" body="Visits in this period will be counted here." />}
           />
         </SectionCard>
 
-        <SectionCard title="Most Common Complaints" className="p-5">
-          <DataTable flush
-            aria-label="Most Common Complaints"
+        <SectionCard title="Most common complaints" bodyClassName="p-5">
+          <DataTable
+            flush
+            aria-label="Most common complaints"
+            isLoading={opCasesLoading}
             columns={[
               { id: "complaint", isRowHeader: true, header: "Complaint", cell: (row: any) => row.label },
               {
                 id: "count",
-                header: "Count",
+                header: "Cases",
                 cell: (row: any) => (
-                  <span className="inline-flex rounded-md bg-accent-800 px-1.5 py-0.5 text-caption-1-medium text-text-white tabular-nums">
-                    {row.value}
-                  </span>
+                  <span className="tabular-nums text-text-secondary">{row.value}</span>
                 ),
               },
             ]}
             rows={complaintCounts}
             rowId={(row: any) => row.label}
-            empty={<EmptyState title="No complaints recorded yet" />}
+            empty={<EmptyState title="No complaints recorded yet" body="Complaints from OP cases in this period appear here." />}
           />
         </SectionCard>
       </div>
 
-      {/* School-wise + patient type */}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
-        <SectionCard title="School-wise OP Visits" className="p-5">
+      {/* School-wise + case status */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <SectionCard title="OP visits by school" bodyClassName="p-5">
           <VerticalBars data={schoolBars} />
         </SectionCard>
-        <SectionCard title="Patient Type Breakdown" className="p-5">
-          <Donut
-            data={[{ label: "Student", value: filteredCases.length }].filter((d) => d.value > 0)}
-            centerLabel="patients"
-            primaryColor="var(--color-accent-700)"
-          />
+        <SectionCard title="Cases by status" bodyClassName="p-5">
+          <Donut data={statusCounts} centerLabel="cases" />
         </SectionCard>
       </div>
     </div>

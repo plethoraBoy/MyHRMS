@@ -3,17 +3,14 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import {
-  RiAlertLine,
-  RiDownloadLine,
-  RiFileTextLine,
-} from "@/lib/icons";
+import { RiAlertLine, RiDownloadLine, RiFileTextLine } from "@/lib/icons";
 
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { FileUpload } from "@workspace/ui/components/base/file-upload/file-upload";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
@@ -24,6 +21,7 @@ import type { ImportJob, ImportRow } from "@workspace/shared/types";
 import { useStudentImports } from "@workspace/api-client/hooks";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
+import { useAuth } from "@/stores/auth-store";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
@@ -123,20 +121,16 @@ function downloadTemplate() {
 
 function ColumnChip({ name, required = false }: { name: string; required?: boolean }) {
   return (
-    <span
-      className={
-        required
-          ? "rounded-md bg-accent-800 px-2 py-0.5 text-caption-2-medium text-text-white"
-          : "rounded-md bg-background-tertiary-default px-2 py-0.5 text-caption-2-medium text-text-secondary"
-      }
-    >
+    <Chip variant="caption" color={required ? "blue" : "soft"}>
       {name}
-    </span>
+    </Chip>
   );
 }
 
 export function StudentImportView() {
   const queryClient = useQueryClient();
+  const user = useAuth((state) => state.user);
+  const permissions = user?.permissions ?? [];
   const { data: jobs, isLoading, isError, error, refetch } = useStudentImports();
   const [fileName, setFileName] = useState("");
   const [parsedRows, setParsedRows] = useState<Array<Record<string, string>>>([]);
@@ -225,20 +219,20 @@ export function StudentImportView() {
         </StatusBadge>
       ),
     },
-    { id: "total_rows", header: "Rows", cell: (row) => String(row.total_rows) },
+    { id: "total_rows", header: "Rows", cell: (row) => <span className="tabular-nums">{row.total_rows}</span> },
     {
       id: "valid_rows",
       header: "Valid",
-      cell: (row) => <span className="text-text-primary">{row.valid_rows}</span>,
+      cell: (row) => <span className="tabular-nums text-text-primary">{row.valid_rows}</span>,
     },
     {
       id: "error_rows",
       header: "Errors",
       cell: (row) =>
         row.error_rows > 0 ? (
-          <span className="font-medium text-text-error-primary">{row.error_rows}</span>
+          <span className="font-medium tabular-nums text-text-error-primary">{row.error_rows}</span>
         ) : (
-          <span className="text-text-tertiary">0</span>
+          <span className="tabular-nums text-text-tertiary">0</span>
         ),
     },
     {
@@ -252,8 +246,8 @@ export function StudentImportView() {
       id: "actions",
       header: "Actions",
       cell: (row) => (
-        <PermissionGate permissions={[]} require={PERMISSIONS.schoolStudentsImport} fallback={null}>
-          <span className="flex flex-wrap gap-1">
+        <PermissionGate permissions={permissions} require={PERMISSIONS.schoolStudentsImport} fallback={null}>
+          <span className="flex flex-wrap justify-end gap-1">
             {row.status === "pending" && row.valid_rows > 0 && (
               <Button variant="primary" size="xs" onClick={() => setConfirmId(row.id)}>
                 Confirm
@@ -278,14 +272,19 @@ export function StudentImportView() {
   const canSubmit = fileName !== "" && parsedRows.length > 0 && missingRequired.length === 0;
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-4">
       <PageHeader
-        title="Bulk Import Students"
-        description="Import students from CSV. Invalid rows are reported row-by-row and never silently discarded."
+        title="Bulk import students"
+        description="Import students from CSV. Invalid rows are reported row by row and never silently discarded."
       />
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <SectionCard title="Upload CSV" className="p-5 xl:col-span-2">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <SectionCard
+          title="Upload CSV"
+          description="Pick or drop a file, check the detected columns, then validate."
+          bodyClassName="p-5"
+          className="xl:col-span-2"
+        >
           <div className="flex flex-col gap-4">
             <FileUpload
               allowedExtensions={["csv"]}
@@ -324,7 +323,7 @@ export function StudentImportView() {
                       Remove
                     </Button>
                     <PermissionGate
-                      permissions={[]}
+                      permissions={permissions}
                       require={PERMISSIONS.schoolStudentsImport}
                       fallback={null}
                     >
@@ -334,7 +333,7 @@ export function StudentImportView() {
                         disabled={!canSubmit || createMutate.isPending}
                         onClick={() => createMutate.mutate({ file_name: fileName, rows: parsedRows })}
                       >
-                        {createMutate.isPending ? "Validating…" : "Validate & create job"}
+                        {createMutate.isPending ? "Validating…" : "Validate and create job"}
                       </Button>
                     </PermissionGate>
                   </div>
@@ -359,7 +358,11 @@ export function StudentImportView() {
           </div>
         </SectionCard>
 
-        <SectionCard title="CSV format" className="p-5">
+        <SectionCard
+          title="CSV format"
+          description="One header row, then one row per student."
+          bodyClassName="p-5"
+        >
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
               <p className="text-caption-1-semibold text-text-tertiary">Required</p>
@@ -384,8 +387,9 @@ export function StudentImportView() {
         </SectionCard>
       </div>
 
-      <SectionCard title="Import jobs" className="p-5">
+      <SectionCard title="Import jobs" bodyClassName="p-5">
         <DataTable
+          flush
           aria-label="Import jobs"
           columns={columns}
           rows={jobsList}
@@ -394,7 +398,8 @@ export function StudentImportView() {
           error={
             isError ? (
               <ErrorState
-                message={error instanceof Error ? error.message : undefined}
+                title="Could not load import jobs"
+                message={error instanceof Error ? error.message : "The import history request failed. Try again."}
                 retry={
                   <Button variant="secondary" size="small" onClick={() => refetch()}>
                     Try again
@@ -433,6 +438,7 @@ export function StudentImportView() {
       <Modal
         isOpen={errorJobId !== null}
         onOpenChange={(next) => (!next ? setErrorJobId(null) : undefined)}
+        size="lg"
       >
         <ModalHeader
           title="Import errors"

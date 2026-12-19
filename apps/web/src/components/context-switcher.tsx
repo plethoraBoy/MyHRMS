@@ -84,6 +84,7 @@ export function ContextSwitcher({
                 <button
                   type="button"
                   role="tab"
+                  tabIndex={0}
                   aria-selected={isActive}
               aria-label={area.label}
               onClick={() => onPick(area.id)}
@@ -130,6 +131,7 @@ export function ContextSwitcher({
             key={area.id}
             type="button"
             role="tab"
+            tabIndex={0}
             aria-selected={isActive}
             aria-label={isActive ? undefined : area.label}
             onClick={() => onPick(area.id)}

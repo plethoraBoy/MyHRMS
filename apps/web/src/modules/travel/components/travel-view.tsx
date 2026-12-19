@@ -2,20 +2,23 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { CalendarDate } from "@internationalized/date";
 import { RiAddLine, RiFlightTakeoffLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { PERMISSIONS } from "@workspace/shared/permissions";
-import { formatDateTime } from "@workspace/shared/format";
+import { formatDate, formatDateTime } from "@workspace/shared/format";
 import type { TravelRequestRow } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useEmployees, useTravelRequests } from "@workspace/api-client/hooks";
@@ -30,6 +33,10 @@ const STATUS_TONE: Record<TravelRequestRow["status"], StatusTone> = {
   completed: "success",
   cancelled: "neutral",
 };
+
+/** "pending_approval" → "Pending approval" for status chips and selects. */
+const sentence = (value: string) =>
+  value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 
 /** Client mirror of the server state machine. The server still decides. */
 function nextActions(row: TravelRequestRow, canApprove: boolean): { status: string; label: string; needsCost?: boolean }[] {
@@ -57,6 +64,7 @@ export function TravelView() {
   const queryClient = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState("all");
+  const [search, setSearch] = useState("");
   const travel = useTravelRequests(statusFilter === "all" ? { page: 1, per_page: 100 } : { status: statusFilter, page: 1, per_page: 100 });
   const employees = useEmployees({ page: 1, per_page: 100 });
   const employeeName = useMemo(
@@ -67,8 +75,8 @@ export function TravelView() {
   const [error, setError] = useState<string | null>(null);
   const [purpose, setPurpose] = useState("");
   const [destination, setDestination] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const [start, setStart] = useState<CalendarDate | null>(null);
+  const [end, setEnd] = useState<CalendarDate | null>(null);
   const [estimated, setEstimated] = useState("");
   const [acting, setActing] = useState<{ row: TravelRequestRow; status: string; needsCost?: boolean } | null>(null);
   const [note, setNote] = useState("");
@@ -82,12 +90,12 @@ export function TravelView() {
       api.createTravelRequest({
         purpose,
         destination,
-        travel_start: start,
-        travel_end: end,
+        travel_start: start?.toString() ?? "",
+        travel_end: end?.toString() ?? "",
         estimated_cost: estimated,
       }),
     onSuccess: () => {
-      setPurpose(""); setDestination(""); setStart(""); setEnd(""); setEstimated(""); setError(null);
+      setPurpose(""); setDestination(""); setStart(null); setEnd(null); setEstimated(""); setError(null);
       toast.success("Travel request created.");
       refresh();
     },
@@ -110,34 +118,48 @@ export function TravelView() {
   });
 
   const columns: DataTableColumn<TravelRequestRow>[] = [
-    { id: "purpose", header: "Purpose", isRowHeader: true, cell: (row) => row.purpose },
+    {
+      id: "purpose",
+      header: "Trip",
+      isRowHeader: true,
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="truncate text-body-2-medium text-text-primary">{row.purpose}</p>
+          <p className="truncate text-caption-1-regular text-text-tertiary">Requested {formatDateTime(row.created_at)}</p>
+        </div>
+      ),
+    },
     { id: "destination", header: "Destination", cell: (row) => row.destination },
     {
       id: "employee",
       header: "Traveler",
       cell: (row) => employeeName.get(row.employee_id) ?? row.employee_id.slice(0, 8),
     },
-    { id: "period", header: "Dates", cell: (row) => `${row.travel_start} → ${row.travel_end}` },
     {
-      id: "cost",
-      header: "Estimated → actual",
-      cell: (row) => `${row.currency} ${row.estimated_cost}${row.actual_cost ? ` → ${row.actual_cost}` : ""}`,
+      id: "period",
+      header: "Dates",
+      cell: (row) => (
+        <span className="whitespace-nowrap">
+          {formatDate(row.travel_start)} – {formatDate(row.travel_end)}
+        </span>
+      ),
     },
+    { id: "estimated", header: "Estimated", cell: (row) => `${row.currency} ${Number(row.estimated_cost).toLocaleString()}` },
+    { id: "actual", header: "Actual", cell: (row) => (row.actual_cost ? `${row.currency} ${Number(row.actual_cost).toLocaleString()}` : "—") },
     {
       id: "status",
       header: "Status",
-      cell: (row) => <StatusBadge tone={STATUS_TONE[row.status]}>{row.status}</StatusBadge>,
+      cell: (row) => <StatusBadge tone={STATUS_TONE[row.status]}>{sentence(row.status)}</StatusBadge>,
     },
-    { id: "created", header: "Requested", cell: (row) => formatDateTime(row.created_at) },
     {
       id: "actions",
       header: "",
       cell: (row) => (
-        <div className="flex gap-1">
+        <div className="flex justify-end gap-1">
           {nextActions(row, canApprove).map((action) => (
             <Button
               key={action.status}
-              variant={action.status === "rejected" || action.status === "cancelled" ? "danger" : action.status === "approved" ? "primary" : "ghost"}
+              variant="ghost"
               size="xs"
               onClick={() => { setActing({ row, status: action.status, needsCost: action.needsCost }); setNote(""); setActualCost(""); }}
             >
@@ -148,6 +170,12 @@ export function TravelView() {
       ),
     },
   ];
+
+  const travelRows = (travel.data?.data ?? []).filter((row) => {
+    const query = search.trim().toLowerCase();
+    if (!query) return true;
+    return `${row.purpose} ${row.destination} ${employeeName.get(row.employee_id) ?? ""}`.toLowerCase().includes(query);
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -163,8 +191,14 @@ export function TravelView() {
                 <Input label="Purpose" value={purpose} onChange={setPurpose} placeholder="Client workshop" />
                 <Input label="Destination" value={destination} onChange={setDestination} placeholder="Bengaluru" />
                 <div className="grid grid-cols-2 gap-3">
-                  <Input label="Start date" value={start} onChange={setStart} placeholder="2026-12-20" />
-                  <Input label="End date" value={end} onChange={setEnd} placeholder="2026-12-22" />
+                  <div className="flex flex-col gap-1">
+                    <span className="text-body-medium text-text-primary">Start date</span>
+                    <DatePicker aria-label="Start date" value={start} onChange={setStart} maxValue={end ?? undefined} />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-body-medium text-text-primary">End date</span>
+                    <DatePicker aria-label="End date" value={end} onChange={setEnd} minValue={start ?? undefined} />
+                  </div>
                 </div>
                 <Input label="Estimated cost" value={estimated} onChange={setEstimated} inputMode="decimal" placeholder="20000.00" />
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
@@ -189,32 +223,72 @@ export function TravelView() {
       <DataTable
         aria-label="Travel requests"
         columns={columns}
-        rows={travel.data?.data ?? []}
+        rows={travelRows}
         rowId={(row) => row.id}
         isLoading={travel.isLoading}
-        empty={<EmptyState icon={RiFlightTakeoffLine} title="No travel requests" body="Plan a business trip and get it approved before you go." />}
-        toolbar={
-          <Select label="Status" selectedKey={statusFilter} onSelectionChange={(key) => setStatusFilter(String(key))} className="w-44">
-            <SelectItem id="all">All</SelectItem>
-            <SelectItem id="draft">Draft</SelectItem>
-            <SelectItem id="submitted">Submitted</SelectItem>
-            <SelectItem id="approved">Approved</SelectItem>
-            <SelectItem id="rejected">Rejected</SelectItem>
-            <SelectItem id="completed">Completed</SelectItem>
-            <SelectItem id="cancelled">Cancelled</SelectItem>
-          </Select>
+        error={
+          travel.isError ? (
+            <ErrorState
+              message="Unable to load travel requests"
+              retry={<Button variant="secondary" size="small" onClick={() => travel.refetch()}>Try again</Button>}
+            />
+          ) : undefined
         }
-        onResetFilters={() => setStatusFilter("all")}
-        filtersActive={statusFilter !== "all"}
+        empty={
+          <EmptyState
+            icon={RiFlightTakeoffLine}
+            title={statusFilter !== "all" || search ? "No trips match these filters" : "No travel requests"}
+            body={
+              statusFilter !== "all" || search
+                ? "Clear the filters to see every request."
+                : "Plan a business trip and get it approved before you go."
+            }
+          />
+        }
+        toolbar={
+          <>
+            <SearchField
+              aria-label="Search travel requests"
+              placeholder="Search purpose, destination or traveler"
+              value={search}
+              onChange={setSearch}
+              isLoading={travel.isFetching}
+              className="w-full sm:w-72"
+            />
+            <Select aria-label="Status" selectedKey={statusFilter} onSelectionChange={(key) => setStatusFilter(String(key))} className="w-44">
+              <SelectItem id="all">All statuses</SelectItem>
+              <SelectItem id="draft">Draft</SelectItem>
+              <SelectItem id="submitted">Submitted</SelectItem>
+              <SelectItem id="approved">Approved</SelectItem>
+              <SelectItem id="rejected">Rejected</SelectItem>
+              <SelectItem id="completed">Completed</SelectItem>
+              <SelectItem id="cancelled">Cancelled</SelectItem>
+            </Select>
+          </>
+        }
+        onResetFilters={() => { setStatusFilter("all"); setSearch(""); }}
+        filtersActive={statusFilter !== "all" || search !== ""}
       />
 
       {acting && (
         <Modal size="md" aria-label="Update travel request" isOpen onOpenChange={(open) => !open && setActing(null)}>
           <ModalHeader
-            title={`${acting.status === "completed" ? "Complete" : acting.status} trip`}
-            description={`${acting.row.purpose} → ${acting.row.destination}`}
+            title={`${acting.status === "completed" ? "Complete" : sentence(acting.status)} trip`}
+            description={`${acting.row.purpose} · ${acting.row.destination}`}
           />
           <ModalBody className="flex flex-col gap-4 py-2">
+            <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
+              <div>
+                <dt className="text-caption-1-medium text-text-tertiary">Dates</dt>
+                <dd className="text-body-2-medium text-text-primary">
+                  {formatDate(acting.row.travel_start)} – {formatDate(acting.row.travel_end)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-caption-1-medium text-text-tertiary">Estimated cost</dt>
+                <dd className="text-body-2-medium text-text-primary">{acting.row.currency} {Number(acting.row.estimated_cost).toLocaleString()}</dd>
+              </div>
+            </dl>
             {acting.needsCost && (
               <Input label="Actual cost" value={actualCost} onChange={setActualCost} inputMode="decimal" placeholder="18500.00" />
             )}
@@ -223,7 +297,12 @@ export function TravelView() {
           </ModalBody>
           <ModalFooter>
             <Button variant="secondary" size="small" onClick={() => setActing(null)}>Cancel</Button>
-            <Button variant="primary" size="small" disabled={(acting.needsCost ? !actualCost : false) || act.isPending} onClick={() => act.mutate()}>
+            <Button
+              variant={acting.status === "rejected" ? "danger" : "primary"}
+              size="small"
+              disabled={(acting.needsCost ? !actualCost : false) || act.isPending}
+              onClick={() => act.mutate()}
+            >
               {act.isPending ? "Saving…" : "Confirm"}
             </Button>
           </ModalFooter>

@@ -8,14 +8,16 @@ import { RiAddLine, RiUserAddLine } from "@/lib/icons";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";
 import { Input } from "@workspace/ui/components/base/input/input";
+import { ProgressBar } from "@workspace/ui/components/base/progress/progress";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
+import { toast } from "@workspace/ui/components/base/toast/toast";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import { formatDate, formatDateTime, fullName } from "@workspace/shared/format";
 import type { OnboardingCaseRow, OnboardingTaskRow, OnboardingTemplateRow } from "@workspace/shared/types";
@@ -37,6 +39,9 @@ const TASK_TONE: Record<OnboardingTaskRow["status"], StatusTone> = {
   done: "success",
   skipped: "neutral",
 };
+
+const sentence = (value: string) =>
+  value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 
 /** Client mirror of the backend state machine. The server still decides. */
 function nextCaseActions(status: OnboardingCaseRow["status"]): { status: string; label: string }[] {
@@ -128,6 +133,7 @@ export function OnboardingView() {
       setTemplateId("");
       setStartDate(null);
       setError(null);
+      toast.success("Checklist started.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to start the case"),
@@ -144,6 +150,7 @@ export function OnboardingView() {
       setTemplateName("");
       setTaskLines("");
       setError(null);
+      toast.success("Template created.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to create the template"),
@@ -153,6 +160,7 @@ export function OnboardingView() {
     mutationFn: (status: string) => api.setOnboardingCaseStatus(viewId as string, { status }),
     onSuccess: () => {
       setError(null);
+      toast.success("Checklist updated.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to change the case"),
@@ -162,6 +170,7 @@ export function OnboardingView() {
     mutationFn: ({ id, status }: { id: string; status: string }) => api.setOnboardingTaskStatus(id, { status }),
     onSuccess: () => {
       setError(null);
+      toast.success("Task updated.");
       refresh();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to change the task"),
@@ -176,26 +185,41 @@ export function OnboardingView() {
   const openTasks = detail.data?.data.tasks ?? [];
 
   const columns: DataTableColumn<OnboardingCaseRow>[] = [
-    { id: "kind", header: "Checklist", isRowHeader: true, cell: (row) => (row.kind === "onboarding" ? "Onboarding" : "Offboarding") },
+    {
+      id: "kind",
+      header: "Checklist",
+      isRowHeader: true,
+      cell: (row) => (
+        <span className="text-body-2-medium text-text-primary">
+          {row.kind === "onboarding" ? "Onboarding" : "Offboarding"}
+        </span>
+      ),
+    },
     { id: "employee", header: "Employee", cell: (row) => employeeName(row.employee_id) },
     {
       id: "progress",
       header: "Tasks",
-      cell: (row) => `${row.done_tasks}/${row.total_tasks}`,
+      cell: (row) => (
+        <span className="tabular-nums text-body-2-regular text-text-secondary">
+          {row.done_tasks} / {row.total_tasks}
+        </span>
+      ),
     },
     {
       id: "status",
       header: "Status",
-      cell: (row) => <StatusBadge tone={CASE_TONE[row.status]}>{row.status.replaceAll("_", " ")}</StatusBadge>,
+      cell: (row) => <StatusBadge tone={CASE_TONE[row.status]}>{sentence(row.status)}</StatusBadge>,
     },
     { id: "start", header: "Starts", cell: (row) => formatDate(row.start_date) },
     {
       id: "actions",
       header: "",
       cell: (row) => (
-        <Button variant="secondary" size="xs" onClick={() => setViewId(row.id)}>
-          View
-        </Button>
+        <div className="flex justify-end">
+          <Button variant="secondary" size="xs" onClick={() => setViewId(row.id)}>
+            View
+          </Button>
+        </div>
       ),
     },
   ];
@@ -214,7 +238,7 @@ export function OnboardingView() {
         description="Run onboarding and offboarding checklists with every task owned and tracked."
         actions={
           canManage && (
-            <div className="flex flex-wrap gap-2">
+            <>
               <ModalTrigger>
                 <Button variant="secondary" size="small" leadingIcon={RiAddLine}>
                   New template
@@ -274,7 +298,10 @@ export function OnboardingView() {
                         </SelectItem>
                       ))}
                     </Select>
-                    <DatePicker aria-label="Start date" value={startDate} onChange={setStartDate} />
+                    <div className="flex flex-col gap-1">
+                      <span className="text-body-medium text-text-primary">Start date</span>
+                      <DatePicker aria-label="Start date" value={startDate} onChange={setStartDate} />
+                    </div>
                     {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
                   </ModalBody>
                   <ModalFooter>
@@ -288,7 +315,7 @@ export function OnboardingView() {
                   </ModalFooter>
                 </Modal>
               </ModalTrigger>
-            </div>
+            </>
           )
         }
       />
@@ -299,29 +326,37 @@ export function OnboardingView() {
           {canManage && <Tab id="templates">Templates</Tab>}
         </TabList>
 
-        <TabPanel id="cases" className="mt-4">
+        <TabPanel id="cases">
           <DataTable
             aria-label="Onboarding checklists"
             columns={columns}
             rows={cases.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={cases.isLoading}
+            error={
+              cases.isError ? (
+                <ErrorState
+                  message="Unable to load checklists"
+                  retry={<Button variant="secondary" size="small" onClick={() => cases.refetch()}>Try again</Button>}
+                />
+              ) : undefined
+            }
             empty={<EmptyState icon={RiUserAddLine} title="No checklists" body="Start an onboarding or offboarding checklist to track each step." />}
             toolbar={
-              <div className="flex flex-wrap items-end gap-2">
-                <Select label="Kind" selectedKey={kindFilter} onSelectionChange={(key) => setKindFilter(String(key))} className="w-44">
-                  <SelectItem id="all">All</SelectItem>
+              <>
+                <Select aria-label="Filter by kind" selectedKey={kindFilter} onSelectionChange={(key) => setKindFilter(String(key))} className="w-40">
+                  <SelectItem id="all">All kinds</SelectItem>
                   <SelectItem id="onboarding">Onboarding</SelectItem>
                   <SelectItem id="offboarding">Offboarding</SelectItem>
                 </Select>
-                <Select label="Status" selectedKey={statusFilter} onSelectionChange={(key) => setStatusFilter(String(key))} className="w-44">
-                  <SelectItem id="all">All</SelectItem>
+                <Select aria-label="Filter by status" selectedKey={statusFilter} onSelectionChange={(key) => setStatusFilter(String(key))} className="w-44">
+                  <SelectItem id="all">All statuses</SelectItem>
                   <SelectItem id="pending">Pending</SelectItem>
                   <SelectItem id="in_progress">In progress</SelectItem>
                   <SelectItem id="completed">Completed</SelectItem>
                   <SelectItem id="cancelled">Cancelled</SelectItem>
                 </Select>
-              </div>
+              </>
             }
             onResetFilters={() => {
               setKindFilter("all");
@@ -332,13 +367,21 @@ export function OnboardingView() {
         </TabPanel>
 
         {canManage && (
-          <TabPanel id="templates" className="mt-4">
+          <TabPanel id="templates">
             <DataTable
               aria-label="Checklist templates"
               columns={templateColumns}
               rows={templates.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={templates.isLoading}
+              error={
+                templates.isError ? (
+                  <ErrorState
+                    message="Unable to load templates"
+                    retry={<Button variant="secondary" size="small" onClick={() => templates.refetch()}>Try again</Button>}
+                  />
+                ) : undefined
+              }
               empty={<EmptyState icon={RiAddLine} title="No templates" body="Create a template once and reuse it for every hire or exit." />}
             />
           </TabPanel>
@@ -350,68 +393,88 @@ export function OnboardingView() {
         <Modal size="md" aria-label="Checklist detail">
           <ModalHeader
             title={openCase ? `${openCase.kind === "onboarding" ? "Onboarding" : "Offboarding"} · ${employeeName(openCase.employee_id)}` : "Checklist"}
-            description={openCase ? `Starts ${formatDate(openCase.start_date)} · ${openCase.done_tasks}/${openCase.total_tasks} tasks done` : undefined}
+            description={openCase ? `Starts ${formatDate(openCase.start_date)}` : undefined}
           />
           <ModalBody className="flex flex-col gap-4 py-2">
             {detail.isLoading ? (
               <p className="text-body-2-regular text-text-secondary">Loading…</p>
+            ) : detail.isError ? (
+              <ErrorState
+                message="Unable to load this checklist"
+                retry={<Button variant="secondary" size="small" onClick={() => detail.refetch()}>Try again</Button>}
+              />
             ) : (
               <>
-                <div className="flex flex-wrap items-center gap-2">
-                  {openCase && <StatusBadge tone={CASE_TONE[openCase.status]}>{openCase.status.replaceAll("_", " ")}</StatusBadge>}
-                  {canManage && openCase && nextCaseActions(openCase.status).length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {nextCaseActions(openCase.status).map((action) => (
-                        <Button
-                          key={action.status}
-                          variant="secondary"
-                          size="xs"
-                          disabled={setCaseStatus.isPending}
-                          onClick={() => setCaseStatus.mutate(action.status)}
-                        >
-                          {action.label}
-                        </Button>
-                      ))}
+                {openCase && (
+                  <div className="flex flex-col gap-3 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge tone={CASE_TONE[openCase.status]}>{sentence(openCase.status)}</StatusBadge>
+                      <span className="text-body-2-regular text-text-secondary">
+                        {openCase.done_tasks} of {openCase.total_tasks} tasks done
+                      </span>
                     </div>
-                  )}
-                </div>
-
-                <ul className="flex flex-col gap-2">
-                  {openTasks.map((task) => (
-                    <li key={task.id} className="rounded-xl border border-separator-border bg-background-secondary-default p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-col">
-                          <span className="text-body-2-medium text-text-primary">
-                            {task.title}
-                            {!task.is_required && <span className="text-caption-1-regular text-text-tertiary"> · optional</span>}
-                          </span>
-                          <span className="text-caption-1-regular text-text-tertiary">
-                            {task.due_date ? `Due ${formatDate(task.due_date)}` : "No due date"}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <StatusBadge tone={TASK_TONE[task.status]}>{task.status.replaceAll("_", " ")}</StatusBadge>
-                          {nextTaskActions(task.status).map((action) => (
-                            <Button
-                              key={action.status}
-                              variant="ghost"
-                              size="xs"
-                              disabled={setTaskStatus.isPending}
-                              onClick={() => setTaskStatus.mutate({ id: task.id, status: action.status })}
-                            >
-                              {action.label}
-                            </Button>
-                          ))}
-                        </div>
+                    <ProgressBar
+                      aria-label="Checklist progress"
+                      value={openCase.total_tasks > 0 ? (openCase.done_tasks / openCase.total_tasks) * 100 : 0}
+                      size="sm"
+                    />
+                    {canManage && nextCaseActions(openCase.status).length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {nextCaseActions(openCase.status).map((action) => (
+                          <Button
+                            key={action.status}
+                            variant="secondary"
+                            size="xs"
+                            disabled={setCaseStatus.isPending}
+                            onClick={() => setCaseStatus.mutate(action.status)}
+                          >
+                            {action.label}
+                          </Button>
+                        ))}
                       </div>
-                      {task.description && (
-                        <p className="mt-1 whitespace-pre-wrap text-body-2-regular text-text-secondary">{task.description}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                    )}
+                  </div>
+                )}
 
-                {openTasks.length === 0 && <p className="text-body-2-regular text-text-secondary">This checklist has no tasks.</p>}
+                {openTasks.length === 0 ? (
+                  <p className="py-4 text-center text-body-2-regular text-text-tertiary">This checklist has no tasks.</p>
+                ) : (
+                  <ul className="flex flex-col gap-2">
+                    {openTasks.map((task) => (
+                      <li key={task.id} className="rounded-xl border border-separator-border p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-col">
+                            <span className="text-body-2-medium text-text-primary">
+                              {task.title}
+                              {!task.is_required && <span className="text-caption-1-regular text-text-tertiary"> · optional</span>}
+                            </span>
+                            <span className="text-caption-1-regular text-text-tertiary">
+                              {task.due_date ? `Due ${formatDate(task.due_date)}` : "No due date"}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <StatusBadge tone={TASK_TONE[task.status]}>{sentence(task.status)}</StatusBadge>
+                            {nextTaskActions(task.status).map((action) => (
+                              <Button
+                                key={action.status}
+                                variant="ghost"
+                                size="xs"
+                                disabled={setTaskStatus.isPending}
+                                onClick={() => setTaskStatus.mutate({ id: task.id, status: action.status })}
+                              >
+                                {action.label}
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
+                        {task.description && (
+                          <p className="mt-1 whitespace-pre-wrap text-body-2-regular text-text-secondary">{task.description}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
               </>
             )}

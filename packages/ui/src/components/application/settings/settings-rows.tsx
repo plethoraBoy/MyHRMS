@@ -30,7 +30,7 @@ export function SettingsCard({ className, children }: { className?: string; chil
   return localize((
     <div
       className={cx(
-        "flex w-full flex-col rounded-2xl bg-background-secondary-default ps-3",
+        "flex w-full flex-col rounded-3xl bg-background-secondary-default ps-3",
         className,
       )}
     >

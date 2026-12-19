@@ -238,7 +238,7 @@ export function PluginsEmptyState({
 }) {
   const localize = useTemplateCopy();
   return localize((
-    <div className="flex w-full flex-col items-center gap-3 rounded-2xl bg-background-secondary-default px-6 py-8">
+    <div className="flex w-full flex-col items-center gap-3 rounded-3xl bg-background-secondary-default px-6 py-8">
       <div className="flex max-w-full flex-col items-center gap-1 text-center">
         <p className="max-w-full text-body-medium text-text-primary [overflow-wrap:anywhere]">{title}</p>
         <p className="max-w-[360px] text-body-2-regular text-text-secondary">{description}</p>

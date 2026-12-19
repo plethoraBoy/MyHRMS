@@ -1,19 +1,22 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { RiInformationLine, RiKey2Line } from "@/lib/icons";
+import { RiKey2Line } from "@/lib/icons";
 
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { PERMISSIONS, hasPermission } from "@workspace/shared/permissions";
 import { useAccessRoles } from "@workspace/api-client/hooks";
 import { api } from "@workspace/api-client/client";
 import { useAuth } from "@/stores/auth-store";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { cx } from "@workspace/ui/utils/cx";
 
 type MatrixCode = string | undefined;
 
@@ -44,9 +47,17 @@ const MATRIX_MODULES: MatrixModule[] = [
   { label: "College / Academy Structure", codes: [undefined, undefined, undefined, undefined, undefined, undefined] },
 ];
 
-const ACTION_LETTERS = ["V", "C", "E", "D", "X", "A"] as const;
+const ACTION_COLUMNS = [
+  { letter: "V", label: "View" },
+  { letter: "C", label: "Create" },
+  { letter: "E", label: "Edit" },
+  { letter: "D", label: "Delete" },
+  { letter: "X", label: "Export" },
+  { letter: "A", label: "Approve" },
+] as const;
 
 export function SchoolPermissionsView() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
   const canManage = hasPermission(user?.permissions ?? [], PERMISSIONS.schoolPermissionsManage);
@@ -92,62 +103,90 @@ export function SchoolPermissionsView() {
   const headerCells = useMemo(() => roles, [roles]);
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
-          <RiKey2Line className="size-6 text-accent-600" aria-hidden />
-          Permission Matrix
-        </h1>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-100 px-3 py-1 text-caption-1-medium text-accent-700">
-          <RiInformationLine className="size-3.5 shrink-0" aria-hidden />
-          Changes take effect on next login of affected users.
-        </span>
-      </div>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Permissions"
+        description="What each role can do. Toggles save as you change them and take effect the next time affected users sign in."
+      />
 
-      <SectionCard className="overflow-hidden p-0">
+      <SectionCard
+        title="Role permission matrix"
+        description={`${MATRIX_MODULES.length} modules × ${ACTION_COLUMNS.length} actions per role.`}
+        bodyClassName="p-0"
+      >
         {isLoading ? (
-          <div className="flex h-64 items-center justify-center text-body-regular text-text-tertiary">
-            Loading…
+          <div className="flex flex-col gap-3 p-5" aria-busy="true" aria-label="Loading roles">
+            <Skeleton shape="text" className="w-1/3" />
+            <Skeleton shape="text" className="w-2/3" />
+            <Skeleton shape="text" className="w-1/2" />
           </div>
         ) : isError ? (
           <ErrorState
             title="Could not load roles"
-            message="The roles request failed. Try again."
-            retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
+            message="The roles request failed. Check your connection and try again."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            }
           />
         ) : roles.length === 0 ? (
-          <EmptyState title="No roles" body="Create roles first, then assign permissions here." className="p-5" />
+          <EmptyState
+            icon={RiKey2Line}
+            title="No roles to configure"
+            body="Create a role first, then decide what it is allowed to do here."
+            action={
+              <Button variant="primary" size="small" onClick={() => router.push("/my-work/roles")}>
+                Go to roles
+              </Button>
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1080px] border-collapse text-body-2-regular">
+              <caption className="sr-only">
+                Permissions for each role, grouped by module and action
+              </caption>
               <thead>
-                <tr className="bg-accent-950 text-text-white">
+                <tr className="border-b border-separator-border bg-background-secondary-default">
                   <th
                     rowSpan={2}
-                    className="sticky left-0 z-10 w-48 border-b border-border-button-default bg-accent-950 px-3 py-2 text-left align-bottom"
+                    scope="col"
+                    className="sticky start-0 z-10 w-52 border-e border-separator-border bg-background-secondary-default px-4 py-2 text-start align-bottom"
                   >
-                    <span className="block text-body-2-semibold">Module</span>
-                    <span className="block text-caption-1-regular opacity-80">Permission</span>
+                    <span className="block text-body-2-semibold text-text-primary">Module</span>
+                    <span className="block text-caption-1-regular text-text-tertiary">Permission</span>
                   </th>
                   {headerCells.map((role) => (
                     <th
                       key={role.name}
-                      colSpan={6}
-                      className="border-b border-l border-border-button-default px-2 py-2 text-center text-body-2-semibold"
+                      colSpan={ACTION_COLUMNS.length}
+                      scope="colgroup"
+                      className="border-b border-s border-separator-border px-2 py-2 text-center"
                     >
-                      {roleLabel(role)}
+                      <span className="block truncate text-body-2-semibold text-text-primary">
+                        {roleLabel(role)}
+                      </span>
+                      <span className="block truncate font-mono text-caption-1-regular text-text-tertiary">
+                        {role.name}
+                      </span>
                     </th>
                   ))}
                 </tr>
-                <tr className="bg-accent-950 text-text-white">
+                <tr className="border-b border-separator-border bg-background-secondary-default">
                   {headerCells.map((role) => (
                     <Fragment key={role.name}>
-                      {ACTION_LETTERS.map((letter) => (
+                      {ACTION_COLUMNS.map((action) => (
                         <th
-                          key={`${role.name}-${letter}`}
-                          className="border-b border-l border-border-button-default px-1 py-1 text-center text-caption-1-semibold"
+                          key={`${role.name}-${action.letter}`}
+                          scope="col"
+                          title={action.label}
+                          className="border-s border-separator-border px-1 py-1.5 text-center text-caption-1-medium text-text-secondary"
                         >
-                          {letter}
+                          <span aria-hidden>{action.letter}</span>
+                          <span className="sr-only">
+                            {action.label} for {roleLabel(role)}
+                          </span>
                         </th>
                       ))}
                     </Fragment>
@@ -156,10 +195,13 @@ export function SchoolPermissionsView() {
               </thead>
               <tbody>
                 {MATRIX_MODULES.map((module) => (
-                  <tr key={module.label} className="border-b border-separator-border odd:bg-background-secondary-default/40">
+                  <tr
+                    key={module.label}
+                    className="border-b border-separator-border last:border-b-0 odd:bg-background-secondary-default/40"
+                  >
                     <th
                       scope="row"
-                      className="sticky left-0 z-10 border-r border-separator-border bg-background-primary-default px-3 py-2 text-left text-body-2-medium text-text-primary"
+                      className="sticky start-0 z-10 border-e border-separator-border bg-background-primary-default px-4 py-2 text-start text-body-2-medium text-text-primary"
                     >
                       {module.label}
                     </th>
@@ -168,17 +210,22 @@ export function SchoolPermissionsView() {
                       return module.codes.map((code, index) => (
                         <td
                           key={`${role.name}-${index}`}
-                          className="border-l border-separator-border px-1 py-2 text-center"
+                          className="border-s border-separator-border px-1 py-1.5 text-center"
                         >
-                          <input
-                            type="checkbox"
-                            aria-label={`${module.label} ${ACTION_LETTERS[index]} for ${roleLabel(role)}`}
-                            title={code ?? `${module.label} ${ACTION_LETTERS[index]}`}
-                            checked={code ? permissions.includes(code) : false}
-                            disabled={!code || !canManage}
-                            onChange={() => code && toggle(role, code)}
-                            className="size-4 cursor-pointer accent-accent-600 disabled:cursor-not-allowed disabled:opacity-30"
-                          />
+                          {code ? (
+                            <Checkbox
+                              size="sm"
+                              aria-label={`${module.label}, ${ACTION_COLUMNS[index].label}, for ${roleLabel(role)}`}
+                              isSelected={permissions.includes(code)}
+                              isDisabled={!canManage || updateMutate.isPending}
+                              onChange={() => toggle(role, code)}
+                              className="justify-center"
+                            />
+                          ) : (
+                            <span aria-hidden className="text-text-tertiary">
+                              –
+                            </span>
+                          )}
                         </td>
                       ));
                     })}
@@ -188,10 +235,18 @@ export function SchoolPermissionsView() {
             </table>
           </div>
         )}
-        <p className="border-t border-separator-border px-4 py-3 text-caption-1-regular text-text-tertiary">
-          Legend: V=View C=Create E=Edit D=Delete X=Export A=Approve | Changes are saved
-          automatically.
-        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-separator-border px-4 py-3 text-caption-1-regular text-text-tertiary">
+          <span className="flex items-center gap-2">
+            {ACTION_COLUMNS.map((action) => (
+              <span key={action.letter}>
+                <span className="font-medium text-text-secondary">{action.letter}</span> {action.label}
+              </span>
+            ))}
+          </span>
+          <span className="ms-auto">
+            Changes save automatically{canManage ? "" : " · you can view but not edit this matrix"}.
+          </span>
+        </div>
       </SectionCard>
     </div>
   );

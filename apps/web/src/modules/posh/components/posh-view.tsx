@@ -10,7 +10,7 @@ import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
@@ -33,6 +33,12 @@ const NEXT: Record<string, { status: string; label: string; needsOutcome?: boole
   committee_review: { status: "resolved", label: "Resolve", needsOutcome: true },
   resolved: { status: "closed", label: "Close" },
 };
+
+/** "committee_review" -> "Committee review". */
+function humanize(value: string): string {
+  const text = value.replaceAll("_", " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 export function PoshView() {
   const queryClient = useQueryClient();
@@ -81,7 +87,7 @@ export function PoshView() {
 
   const columns: DataTableColumn<PoshCaseRow>[] = [
     { id: "ref", header: "Case", isRowHeader: true, cell: (row) => row.case_ref },
-    { id: "category", header: "Category", cell: (row) => row.category.replaceAll("_", " ") },
+    { id: "category", header: "Category", cell: (row) => humanize(row.category) },
     {
       id: "subject",
       header: "Subject",
@@ -90,7 +96,7 @@ export function PoshView() {
           ? (employeeName.get(row.subject_employee_id) ?? row.subject_employee_id.slice(0, 8))
           : "—",
     },
-    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={STATUS_TONE[row.status]}>{row.status.replaceAll("_", " ")}</StatusBadge> },
+    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={STATUS_TONE[row.status]}>{humanize(row.status)}</StatusBadge> },
     { id: "received", header: "Received", cell: (row) => formatDateTime(row.created_at) },
     {
       id: "actions",
@@ -110,7 +116,7 @@ export function PoshView() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="POSH cases"
-        description="Confidential Internal Committee workspace. Access is limited to committee members granted posh permissions."
+        description="Confidential Internal Committee workspace; visible only to members with POSH permissions."
         actions={
           <ModalTrigger>
             <Button variant="primary" size="small" leadingIcon={RiAddLine}>
@@ -120,11 +126,11 @@ export function PoshView() {
               <ModalHeader title="Record confidential case" description="Complaints received by the Internal Committee are recorded here." />
               <ModalBody className="flex flex-col gap-4 py-2">
                 <Select label="Category" selectedKey={category} onSelectionChange={(key) => setCategory(String(key))}>
-                  <SelectItem id="workplace_harassment">workplace harassment</SelectItem>
-                  <SelectItem id="sexual_harassment">sexual harassment</SelectItem>
-                  <SelectItem id="discrimination">discrimination</SelectItem>
-                  <SelectItem id="retaliation">retaliation</SelectItem>
-                  <SelectItem id="other">other</SelectItem>
+                  <SelectItem id="workplace_harassment">Workplace harassment</SelectItem>
+                  <SelectItem id="sexual_harassment">Sexual harassment</SelectItem>
+                  <SelectItem id="discrimination">Discrimination</SelectItem>
+                  <SelectItem id="retaliation">Retaliation</SelectItem>
+                  <SelectItem id="other">Other</SelectItem>
                 </Select>
                 <Select label="Subject (optional)" selectedKey={subjectId || "none"} onSelectionChange={(key) => setSubjectId(String(key) === "none" ? "" : String(key))}>
                   <SelectItem id="none">Not recorded</SelectItem>
@@ -156,7 +162,19 @@ export function PoshView() {
         rows={cases.data?.data ?? []}
         rowId={(row) => row.id}
         isLoading={cases.isLoading}
-        empty={<EmptyState icon={RiShieldKeyholeLine} title="No cases" body="Confidential cases recorded by the committee will appear here." />}
+        error={
+          cases.isError ? (
+            <ErrorState
+              title="Unable to load cases"
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void cases.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : undefined
+        }
+        empty={<EmptyState icon={RiShieldKeyholeLine} title="No cases" body="Record a confidential complaint with Record case; it stays visible only to the committee." />}
       />
 
       {acting && (

@@ -39,7 +39,7 @@ export function StudioFormModal({
   disabled,
 }: StudioFormModalProps) {
   return (
-    <Modal size="md" isOpen={open} onOpenChange={onOpenChange}>
+    <Modal size="md" aria-label={title} isOpen={open} onOpenChange={onOpenChange}>
       <ModalHeader title={title} description={description} />
       <ModalBody className="flex flex-col gap-3 py-2">
         {fields.map((field) => (
@@ -91,7 +91,10 @@ interface StudioFormsProps {
 }
 
 const fields = (...keys: string[]): StudioField[] =>
-  keys.map((key) => ({ key, label: key.replace(/_/g, " ") }));
+  keys.map((key) => ({
+    key,
+    label: key.replaceAll("_", " ").replace(/^./, (char) => char.toUpperCase()),
+  }));
 
 export function StudioForms(props: StudioFormsProps) {
   const { form, onChange } = props;
@@ -105,10 +108,10 @@ export function StudioForms(props: StudioFormsProps) {
         title="New integration"
         description="Secrets are encrypted at rest and never returned to the browser."
         fields={[
-          { key: "code", label: "code" },
-          { key: "name", label: "name" },
-          { key: "endpoint", label: "endpoint" },
-          { key: "secret", label: "secret", type: "password" },
+          { key: "code", label: "Code" },
+          { key: "name", label: "Name" },
+          { key: "endpoint", label: "Endpoint" },
+          { key: "secret", label: "Secret", type: "password" },
         ]}
         form={form}
         onChange={onChange}
@@ -225,7 +228,7 @@ export function ModuleDetailModal({
       />
       <ModalBody className="py-2">
         {detail && (
-          <pre className="overflow-auto rounded-xl bg-background-secondary-default p-3 text-caption-1-regular">
+          <pre className="overflow-auto rounded-xl bg-background-secondary-default p-3 text-caption-1-regular text-text-primary">
             {JSON.stringify(detail.data, null, 2)}
           </pre>
         )}

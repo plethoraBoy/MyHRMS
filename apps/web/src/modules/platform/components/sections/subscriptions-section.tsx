@@ -55,7 +55,7 @@ export function SubscriptionsSection() {
         cancel_at_period_end: edit!.cancelAtPeriodEnd,
       }),
     onSuccess: () => {
-      toast.success("Subscription updated successfully.");
+      toast.success("Subscription updated. Entitlements re-evaluate immediately.");
       setEdit(null);
       queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
@@ -80,7 +80,11 @@ export function SubscriptionsSection() {
           }
         />
       ) : rows.length === 0 ? (
-        <EmptyState icon={RiBuilding2Line} title="No subscriptions assigned" />
+        <EmptyState
+          icon={RiBuilding2Line}
+          title="No subscriptions assigned"
+          body="Assign a plan from an organization's Subscription tab."
+        />
       ) : (
         <ul className="divide-y divide-separator-border">
           {rows.map((subscription) => (
@@ -98,7 +102,7 @@ export function SubscriptionsSection() {
                           : "warning"
                 }
               >
-                {subscription.status}
+                <span className="capitalize">{subscription.status}</span>
               </StatusBadge>
               <div className="min-w-0 flex-1">
                 <Link href={`/platform/organizations/${subscription.tenant_id}`} className="block truncate text-body-2-medium text-text-primary hover:underline">
@@ -142,7 +146,7 @@ export function SubscriptionsSection() {
           >
             {["active", "trial", "suspended", "expired", "cancelled", "past_due"].map((status) => (
               <SelectItem key={status} id={status} textValue={status}>
-                {status}
+                <span className="capitalize">{status}</span>
               </SelectItem>
             ))}
           </Select>

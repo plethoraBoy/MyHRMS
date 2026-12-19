@@ -13,7 +13,7 @@ import {
 
 import { useAuth } from "@/stores/auth-store";
 import { aggregatePerformance } from "../lib/aggregate";
-import { AnalyticsSectionHeader } from "./section-header";
+import { AnalyticsMetrics, AnalyticsSectionHeader } from "./section-header";
 
 export function PerformanceAnalytics() {
   const user = useAuth((state) => state.user);
@@ -45,6 +45,14 @@ function PerformanceAnalyticsBody() {
       <AnalyticsSectionHeader
         title="Performance analytics"
         description={`${analytics.reviews} reviews · ${analytics.goals} goals · ${analytics.cyclesActive} active cycles`}
+      />
+      <AnalyticsMetrics
+        items={[
+          { label: "Composite score", value: String(Math.round(analytics.score)) },
+          { label: "Reviews", value: String(analytics.reviews) },
+          { label: "Goals", value: String(analytics.goals) },
+          { label: "Active cycles", value: String(analytics.cyclesActive) },
+        ]}
       />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <PerformanceScore

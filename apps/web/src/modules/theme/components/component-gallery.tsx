@@ -125,7 +125,7 @@ export function ComponentGallery() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Progress & status" description="Determinate, indeterminate and meters.">
+      <SectionCard title="Progress and status" description="Determinate, indeterminate and meters.">
         <div className="flex flex-col gap-5 p-5">
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <ProgressBar label="Payroll processing" value={64} />
@@ -150,7 +150,7 @@ export function ComponentGallery() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Buttons & actions" description="Icon, link, grouped and segmented.">
+      <SectionCard title="Buttons and actions" description="Icon, link, grouped and segmented.">
         <div className="flex flex-col gap-5 p-5">
           <div className="flex flex-wrap items-center gap-3">
             <IconButton icon={RiAddLine} aria-label="Add" onClick={() => toast.info("Design-system specimen")} />
@@ -175,7 +175,7 @@ export function ComponentGallery() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Content & disclosure" description="Accordion, tags, keyboard hints, OTP and social.">
+      <SectionCard title="Content and disclosure" description="Accordion, tags, keyboard hints, OTP and social.">
         <div className="flex flex-col gap-5 p-5">
           <Accordion defaultExpandedKeys={["policy"]}>
             <AccordionItem key="policy" title="Leave policy" description="How balances are calculated.">
@@ -213,7 +213,7 @@ export function ComponentGallery() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Overlays, menus & feedback" description="Popover, dropdown, drawer, toast and banners.">
+      <SectionCard title="Overlays, menus and feedback" description="Popover, dropdown, drawer, toast and banners.">
         <div className="flex flex-col gap-5 p-5">
           <Breadcrumb>
             <BreadcrumbItem href="/">HR</BreadcrumbItem>
@@ -253,7 +253,7 @@ export function ComponentGallery() {
               </Drawer>
             </DrawerTrigger>
 
-            <Button variant="secondary" onClick={() => toast.success("Specimen toast — no theme was changed.")}>
+            <Button variant="secondary" onClick={() => toast.success("Specimen toast. No theme was changed.")}>
               Show toast
             </Button>
             <Toaster />
@@ -326,7 +326,7 @@ export function ComponentGallery() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Data, dates & files" description="Carousel, tree, colour, calendars and upload.">
+      <SectionCard title="Data, dates and files" description="Carousel, tree, colour, calendars and upload.">
         <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-2">
           <div className="flex flex-col gap-3">
             <Carousel aria-label="Highlights" showArrows showDots>

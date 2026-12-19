@@ -23,14 +23,14 @@ export function BillingUsageView() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Usage & consumption"
+        title="Usage and consumption"
         description="Live database size and connection usage per tenant database."
       />
       <SectionCard
         title="Tenant usage"
         description={`${rows.length} tenant databases · ${(totalBytes / 1024 / 1024).toFixed(1)} MB total · ${totalConns} live connections`}
       >
-        <div className="p-5 pt-4">
+        <div className="p-5">
           {usage.isLoading ? (
             <Skeleton className="h-32 rounded-2xl" />
           ) : usage.isError ? (
@@ -56,7 +56,9 @@ export function BillingUsageView() {
                         : "Database unreachable"}
                     </span>
                   </span>
-                  <StatusBadge tone={row.reachable ? "success" : "danger"}>{row.reachable ? "reachable" : "unreachable"}</StatusBadge>
+                  <StatusBadge tone={row.reachable ? "success" : "danger"}>
+                    {row.reachable ? "Reachable" : "Unreachable"}
+                  </StatusBadge>
                 </li>
               ))}
             </ul>

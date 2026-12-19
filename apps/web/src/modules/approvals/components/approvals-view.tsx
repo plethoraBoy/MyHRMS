@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { RiInboxLine } from "@/lib/icons";
+import { RiAlertLine, RiInboxLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
@@ -33,7 +33,7 @@ export function ApprovalsView() {
   const unavailable: string[] = query.data?.data.unavailable ?? [];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <PageHeader
         title="Approvals"
         description="Requests waiting on your decision across leave, attendance and expenses."
@@ -42,6 +42,7 @@ export function ApprovalsView() {
         <SectionCard title="Approval inbox" description="Pending requests assigned to you.">
           <ErrorState
             title="Unable to load your approval inbox"
+            message="Check your connection and try again."
             retry={
               <Button variant="secondary" size="small" onClick={() => void query.refetch()}>
                 Retry
@@ -60,17 +61,20 @@ export function ApprovalsView() {
         <SectionCard title="Approval inbox" description="Pending requests assigned to you.">
           <EmptyState
             icon={RiInboxLine}
-            title="Inbox zero"
-            body="No requests are waiting on your decision."
+            title="No approvals waiting"
+            body="Requests assigned to you appear here. Decisions happen in each request's own module."
           />
         </SectionCard>
       ) : (
         <>
           {unavailable.length > 0 && (
-            <p className="text-body-2-regular text-text-secondary">
-              Some sources are unavailable right now ({unavailable.join(", ")}); showing everything
-              else that is pending.
-            </p>
+            <div className="flex items-start gap-3 rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3">
+              <RiAlertLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-tertiary" aria-hidden />
+              <p className="text-body-2-regular text-text-secondary">
+                Some sources are unavailable right now ({unavailable.join(", ")}). Showing
+                everything else that is pending.
+              </p>
+            </div>
           )}
           {KIND_ORDER.filter((kind) => items.some((item) => item.kind === kind)).map((kind) => {
             const rows = items.filter((item) => item.kind === kind);
@@ -78,9 +82,8 @@ export function ApprovalsView() {
               <SectionCard
                 key={kind}
                 title={KIND_LABELS[kind] ?? kind}
-                description="Pending requests assigned to you."
                 action={
-                  <Chip variant="subtle" color="lime">
+                  <Chip variant="subtle" color="yellow">
                     {counts[kind] ?? rows.length} pending
                   </Chip>
                 }

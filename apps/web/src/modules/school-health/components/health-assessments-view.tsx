@@ -6,72 +6,57 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   RiAddLine,
-  RiCloseLine,
-  RiDownloadLine,
   RiEditLine,
   RiEyeLine,
   RiFilePdf2Line,
-  RiFilter3Line,
   RiHeartPulseLine,
   RiSendPlaneLine,
 } from "@/lib/icons";
 
-import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
-import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
+import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { formatDate } from "@workspace/shared/format";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import {
   useHealthAssessments,
   useHealthCamps,
-  useSchools,
   useStudents,
 } from "@workspace/api-client/hooks";
 import { useSchoolOptions } from "@/lib/use-school-options";
+import { formatBmi, formatHeight, formatWeight, resultValue } from "@/lib/assessment-results";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
+
+const STATUS_TONE: Record<string, StatusTone> = {
+  draft: "neutral",
+  submitted: "info",
+  published: "success",
+  amended: "warning",
+};
 
 function csvEscape(value: unknown): string {
   const text = String(value ?? "");
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-function measurement(results: Record<string, unknown>, ...keys: string[]): string {
-  for (const key of keys) {
-    const value = results[key];
-    if (value !== undefined && value !== null && value !== "") return String(value);
-  }
-  return "";
-}
-
 function heightOf(row: any): string {
-  const raw = measurement(row.results ?? {}, "height_cm", "height");
-  const value = Number(raw);
-  return raw && !Number.isNaN(value) ? `${value.toFixed(2)} cm` : "-";
+  return formatHeight(row.results) || "–";
 }
 
 function weightOf(row: any): string {
-  const raw = measurement(row.results ?? {}, "weight_kg", "weight");
-  const value = Number(raw);
-  return raw && !Number.isNaN(value) ? `${value.toFixed(2)} kg` : "-";
+  return formatWeight(row.results) || "–";
 }
 
 function bmiOf(row: any): string {
-  const stored = measurement(row.results ?? {}, "bmi");
-  if (stored && !Number.isNaN(Number(stored))) return Number(stored).toFixed(2);
-  const heightCm = Number(measurement(row.results ?? {}, "height_cm", "height"));
-  const weightKg = Number(measurement(row.results ?? {}, "weight_kg", "weight"));
-  if (heightCm > 0 && weightKg > 0) {
-    return (weightKg / (heightCm / 100) ** 2).toFixed(2);
-  }
-  return "-";
+  return formatBmi(row.results) || "–";
 }
 
 export function HealthAssessmentsView() {
@@ -89,35 +74,32 @@ export function HealthAssessmentsView() {
   const students = studentsData?.data ?? [];
   const camps = campsData?.data ?? [];
 
-  const [draftInstitutionId, setDraftInstitutionId] = useState<string | undefined>(undefined);
-  const [draftYearId, setDraftYearId] = useState<string | undefined>(undefined);
-  const [draftCampId, setDraftCampId] = useState<string | undefined>(undefined);
-  const [appliedInstitutionId, setAppliedInstitutionId] = useState<string | undefined>(undefined);
-  const [appliedYearId, setAppliedYearId] = useState<string | undefined>(undefined);
-  const [appliedCampId, setAppliedCampId] = useState<string | undefined>(undefined);
+  const [institutionId, setInstitutionId] = useState<string | undefined>(undefined);
+  const [yearId, setYearId] = useState<string | undefined>(undefined);
+  const [campId, setCampId] = useState<string | undefined>(undefined);
 
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [search, setSearch] = useState("");
 
-  const { data: draftYearsData } = useQuery({
-    queryKey: ["academic-years", draftInstitutionId],
+  const { data: yearsData } = useQuery({
+    queryKey: ["academic-years", institutionId],
     queryFn: () =>
-      api.academicYears({ institution_id: draftInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(draftInstitutionId),
+      api.academicYears({ institution_id: institutionId as string, per_page: 100 }),
+    enabled: Boolean(institutionId),
   });
-  const { data: appliedClassesData } = useQuery({
-    queryKey: ["classes", appliedInstitutionId],
+  const { data: classesData } = useQuery({
+    queryKey: ["classes", institutionId],
     queryFn: () =>
-      api.classes({ institution_id: appliedInstitutionId as string, per_page: 100 }),
-    enabled: Boolean(appliedInstitutionId),
+      api.classes({ institution_id: institutionId as string, per_page: 100 }),
+    enabled: Boolean(institutionId),
   });
 
   const { data, isLoading, isError, refetch } = useHealthAssessments({
     page,
     per_page: perPage,
-    institution_id: appliedInstitutionId,
-    academic_year_id: appliedYearId,
+    institution_id: institutionId,
+    academic_year_id: yearId,
   });
 
   const studentById = useMemo(
@@ -126,28 +108,28 @@ export function HealthAssessmentsView() {
   );
   const campById = useMemo(() => new Map(camps.map((camp) => [camp.id, camp])), [camps]);
   const classNameById = useMemo(
-    () => new Map((appliedClassesData?.data ?? []).map((klass) => [klass.id, klass.name])),
-    [appliedClassesData],
+    () => new Map((classesData?.data ?? []).map((klass) => [klass.id, klass.name])),
+    [classesData],
   );
 
   const campNameOf = (row: any): string => {
     const results = row.results ?? {};
     if (results.camp_name) return String(results.camp_name);
     if (results.camp_id && campById.get(String(results.camp_id))) {
-      return campById.get(String(results.camp_id))?.name ?? "-";
+      return campById.get(String(results.camp_id))?.name ?? "–";
     }
-    return "-";
+    return "–";
   };
 
   // Institution/year filtering is server-side; camp + text search filter
   // the current server page (assessments have no camp link in the schema).
   const pageRows = data?.data ?? [];
-  const campFiltered = appliedCampId
+  const campFiltered = campId
     ? pageRows.filter((row: any) => {
-        const camp = campById.get(appliedCampId);
+        const camp = campById.get(campId);
         const results = row.results ?? {};
         return (
-          String(results.camp_id ?? "") === appliedCampId ||
+          String(results.camp_id ?? "") === campId ||
           (camp ? String(results.camp_name ?? "") === camp.name : false)
         );
       })
@@ -164,22 +146,16 @@ export function HealthAssessmentsView() {
       })
     : campFiltered;
   const serverTotal = data?.meta?.total ?? rows.length;
-  const total = appliedCampId || needle ? rows.length : serverTotal;
+  const total = campId || needle ? rows.length : serverTotal;
   const totalPages = Math.max(Math.ceil(serverTotal / perPage), 1);
 
-  const applyFilters = () => {
-    setAppliedInstitutionId(draftInstitutionId);
-    setAppliedYearId(draftYearId);
-    setAppliedCampId(draftCampId);
-    setPage(1);
-  };
+  const filtersActive =
+    Boolean(institutionId) || Boolean(yearId) || Boolean(campId) || search.trim() !== "";
+
   const clearFilters = () => {
-    setDraftInstitutionId(undefined);
-    setDraftYearId(undefined);
-    setDraftCampId(undefined);
-    setAppliedInstitutionId(undefined);
-    setAppliedYearId(undefined);
-    setAppliedCampId(undefined);
+    setInstitutionId(undefined);
+    setYearId(undefined);
+    setCampId(undefined);
     setSearch("");
     setPage(1);
   };
@@ -235,8 +211,8 @@ export function HealthAssessmentsView() {
     setTemplateVersion(String(row.template_version ?? 1));
     setAssessorName(row.assessor_name ?? "");
     setAssessmentDate(row.assessment_date ?? "");
-    setHeightCm(measurement(row.results ?? {}, "height_cm", "height"));
-    setWeightKg(measurement(row.results ?? {}, "weight_kg", "weight"));
+    setHeightCm(resultValue(row.results, "height_cm", "height"));
+    setWeightKg(resultValue(row.results, "weight_kg", "weight"));
     setObservations(row.observations ?? "");
     setReferral(row.referral ?? "");
     setStatus(row.status ?? "draft");
@@ -307,9 +283,9 @@ export function HealthAssessmentsView() {
       `assessment_date,${csvEscape(row.assessment_date)}`,
       `assessor,${csvEscape(row.assessor_name)}`,
       `status,${csvEscape(row.status)}`,
-      `height_cm,${csvEscape(measurement(row.results ?? {}, "height_cm", "height"))}`,
-      `weight_kg,${csvEscape(measurement(row.results ?? {}, "weight_kg", "weight"))}`,
-      `bmi,${csvEscape(bmiOf(row) === "-" ? "" : bmiOf(row))}`,
+      `height_cm,${csvEscape(resultValue(row.results, "height_cm", "height"))}`,
+      `weight_kg,${csvEscape(resultValue(row.results, "weight_kg", "weight"))}`,
+      `bmi,${csvEscape(bmiOf(row) === "–" ? "" : bmiOf(row))}`,
       `observations,${csvEscape(row.observations ?? "")}`,
       `referral,${csvEscape(row.referral ?? "")}`,
     ];
@@ -322,20 +298,28 @@ export function HealthAssessmentsView() {
     URL.revokeObjectURL(url);
   };
 
+  const permissions = user?.permissions ?? [];
+  const canManage = permissions.includes(PERMISSIONS.schoolAssessmentsManage);
+
   const columns: DataTableColumn<any>[] = [
     {
-      id: "student", isRowHeader: true,
+      id: "student",
+      isRowHeader: true,
       header: "Student",
       cell: (row: any) => {
         const student = studentById.get(row.student_id_ref);
         return (
-          <span className="font-medium text-text-primary">
-            {student ? `${student.first_name} ${student.last_name}`.trim() : "Unknown student"}
-          </span>
+          <div className="min-w-0">
+            <p className="truncate font-medium text-text-primary">
+              {student ? `${student.first_name} ${student.last_name}`.trim() : "Unknown student"}
+            </p>
+            {student ? (
+              <p className="truncate text-caption-1-regular text-text-tertiary">{student.student_id}</p>
+            ) : null}
+          </div>
         );
       },
     },
-    { id: "roll", header: "Roll No", cell: () => <span className="text-text-tertiary">-</span> },
     { id: "camp", header: "Camp", cell: (row: any) => campNameOf(row) },
     {
       id: "class",
@@ -343,33 +327,41 @@ export function HealthAssessmentsView() {
       cell: (row: any) => {
         const student = studentById.get(row.student_id_ref);
         return student?.class_id ? (
-          (classNameById.get(student.class_id) ?? <span className="text-text-tertiary">-</span>)
+          (classNameById.get(student.class_id) ?? <span className="text-text-tertiary">–</span>)
         ) : (
-          <span className="text-text-tertiary">-</span>
+          <span className="text-text-tertiary">–</span>
         );
       },
     },
-    { id: "section", header: "Section", cell: () => <span className="text-text-tertiary">-</span> },
     { id: "height", header: "Height", cell: (row: any) => heightOf(row) },
     { id: "weight", header: "Weight", cell: (row: any) => weightOf(row) },
     { id: "bmi", header: "BMI", cell: (row: any) => bmiOf(row) },
     { id: "date", header: "Date", cell: (row: any) => formatDate(row.assessment_date) },
     {
+      id: "status",
+      header: "Status",
+      cell: (row: any) => (
+        <StatusBadge tone={STATUS_TONE[row.status] ?? "neutral"}>
+          {String(row.status).charAt(0).toUpperCase() + String(row.status).slice(1)}
+        </StatusBadge>
+      ),
+    },
+    {
       id: "actions",
       header: "Actions",
       cell: (row: any) => (
         <div className="flex items-center justify-end gap-1">
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAssessmentsView} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAssessmentsView} fallback={null}>
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEyeLine} aria-label="View assessment" title="View assessment" onClick={() => openView(row)} />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAssessmentsView} fallback={null}>
-            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiFilePdf2Line} aria-label="Download assessment" title="Download assessment" className="text-text-error-primary" onClick={() => downloadAssessment(row)} />
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAssessmentsView} fallback={null}>
+            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiFilePdf2Line} aria-label="Download assessment" title="Download assessment" onClick={() => downloadAssessment(row)} />
           </PermissionGate>
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAssessmentsManage} fallback={null}>
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAssessmentsManage} fallback={null}>
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label="Edit assessment" title="Edit assessment" onClick={() => openEdit(row)} />
           </PermissionGate>
           {(row.status === "draft" || row.status === "submitted") && (
-            <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAssessmentsManage} fallback={null}>
+            <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAssessmentsManage} fallback={null}>
               <Button variant="ghost" size="xs" iconOnly leadingIcon={RiSendPlaneLine} aria-label="Publish assessment" title="Publish assessment" onClick={() => publishMutate.mutate(row.id)} />
             </PermissionGate>
           )}
@@ -379,88 +371,89 @@ export function HealthAssessmentsView() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
-          <RiHeartPulseLine className="size-6 text-accent-600" aria-hidden />
-          Health Assessments
-        </h1>
-        <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolAssessmentsManage} fallback={null}>
-          <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
-            New Assessment
-          </Button>
-        </PermissionGate>
-      </div>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Health assessments"
+        description="Screening results recorded for students, from draft to published."
+        actions={
+          <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAssessmentsManage} fallback={null}>
+            <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+              New assessment
+            </Button>
+          </PermissionGate>
+        }
+      />
 
-      {/* Filters */}
-      <SectionCard className="p-4 sm:p-5">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_1fr_auto]">
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Institution</label>
+      <DataTable
+        aria-label="Health assessments"
+        columns={columns}
+        rows={rows}
+        rowId={(row: any) => row.id}
+        isLoading={isLoading}
+        onResetFilters={clearFilters}
+        filtersActive={filtersActive}
+        toolbar={
+          <>
+            <div className="w-full sm:w-56">
+              <Input
+                value={search}
+                onChange={(value: string) => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+                placeholder="Search students"
+                aria-label="Search assessments"
+              />
+            </div>
             <Select
               aria-label="Institution"
-              selectedKey={draftInstitutionId ?? "all"}
+              selectedKey={institutionId ?? "all"}
               onSelectionChange={(key) => {
-                setDraftInstitutionId(key && String(key) !== "all" ? String(key) : undefined);
-                setDraftYearId(undefined);
+                setInstitutionId(key && String(key) !== "all" ? String(key) : undefined);
+                setYearId(undefined);
+                setCampId(undefined);
+                setPage(1);
               }}
-              className="w-full"
+              className="w-48"
             >
-              <SelectItem id="all">All Institutions</SelectItem>
+              <SelectItem id="all">All institutions</SelectItem>
               {schools.map((school) => (
-                <SelectItem key={school.id} id={school.id}>{school.name}</SelectItem>
+                <SelectItem key={school.id} id={school.id}>
+                  {school.name}
+                </SelectItem>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Academic Year</label>
             <Select
-              aria-label="Academic Year"
-              selectedKey={draftYearId ?? "all"}
-              onSelectionChange={(key) =>
-                setDraftYearId(key && String(key) !== "all" ? String(key) : undefined)
-              }
-              className="w-full"
+              aria-label="Academic year"
+              selectedKey={yearId ?? "all"}
+              onSelectionChange={(key) => {
+                setYearId(key && String(key) !== "all" ? String(key) : undefined);
+                setPage(1);
+              }}
+              isDisabled={!institutionId}
+              className="w-40"
             >
-              <SelectItem id="all">All</SelectItem>
-              {(draftYearsData?.data ?? []).map((year) => (
-                <SelectItem key={year.id} id={year.id}>{year.name}</SelectItem>
+              <SelectItem id="all">All years</SelectItem>
+              {(yearsData?.data ?? []).map((year) => (
+                <SelectItem key={year.id} id={year.id}>
+                  {year.name}
+                </SelectItem>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Camp</label>
             <Select
               aria-label="Camp"
-              selectedKey={draftCampId ?? "all"}
-              onSelectionChange={(key) =>
-                setDraftCampId(key && String(key) !== "all" ? String(key) : undefined)
-              }
-              className="w-full"
+              selectedKey={campId ?? "all"}
+              onSelectionChange={(key) => setCampId(key && String(key) !== "all" ? String(key) : undefined)}
+              className="w-40"
             >
-              <SelectItem id="all">All Camps</SelectItem>
+              <SelectItem id="all">All camps</SelectItem>
               {camps.map((camp) => (
-                <SelectItem key={camp.id} id={camp.id}>{camp.name}</SelectItem>
+                <SelectItem key={camp.id} id={camp.id}>
+                  {camp.name}
+                </SelectItem>
               ))}
             </Select>
-          </div>
-          <div className="flex items-end gap-2">
-            <Button variant="primary" size="small" leadingIcon={RiFilter3Line} onClick={applyFilters}>
-              Filter
-            </Button>
-            <Button variant="secondary" size="small" onClick={clearFilters}>
-              Clear
-            </Button>
-          </div>
-        </div>
-      </SectionCard>
-
-      {/* Table */}
-      <SectionCard className="p-5">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <span className="flex items-center gap-2">
               <Select
                 aria-label="Entries per page"
                 selectedKey={String(perPage)}
@@ -471,98 +464,106 @@ export function HealthAssessmentsView() {
                 className="w-20"
               >
                 {[5, 10, 25, 50, 100].map((count) => (
-                  <SelectItem key={count} id={String(count)}>{count}</SelectItem>
+                  <SelectItem key={count} id={String(count)}>
+                    {count}
+                  </SelectItem>
                 ))}
               </Select>
-              <span className="text-body-2-regular text-text-secondary">entries per page</span>
-            </div>
-            <div className="w-full sm:w-64">
-              <Input
-                value={search}
-                onChange={(value: string) => {
-                  setSearch(value);
-                  setPage(1);
-                }}
-                placeholder="Search..."
-                aria-label="Search assessments"
-              />
-            </div>
-          </div>
-
-          {isLoading ? (
-            <div className="flex h-64 items-center justify-center text-body-regular text-text-tertiary">
-              Loading…
-            </div>
-          ) : (
-            <DataTable flush
-              aria-label="Health Assessments"
-              columns={columns}
-              rows={rows}
-              rowId={(row: any) => row.id}
-              error={isError ? (
-                <ErrorState
-                  title="Could not load health assessments"
-                  message="The health assessments request failed. Try again."
-                  retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
-                />
-              ) : undefined}
-              empty={<EmptyState title="No assessments" body="Record your first health assessment." />}
+            </span>
+          </>
+        }
+        error={
+          isError ? (
+            <ErrorState
+              title="Could not load health assessments"
+              message="The health assessments request failed. Check your connection and try again."
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void refetch()}>
+                  Try again
+                </Button>
+              }
             />
-          )}
-
+          ) : undefined
+        }
+        empty={
+          <EmptyState
+            icon={RiHeartPulseLine}
+            title={filtersActive ? "No assessments match these filters" : "No assessments yet"}
+            body={
+              filtersActive
+                ? "Try a wider filter, or clear them to see everything."
+                : "Record the first screening to start building each student's health history."
+            }
+            action={
+              filtersActive ? (
+                <Button variant="secondary" size="small" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              ) : canManage ? (
+                <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
+                  New assessment
+                </Button>
+              ) : undefined
+            }
+          />
+        }
+        footer={
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-body-2-regular text-text-secondary">
               {total === 0
-                ? "Showing 0 of 0 entries"
-                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} ${total === 1 ? "entry" : "entries"}`}
+                ? "Showing 0 of 0"
+                : `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total}`}
+              {campId || needle ? " matched on this page" : ""}
             </p>
-            <Pagination
-              aria-label="Health assessments pages"
-              page={page}
-              totalPages={totalPages}
-              onChange={setPage}
-              className="w-auto"
-            />
+            <Pagination aria-label="Health assessments pages" page={page} totalPages={totalPages} onChange={setPage} className="w-auto" />
           </div>
-        </div>
-      </SectionCard>
+        }
+      />
 
       {/* Create / edit / view modal */}
-      <Modal isOpen={open} onOpenChange={setOpen}>
+      <Modal isOpen={open} onOpenChange={setOpen} size="lg">
         <ModalHeader
-          title={viewMode ? "View Health Assessment" : editingId ? "Edit Health Assessment" : "New Assessment"}
-        >
+          title={viewMode ? "Health assessment" : editingId ? "Edit health assessment" : "New assessment"}
+          description={
+            viewMode
+              ? "Everything recorded for this screening."
+              : editingId
+                ? "Update the measurements, notes or status."
+                : "Record height, weight and notes for a student screening."
+          }
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
           {viewMode && viewing ? (
-            <div className="space-y-3">
+            <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-3">
-                <p className="text-body-2-medium text-text-primary">
+                <p className="text-body-medium text-text-primary">
                   {(() => {
                     const student = studentById.get(viewing.student_id_ref);
                     return student ? `${student.first_name} ${student.last_name}`.trim() : "Unknown student";
                   })()}
                 </p>
-                <StatusBadge tone={viewing.status === "published" ? "success" : "neutral"}>
-                  {viewing.status}
+                <StatusBadge tone={STATUS_TONE[viewing.status] ?? "neutral"}>
+                  {String(viewing.status).charAt(0).toUpperCase() + String(viewing.status).slice(1)}
                 </StatusBadge>
               </div>
-              <dl className="grid grid-cols-2 gap-3 text-body-2-regular">
+              <dl className="grid grid-cols-2 gap-3 text-body-2-regular sm:grid-cols-3">
                 <div><dt className="text-caption-1-semibold text-text-tertiary">Date</dt><dd className="text-text-primary">{formatDate(viewing.assessment_date)}</dd></div>
-                <div><dt className="text-caption-1-semibold text-text-tertiary">Assessor</dt><dd className="text-text-primary">{viewing.assessor_name || "-"}</dd></div>
+                <div><dt className="text-caption-1-semibold text-text-tertiary">Assessor</dt><dd className="text-text-primary">{viewing.assessor_name || "–"}</dd></div>
+                <div><dt className="text-caption-1-semibold text-text-tertiary">Camp</dt><dd className="text-text-primary">{campNameOf(viewing)}</dd></div>
                 <div><dt className="text-caption-1-semibold text-text-tertiary">Height</dt><dd className="text-text-primary">{heightOf(viewing)}</dd></div>
                 <div><dt className="text-caption-1-semibold text-text-tertiary">Weight</dt><dd className="text-text-primary">{weightOf(viewing)}</dd></div>
                 <div><dt className="text-caption-1-semibold text-text-tertiary">BMI</dt><dd className="text-text-primary">{bmiOf(viewing)}</dd></div>
-                <div><dt className="text-caption-1-semibold text-text-tertiary">Camp</dt><dd className="text-text-primary">{campNameOf(viewing)}</dd></div>
               </dl>
               {viewing.observations && (
                 <div>
                   <p className="text-caption-1-semibold text-text-tertiary">Observations</p>
-                  <p className="text-body-regular text-text-primary">{viewing.observations}</p>
+                  <p className="text-body-2-regular text-text-primary">{viewing.observations}</p>
                 </div>
               )}
               {viewing.referral && (
                 <div>
                   <p className="text-caption-1-semibold text-text-tertiary">Referral</p>
-                  <p className="text-body-regular text-text-primary">{viewing.referral}</p>
+                  <p className="text-body-2-regular text-text-primary">{viewing.referral}</p>
                 </div>
               )}
               {viewing.results && Object.keys(viewing.results).length > 0 && (
@@ -580,96 +581,70 @@ export function HealthAssessmentsView() {
               )}
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="flex flex-col gap-4">
               {!editingId && (
                 <>
-                  <div>
-                    <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Student *</label>
-                    <Select aria-label="Student" selectedKey={studentId} onSelectionChange={(key) => setStudentId(key ? String(key) : "")} className="w-full">
-                      <SelectItem id="">Select student</SelectItem>
-                      {students.map((student) => (
-                        <SelectItem key={student.id} id={student.id}>
-                          {student.first_name} {student.last_name} ({student.student_id})
-                        </SelectItem>
+                  <Select
+                    label="Student"
+                    isRequired
+                    selectedKey={studentId}
+                    onSelectionChange={(key) => setStudentId(key ? String(key) : "")}
+                    className="w-full"
+                  >
+                    <SelectItem id="">Select student</SelectItem>
+                    {students.map((student) => (
+                      <SelectItem key={student.id} id={student.id}>
+                        {student.first_name} {student.last_name} ({student.student_id})
+                      </SelectItem>
+                    ))}
+                  </Select>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Select
+                      label="Template"
+                      isRequired
+                      selectedKey={templateId}
+                      onSelectionChange={(key) => {
+                        const id = key ? String(key) : "";
+                        setTemplateId(id);
+                        const tpl = (templatesData?.data ?? []).find((t) => t.id === id);
+                        if (tpl) setTemplateVersion(String(tpl.version));
+                      }}
+                      className="w-full"
+                    >
+                      <SelectItem id="">Select template</SelectItem>
+                      {(templatesData?.data ?? []).map((t) => (
+                        <SelectItem key={t.id} id={t.id}>{t.name} (v{t.version})</SelectItem>
                       ))}
                     </Select>
+                    <Input label="Assessor name" value={assessorName} onChange={(v: string) => setAssessorName(v)} />
                   </div>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Template *</label>
-                      <Select
-                        aria-label="Template"
-                        selectedKey={templateId}
-                        onSelectionChange={(key) => {
-                          const id = key ? String(key) : "";
-                          setTemplateId(id);
-                          const tpl = (templatesData?.data ?? []).find((t) => t.id === id);
-                          if (tpl) setTemplateVersion(String(tpl.version));
-                        }}
-                        className="w-full"
-                      >
-                        <SelectItem id="">Select template</SelectItem>
-                        {(templatesData?.data ?? []).map((t) => (
-                          <SelectItem key={t.id} id={t.id}>{t.name} (v{t.version})</SelectItem>
-                        ))}
-                      </Select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Assessor Name</label>
-                      <Input aria-label="Assessor Name" value={assessorName} onChange={(v: string) => setAssessorName(v)} />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Assessment Date</label>
-                    <Input aria-label="Assessment Date" value={assessmentDate} onChange={(v: string) => setAssessmentDate(v)} type="date" />
-                  </div>
+                  <Input label="Assessment date" value={assessmentDate} onChange={(v: string) => setAssessmentDate(v)} type="date" />
                 </>
               )}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Height (cm)</label>
-                  <Input aria-label="Height (cm)" value={heightCm} onChange={(v: string) => setHeightCm(v)} type="number" />
-                </div>
-                <div>
-                  <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Weight (kg)</label>
-                  <Input aria-label="Weight (kg)" value={weightKg} onChange={(v: string) => setWeightKg(v)} type="number" />
-                </div>
-                <div>
-                  <label className="mb-1 block text-caption-1-semibold text-text-tertiary">BMI</label>
-                  <Input value={computedBmi()} isDisabled placeholder="Auto" aria-label="BMI (computed from height and weight)" />
-                </div>
+                <Input label="Height (cm)" value={heightCm} onChange={(v: string) => setHeightCm(v)} type="number" />
+                <Input label="Weight (kg)" value={weightKg} onChange={(v: string) => setWeightKg(v)} type="number" />
+                <Input label="BMI" value={computedBmi()} isDisabled placeholder="Auto" aria-label="BMI, computed from height and weight" />
               </div>
-              <div>
-                <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Observations</label>
-                <Input aria-label="Observations" value={observations} onChange={(v: string) => setObservations(v)} />
-              </div>
+              <Input label="Observations" value={observations} onChange={(v: string) => setObservations(v)} />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Referral</label>
-                  <Input aria-label="Referral" value={referral} onChange={(v: string) => setReferral(v)} />
-                </div>
-                <div>
-                  <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Follow-up Required</label>
-                  <Select aria-label="Follow-up Required" selectedKey={followUp} onSelectionChange={(key) => setFollowUp(key ? String(key) : "no")} className="w-full">
-                    <SelectItem id="no">No</SelectItem>
-                    <SelectItem id="yes">Yes</SelectItem>
-                  </Select>
-                </div>
+                <Input label="Referral" value={referral} onChange={(v: string) => setReferral(v)} />
+                <Select label="Follow-up required" selectedKey={followUp} onSelectionChange={(key) => setFollowUp(key ? String(key) : "no")} className="w-full">
+                  <SelectItem id="no">No</SelectItem>
+                  <SelectItem id="yes">Yes</SelectItem>
+                </Select>
               </div>
               {editingId && (
-                <div>
-                  <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Status</label>
-                  <Select aria-label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "draft")} className="w-full">
-                    <SelectItem id="draft">Draft</SelectItem>
-                    <SelectItem id="submitted">Submitted</SelectItem>
-                    <SelectItem id="published">Published</SelectItem>
-                    <SelectItem id="amended">Amended</SelectItem>
-                  </Select>
-                </div>
+                <Select label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "draft")} className="w-full">
+                  <SelectItem id="draft">Draft</SelectItem>
+                  <SelectItem id="submitted">Submitted</SelectItem>
+                  <SelectItem id="published">Published</SelectItem>
+                  <SelectItem id="amended">Amended</SelectItem>
+                </Select>
               )}
             </div>
           )}
-        </ModalHeader>
+        </ModalBody>
         <ModalFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             {viewMode ? "Close" : "Cancel"}
@@ -684,7 +659,7 @@ export function HealthAssessmentsView() {
               }
               onClick={() => saveMutate.mutate()}
             >
-              {editingId ? "Save Changes" : "Record Assessment"}
+              {editingId ? "Save changes" : "Record assessment"}
             </Button>
           )}
         </ModalFooter>

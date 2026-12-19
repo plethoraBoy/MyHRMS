@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RiAddLine } from "@/lib/icons";
+import { RiAddLine, RiPriceTag3Line } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -118,7 +118,7 @@ export function PlansSection() {
         </ModalTrigger>
       }
     >
-      <div className="p-5 pt-4">
+      <div className="p-5">
         {plans.isLoading ? (
           <Skeleton className="h-24 rounded-2xl" />
         ) : plans.isError ? (
@@ -131,7 +131,7 @@ export function PlansSection() {
             }
           />
         ) : rows.length === 0 ? (
-          <EmptyState icon={RiAddLine} title="No plans yet" body="Create the first plan above." />
+          <EmptyState icon={RiPriceTag3Line} title="No plans yet" body="Create the first plan above to price your modules." />
         ) : (
           <ul className="flex flex-col gap-2">
             {rows.map((plan) => {
@@ -145,11 +145,13 @@ export function PlansSection() {
                         {text(plan, "name")} <span className="text-text-tertiary">({text(plan, "code")})</span>
                       </span>
                       <span className="block text-caption-1-regular text-text-tertiary">
-                        {text(plan, "currency")} {text(plan, "price_cents")}¢ / {text(plan, "interval")} · {text(plan, "module_count")} modules
+                        {text(plan, "currency")} {text(plan, "price_cents")} minor units / {text(plan, "interval")} · {text(plan, "module_count")} modules
                       </span>
                     </span>
                     <span className="flex items-center gap-2">
-                      <StatusBadge tone={archived ? "neutral" : "success"}>{text(plan, "status")}</StatusBadge>
+                      <StatusBadge tone={archived ? "neutral" : "success"}>
+                        <span className="capitalize">{text(plan, "status")}</span>
+                      </StatusBadge>
                       {!archived && (
                         <Button variant="secondary" size="xs" onClick={() => setEditing(isEditing ? null : { ...plan })}>
                           {isEditing ? "Close" : "Edit"}

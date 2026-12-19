@@ -9,7 +9,7 @@ import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
@@ -29,6 +29,12 @@ const STATUS_TONE: Record<AssetRow["status"], StatusTone> = {
 };
 
 const CATEGORIES = ["laptop", "desktop", "monitor", "phone", "tablet", "network", "peripheral", "furniture", "vehicle", "other"];
+
+/** "maintenance" -> "Maintenance". */
+function humanize(value: string): string {
+  const text = value.replaceAll("_", " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 export function AssetsView() {
   const user = useAuth((state) => state.user);
@@ -99,11 +105,11 @@ export function AssetsView() {
   const columns: DataTableColumn<AssetRow>[] = [
     { id: "tag", header: "Tag", isRowHeader: true, cell: (row) => row.asset_tag },
     { id: "name", header: "Asset", cell: (row) => row.name },
-    { id: "category", header: "Category", cell: (row) => row.category },
+    { id: "category", header: "Category", cell: (row) => humanize(row.category) },
     {
       id: "status",
       header: "Status",
-      cell: (row) => <StatusBadge tone={STATUS_TONE[row.status]}>{row.status}</StatusBadge>,
+      cell: (row) => <StatusBadge tone={STATUS_TONE[row.status]}>{humanize(row.status)}</StatusBadge>,
     },
     {
       id: "assigned",
@@ -174,7 +180,7 @@ export function AssetsView() {
                   <div className="grid grid-cols-2 gap-3">
                     <Select label="Category" selectedKey={category} onSelectionChange={(key) => setCategory(String(key))}>
                       {CATEGORIES.map((c) => (
-                        <SelectItem key={c} id={c}>{c}</SelectItem>
+                        <SelectItem key={c} id={c}>{humanize(c)}</SelectItem>
                       ))}
                     </Select>
                     <Input label="Serial number" value={serial} onChange={setSerial} />
@@ -203,7 +209,19 @@ export function AssetsView() {
         rows={assets.data?.data ?? []}
         rowId={(row) => row.id}
         isLoading={assets.isLoading}
-        empty={<EmptyState icon={RiComputerLine} title="No assets" body="Register laptops, monitors and other equipment to track assignments." />}
+        error={
+          assets.isError ? (
+            <ErrorState
+              title="Unable to load assets"
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void assets.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : undefined
+        }
+        empty={<EmptyState icon={RiComputerLine} title="No assets" body={canManage ? "Register laptops, monitors and other equipment to track assignments." : "Equipment assigned to you will appear here."} />}
         toolbar={
           <Select label="Status" selectedKey={statusFilter} onSelectionChange={(key) => setStatusFilter(String(key))} className="w-44">
             <SelectItem id="all">All</SelectItem>

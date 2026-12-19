@@ -38,11 +38,11 @@ export function BackupsView() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Backup & recovery"
-        description="Every tenant backup archive. Restoring replaces the tenant's current data — confirmation required."
+        title="Backup and recovery"
+        description="Every tenant backup archive. Restoring replaces the tenant's current data, so it asks for confirmation."
       />
       <SectionCard title="Backups" description="Newest first. Retention keeps the newest backups per tenant (TENANT_DB_BACKUP_RETENTION).">
-        <div className="p-5 pt-4">
+        <div className="p-5">
           {backups.isLoading ? (
             <Skeleton className="h-32 rounded-2xl" />
           ) : backups.isError ? (
@@ -55,7 +55,7 @@ export function BackupsView() {
               }
             />
           ) : rows.length === 0 ? (
-            <EmptyState icon={RiDatabase2Line} title="No backups yet" body="Use Backup now on a tenant's Backup & server tab." />
+            <EmptyState icon={RiDatabase2Line} title="No backups yet" body="Use Backup now on a tenant's Backup and server tab." />
           ) : (
             <ul className="flex flex-col gap-2">
               {rows.map((row) => (

@@ -12,6 +12,7 @@ import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import type { DashboardRow, ReportResultRow, SavedReportRow } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
@@ -25,6 +26,12 @@ const PRESETS = [
   "open_tickets_by_priority",
 ];
 
+/** "employees_by_status" -> "Employees by status". */
+function humanize(value: string): string {
+  const text = value.replaceAll("_", " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function ResultTable({ title, rows }: { title: string; rows: ReportResultRow[] }) {
   const columns: DataTableColumn<ReportResultRow & { _key: string }>[] = [
     { id: "label", header: "Label", isRowHeader: true, cell: (row) => row.label },
@@ -32,9 +39,9 @@ function ResultTable({ title, rows }: { title: string; rows: ReportResultRow[] }
   ];
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-body-2-medium text-text-primary">{title}</h3>
+      <h3 className="text-title-3-semibold text-text-primary">{humanize(title)}</h3>
       <DataTable
-        aria-label={title}
+        aria-label={humanize(title)}
         columns={columns}
         rows={rows.map((row, index) => ({ ...row, _key: `${row.label}-${index}` }))}
         rowId={(row) => row._key}
@@ -106,7 +113,7 @@ export function ReportsView() {
 
   const savedColumns: DataTableColumn<SavedReportRow>[] = [
     { id: "name", header: "Report", isRowHeader: true, cell: (row) => row.name },
-    { id: "preset", header: "Preset", cell: (row) => row.preset },
+    { id: "preset", header: "Preset", cell: (row) => humanize(row.preset) },
     {
       id: "actions",
       header: "",
@@ -136,7 +143,7 @@ export function ReportsView() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Reports & dashboards"
-        description="Saved reports over fixed, tenant-scoped datasets. No arbitrary SQL — presets run server-side queries only."
+        description="Saved reports over fixed, tenant-scoped datasets; presets run server-side queries only."
       />
       {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
 
@@ -148,22 +155,24 @@ export function ReportsView() {
 
         <TabPanel id="reports" className="mt-4">
           <div className="flex flex-col gap-6">
-            <div className="flex flex-wrap items-end gap-2">
-              <Select label="Preset" selectedKey={preset} onSelectionChange={(key) => setPreset(String(key))} className="w-64">
-                {PRESETS.map((p) => (
-                  <SelectItem key={p} id={p}>{p.replaceAll("_", " ")}</SelectItem>
-                ))}
-              </Select>
-              <Button variant="primary" size="small" disabled={runPreset.isPending} onClick={() => runPreset.mutate()}>
-                {runPreset.isPending ? "Running…" : "Run report"}
-              </Button>
-              <div className="flex items-end gap-2">
-                <Input label="Save as" value={reportName} onChange={setReportName} placeholder="Monthly headcount" />
-                <Button variant="secondary" size="small" disabled={!reportName.trim() || save.isPending} onClick={() => save.mutate()}>
-                  {save.isPending ? "Saving…" : "Save"}
+            <SectionCard title="Run a report" description="Pick a preset, run it, then save it for reuse.">
+              <div className="flex flex-wrap items-end gap-3 p-5">
+                <Select label="Preset" selectedKey={preset} onSelectionChange={(key) => setPreset(String(key))} className="w-64">
+                  {PRESETS.map((p) => (
+                    <SelectItem key={p} id={p}>{humanize(p)}</SelectItem>
+                  ))}
+                </Select>
+                <Button variant="primary" size="small" disabled={runPreset.isPending} onClick={() => runPreset.mutate()}>
+                  {runPreset.isPending ? "Running…" : "Run report"}
                 </Button>
+                <div className="flex items-end gap-2">
+                  <Input label="Save as" value={reportName} onChange={setReportName} placeholder="Monthly headcount" className="w-56" />
+                  <Button variant="secondary" size="small" disabled={!reportName.trim() || save.isPending} onClick={() => save.mutate()}>
+                    {save.isPending ? "Saving…" : "Save"}
+                  </Button>
+                </div>
               </div>
-            </div>
+            </SectionCard>
 
             {result && <ResultTable title={resultTitle} rows={result} />}
 
@@ -181,7 +190,11 @@ export function ReportsView() {
 
         <TabPanel id="dashboards" className="mt-4">
           <div className="flex flex-col gap-6">
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-title-3-semibold text-text-primary">Dashboards</h2>
+                <p className="text-body-2-regular text-text-secondary">Combine report presets into one view.</p>
+              </div>
               <ModalTrigger>
                 <Button variant="primary" size="small" leadingIcon={RiAddLine}>New dashboard</Button>
                 <Modal size="md" aria-label="New dashboard">
@@ -190,10 +203,10 @@ export function ReportsView() {
                     <Input label="Name" value={dashboardName} onChange={setDashboardName} />
                     <div className="flex flex-col gap-3">
                       {widgetDrafts.map((widget, index) => (
-                        <div key={index} className="flex items-end gap-2">
+                        <div key={index} className="flex flex-wrap items-end gap-2">
                           <Select label="Preset" selectedKey={widget.preset} onSelectionChange={(key) => updateWidget(index, { preset: String(key) })} className="w-52">
                             {PRESETS.map((p) => (
-                              <SelectItem key={p} id={p}>{p.replaceAll("_", " ")}</SelectItem>
+                              <SelectItem key={p} id={p}>{humanize(p)}</SelectItem>
                             ))}
                           </Select>
                           <Input label="Widget title" value={widget.title} onChange={(v) => updateWidget(index, { title: v })} />

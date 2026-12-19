@@ -67,7 +67,7 @@ export function OrganizationDetailView({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={row?.name ?? "Organisation"}
+        title={row?.name ?? "Organization"}
         description={row ? `Workspace ${row.slug}` : "Tenant details"}
         actions={
           <div className="flex flex-wrap gap-2">
@@ -103,8 +103,8 @@ export function OrganizationDetailView({ id }: { id: string }) {
           <Tab id="overview">Overview</Tab>
           <Tab id="modules">Modules</Tab>
           <Tab id="subscription">Subscription</Tab>
-          <Tab id="usage">Usage &amp; limits</Tab>
-          {!isPlatform && <Tab id="backup">Backup &amp; server</Tab>}
+          <Tab id="usage">Usage and limits</Tab>
+          {!isPlatform && <Tab id="backup">Backup and server</Tab>}
           <Tab id="admins">Administrators</Tab>
           <Tab id="config">Configuration</Tab>
           <Tab id="provisioning">Provisioning history</Tab>
@@ -112,7 +112,7 @@ export function OrganizationDetailView({ id }: { id: string }) {
           <Tab id="audit">Audit history</Tab>
         </TabList>
 
-        <TabPanel id="overview" className="mt-4">
+        <TabPanel id="overview">
           <div className="flex flex-col gap-6">
             <SectionCard title="Tenant">
               {organization.isLoading ? (
@@ -122,7 +122,7 @@ export function OrganizationDetailView({ id }: { id: string }) {
               ) : (
                 <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
                   {[
-                    { label: "Tenant id", value: row.id },
+                    { label: "Tenant ID", value: row.id },
                     { label: "Name", value: row.name },
                     { label: "Workspace", value: row.slug },
                     { label: "Status", value: row.status },
@@ -147,21 +147,21 @@ export function OrganizationDetailView({ id }: { id: string }) {
               title="Database health"
               description={
                 isPlatform
-                  ? "The platform workspace runs on the master control-plane database — there is no dedicated server to probe."
+                  ? "The platform workspace runs on the master control-plane database. There is no dedicated server to probe."
                   : "Connectivity probe against the tenant's dedicated server."
               }
             >
               <div className="flex flex-wrap items-center gap-3 p-5">
                 {isPlatform ? (
-                  <StatusBadge tone="success">healthy (master DB)</StatusBadge>
+                  <StatusBadge tone="success">Healthy (master database)</StatusBadge>
                 ) : health.isLoading ? (
                   <Skeleton shape="text" className="w-40" />
                 ) : health.isError || !health.data ? (
-                  <StatusBadge tone="danger">unreachable</StatusBadge>
+                  <StatusBadge tone="danger">Unreachable</StatusBadge>
                 ) : (
                   <>
                     <StatusBadge tone={health.data.data.healthy ? "success" : "danger"}>
-                      {health.data.data.healthy ? "healthy" : "unreachable"}
+                      {health.data.data.healthy ? "Healthy" : "Unreachable"}
                     </StatusBadge>
                     <span className="text-body-2-regular text-text-secondary">
                       {health.data.data.database} ({health.data.data.status})
@@ -173,44 +173,44 @@ export function OrganizationDetailView({ id }: { id: string }) {
           </div>
         </TabPanel>
 
-        <TabPanel id="modules" className="mt-4">
+        <TabPanel id="modules">
           <div className="flex flex-col gap-6">
             <ModulesMatrix tenantId={id} />
             <FeatureToggles tenantId={id} />
           </div>
         </TabPanel>
 
-        <TabPanel id="subscription" className="mt-4">
+        <TabPanel id="subscription">
           <SubscriptionPanel tenantId={id} />
         </TabPanel>
 
-        <TabPanel id="usage" className="mt-4">
+        <TabPanel id="usage">
           <UsagePanel tenantId={id} />
         </TabPanel>
 
         {!isPlatform && (
-          <TabPanel id="backup" className="mt-4">
+          <TabPanel id="backup">
             <BackupPanel tenantId={id} />
           </TabPanel>
         )}
 
-        <TabPanel id="admins" className="mt-4">
+        <TabPanel id="admins">
           <AdministratorsPanel tenantId={id} />
         </TabPanel>
 
-        <TabPanel id="config" className="mt-4">
+        <TabPanel id="config">
           <ConfigurationPanel tenantId={id} />
         </TabPanel>
 
-        <TabPanel id="provisioning" className="mt-4">
+        <TabPanel id="provisioning">
           <ProvisioningHistoryPanel tenantId={id} />
         </TabPanel>
 
-        <TabPanel id="support" className="mt-4">
+        <TabPanel id="support">
           <SupportHistoryPanel tenantId={id} />
         </TabPanel>
 
-        <TabPanel id="audit" className="mt-4">
+        <TabPanel id="audit">
           <AuditPanel tenantId={id} />
         </TabPanel>
       </Tabs>
@@ -251,9 +251,13 @@ function ModulesMatrix({ tenantId }: { tenantId: string }) {
       cell: (row) =>
         row.global_enabled &&
         ["published", "active", "deployed"].includes(row.lifecycle) ? (
-          <StatusBadge tone="success">{row.lifecycle}</StatusBadge>
+          <StatusBadge tone="success">
+            <span className="capitalize">{row.lifecycle}</span>
+          </StatusBadge>
         ) : (
-          <StatusBadge tone="danger">disabled · {row.lifecycle}</StatusBadge>
+          <StatusBadge tone="danger">
+            Disabled · <span className="capitalize">{row.lifecycle}</span>
+          </StatusBadge>
         ),
     },
     {
@@ -419,8 +423,8 @@ function UsagePanel({ tenantId }: { tenantId: string }) {
   const limits = (subscriptions.data?.data ?? []).find((s) => s.tenant_id === tenantId)?.limits;
   const entries = Object.entries(usage.data?.data ?? {});
   return (
-    <SectionCard title="Usage & limits" description="Live counts from the tenant's dedicated database, plus plan limits.">
-      <div className="flex flex-col gap-5 p-5 pt-4">
+    <SectionCard title="Usage and limits" description="Live counts from the tenant's dedicated database, plus plan limits.">
+      <div className="flex flex-col gap-5 p-5">
         {limits && Object.keys(limits).length > 0 && (
           <div>
             <p className="mb-2 text-body-2-semibold text-text-primary">Plan limits</p>
@@ -514,7 +518,7 @@ function BackupPanel({ tenantId }: { tenantId: string }) {
           </Button>
         }
       >
-        <div className="p-5 pt-4">
+        <div className="p-5">
           {backups.isLoading ? (
             <Skeleton className="h-20 rounded-xl" />
           ) : backups.isError ? (
@@ -540,7 +544,7 @@ function BackupPanel({ tenantId }: { tenantId: string }) {
       </SectionCard>
 
       <SectionCard title="Infrastructure events" description="Provisioning, suspension and lifecycle events for this tenant.">
-        <div className="p-5 pt-4">
+        <div className="p-5">
           {eventRows.length === 0 ? (
             <p className="text-body-2-regular text-text-secondary">No events recorded.</p>
           ) : (
@@ -556,8 +560,8 @@ function BackupPanel({ tenantId }: { tenantId: string }) {
         </div>
       </SectionCard>
 
-      <SectionCard title="Server lifecycle" description="Suspend stops the tenant container and keeps data. Decommission with purge destroys the database volume — this is final.">
-        <div className="flex flex-wrap gap-2 p-5 pt-4">
+      <SectionCard title="Server lifecycle" description="Suspend stops the tenant container and keeps data. Decommission with purge destroys the database volume. This is final.">
+        <div className="flex flex-wrap gap-2 p-5">
           <Button variant="danger" size="small" disabled={server.isPending} onClick={() => setConfirmSuspend(true)}>
             Suspend server
           </Button>
@@ -592,7 +596,7 @@ function BackupPanel({ tenantId }: { tenantId: string }) {
       <ConfirmDialog
         open={confirmPurge}
         title="Decommission and purge?"
-        description="The tenant database and its volume are destroyed. This cannot be undone — take a backup first."
+        description="The tenant database and its volume are destroyed. This cannot be undone, so take a backup first."
         confirmLabel="Purge server"
         onCancel={() => setConfirmPurge(false)}
         onConfirm={() => {
@@ -628,13 +632,13 @@ function FeatureToggles({ tenantId }: { tenantId: string }) {
 
   return (
     <SectionCard title="Feature flags" description="Per-tenant overrides. Features without an override follow their global status.">
-      <div className="flex flex-col gap-2 p-5 pt-4">
+      <div className="flex flex-col gap-2 p-5">
         {features.isLoading || overrides.isLoading ? (
           <Skeleton className="h-20 rounded-xl" />
         ) : features.isError ? (
           <ErrorState message="Feature flags could not be loaded." retry={<Button variant="secondary" size="small" onClick={() => features.refetch()}>Try again</Button>} />
         ) : rows.length === 0 ? (
-          <p className="text-body-2-regular text-text-secondary">No features defined yet. Create them in Product &amp; Modules → Studio → Features.</p>
+          <p className="text-body-2-regular text-text-secondary">No features defined yet. Create them in Product and modules, under Studio, Features.</p>
         ) : (
           rows.map((feature) => {
             const code = String(feature.code ?? "");
@@ -677,7 +681,7 @@ function AdministratorsPanel({ tenantId }: { tenantId: string }) {
   const rows = (admins.data?.data.admins ?? []).filter((a) => a.tenant_slug === slug);
   return (
     <SectionCard title="Administrators" description="Tenant admin accounts in this tenant's database. Manage them from the tenant's Users page (Tenant preview).">
-      <div className="flex flex-col gap-2 p-5 pt-4">
+      <div className="flex flex-col gap-2 p-5">
         {admins.isLoading ? (
           <Skeleton className="h-20 rounded-xl" />
         ) : admins.isError ? (
@@ -693,7 +697,9 @@ function AdministratorsPanel({ tenantId }: { tenantId: string }) {
                   {admin.email} · MFA {admin.mfa_enabled ? "on" : "off"} · {admin.roles.join(", ")}
                 </span>
               </span>
-              <StatusBadge tone={admin.status === "active" ? "success" : "warning"}>{admin.status}</StatusBadge>
+              <StatusBadge tone={admin.status === "active" ? "success" : "warning"}>
+                <span className="capitalize">{admin.status}</span>
+              </StatusBadge>
             </div>
           ))
         )}
@@ -746,7 +752,7 @@ function ConfigurationPanel({ tenantId }: { tenantId: string }) {
 
   return (
     <SectionCard title="Configuration" description="Organization profile and regional defaults for this tenant.">
-      <div className="flex flex-col gap-4 p-5 pt-4">
+      <div className="flex flex-col gap-4 p-5">
         <Input label="Organization name" value={form.name} onChange={field("name")} />
         <Input label="Billing contact email" type="email" value={form.billing_contact_email} onChange={field("billing_contact_email")} />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -773,7 +779,7 @@ function ProvisioningHistoryPanel({ tenantId }: { tenantId: string }) {
   const rows = jobs.data?.data ?? [];
   return (
     <SectionCard title="Provisioning history" description="Database provisioning attempts for this tenant.">
-      <div className="flex flex-col gap-2 p-5 pt-4">
+      <div className="flex flex-col gap-2 p-5">
         {jobs.isLoading ? (
           <Skeleton className="h-20 rounded-xl" />
         ) : jobs.isError ? (
@@ -786,7 +792,9 @@ function ProvisioningHistoryPanel({ tenantId }: { tenantId: string }) {
               <span className="text-body-2-medium text-text-primary">{job.step} · attempt {job.attempts}</span>
               <span className="flex items-center gap-2">
                 {job.error && <span className="max-w-64 truncate text-caption-1-regular text-text-error-primary">{job.error}</span>}
-                <StatusBadge tone={job.status === "succeeded" ? "success" : job.status === "failed" ? "danger" : "warning"}>{job.status}</StatusBadge>
+                <StatusBadge tone={job.status === "succeeded" ? "success" : job.status === "failed" ? "danger" : "warning"}>
+                  <span className="capitalize">{job.status}</span>
+                </StatusBadge>
               </span>
             </div>
           ))
@@ -804,7 +812,7 @@ function SupportHistoryPanel({ tenantId }: { tenantId: string }) {
   );
   return (
     <SectionCard title="Support history" description="Support tickets associated with this tenant.">
-      <div className="flex flex-col gap-2 p-5 pt-4">
+      <div className="flex flex-col gap-2 p-5">
         {tickets.isLoading ? (
           <Skeleton className="h-20 rounded-xl" />
         ) : tickets.isError ? (
@@ -820,7 +828,9 @@ function SupportHistoryPanel({ tenantId }: { tenantId: string }) {
                   {ticket.category} · {ticket.priority}{ticket.assignee ? ` · ${ticket.assignee}` : " · unassigned"}
                 </span>
               </span>
-              <StatusBadge tone={ticket.status === "resolved" || ticket.status === "closed" ? "success" : "warning"}>{ticket.status}</StatusBadge>
+              <StatusBadge tone={ticket.status === "resolved" || ticket.status === "closed" ? "success" : "warning"}>
+                <span className="capitalize">{ticket.status}</span>
+              </StatusBadge>
             </div>
           ))
         )}
@@ -834,9 +844,18 @@ function AuditPanel({ tenantId }: { tenantId: string }) {
   const rows = (logs.data?.data ?? []).filter((row) => row.target_id === tenantId);
   return (
     <SectionCard title="Audit history" description="Platform actions recorded against this organization.">
-      <div className="p-5 pt-4">
+      <div className="p-5">
         {logs.isLoading ? (
           <Skeleton shape="text" className="h-10 w-full" />
+        ) : logs.isError ? (
+          <ErrorState
+            message="Audit history could not be loaded."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => logs.refetch()}>
+                Try again
+              </Button>
+            }
+          />
         ) : rows.length === 0 ? (
           <p className="text-body-2-regular text-text-secondary">No platform audit events for this organization yet.</p>
         ) : (

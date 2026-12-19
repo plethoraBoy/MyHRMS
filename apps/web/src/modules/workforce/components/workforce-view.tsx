@@ -7,6 +7,7 @@ import { RiAddLine, RiTeamLine } from "@/lib/icons";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { ProgressTrack } from "@workspace/ui/components/base/progress/progress";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -15,6 +16,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { PERMISSIONS } from "@workspace/shared/permissions";
+import { formatDate } from "@workspace/shared/format";
 import type { ContractorRow, PositionRow } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useCompanies, useContractors, useEmployees, useWorkforcePositions } from "@workspace/api-client/hooks";
@@ -26,6 +28,15 @@ const PLANNED_TONE: Record<PositionRow["status"], StatusTone> = {
   frozen: "warning",
   closed: "neutral",
 };
+
+const CONTRACTOR_TONE: Record<ContractorRow["status"], StatusTone> = {
+  active: "success",
+  ended: "neutral",
+  cancelled: "danger",
+};
+
+const sentence = (value: string) =>
+  value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 
 export function WorkforceView() {
   const user = useAuth((state) => state.user);
@@ -42,6 +53,9 @@ export function WorkforceView() {
   const positions = useWorkforcePositions({ page: 1, per_page: 100 });
   const contractors = useContractors({ page: 1, per_page: 100 });
 
+  const [tab, setTab] = useState("positions");
+  const [positionFilter, setPositionFilter] = useState("all");
+  const [contractorFilter, setContractorFilter] = useState("all");
   const [error, setError] = useState<string | null>(null);
   const [companyId, setCompanyId] = useState("");
   const [title, setTitle] = useState("");
@@ -108,25 +122,57 @@ export function WorkforceView() {
     onError: (err) => fail(err, "Unable to end engagement"),
   });
 
+  const positionRows = (positions.data?.data ?? []).filter(
+    (row) => positionFilter === "all" || row.status === positionFilter,
+  );
+  const contractorRows = (contractors.data?.data ?? []).filter(
+    (row) => contractorFilter === "all" || row.status === contractorFilter,
+  );
+
   const positionColumns: DataTableColumn<PositionRow>[] = [
-    { id: "title", header: "Position", isRowHeader: true, cell: (row) => row.title },
-    { id: "company", header: "Company", cell: (row) => companyName.get(row.company_id) ?? row.company_id.slice(0, 8) },
+    {
+      id: "title",
+      header: "Position",
+      isRowHeader: true,
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="truncate text-body-2-medium text-text-primary">{row.title}</p>
+          <p className="truncate text-caption-1-regular text-text-tertiary">
+            {companyName.get(row.company_id) ?? row.company_id.slice(0, 8)}
+          </p>
+        </div>
+      ),
+    },
     {
       id: "headcount",
       header: "Filled / planned",
-      cell: (row) => `${row.filled_count} / ${row.headcount_planned}`,
+      cell: (row) => (
+        <div className="flex w-32 flex-col gap-1.5">
+          <span className="text-body-2-medium text-text-primary">
+            {row.filled_count} / {row.headcount_planned}
+          </span>
+          <ProgressTrack
+            percentage={row.headcount_planned > 0 ? (row.filled_count / row.headcount_planned) * 100 : 0}
+            size="sm"
+          />
+        </div>
+      ),
     },
-    { id: "budget", header: "Annual budget", cell: (row) => (row.annual_budget ? `${row.currency} ${row.annual_budget}` : "—") },
-    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={PLANNED_TONE[row.status]}>{row.status}</StatusBadge> },
+    {
+      id: "budget",
+      header: "Annual budget",
+      cell: (row) => (row.annual_budget ? `${row.currency} ${Number(row.annual_budget).toLocaleString()}` : "—"),
+    },
+    { id: "status", header: "Status", cell: (row) => <StatusBadge tone={PLANNED_TONE[row.status]}>{sentence(row.status)}</StatusBadge> },
     ...(canManage
       ? [
           {
             id: "actions",
             header: "",
             cell: (row: PositionRow) => (
-              <div className="flex gap-1">
+              <div className="flex justify-end gap-1">
                 {row.status === "active" && (
-                  <Button variant="danger" size="xs" disabled={freeze.isPending} onClick={() => freeze.mutate({ id: row.id, status: "frozen" })}>
+                  <Button variant="ghost" size="xs" disabled={freeze.isPending} onClick={() => freeze.mutate({ id: row.id, status: "frozen" })}>
                     Freeze
                   </Button>
                 )}
@@ -143,11 +189,23 @@ export function WorkforceView() {
   ];
 
   const contractorColumns: DataTableColumn<ContractorRow>[] = [
-    { id: "worker", header: "Worker", isRowHeader: true, cell: (row) => row.worker_name },
-    { id: "vendor", header: "Vendor", cell: (row) => row.vendor_name },
-    { id: "role", header: "Role", cell: (row) => row.role_title },
-    { id: "period", header: "Period", cell: (row) => `${row.start_date} → ${row.end_date}` },
-    { id: "rate", header: "Daily rate", cell: (row) => `${row.currency} ${row.daily_rate}` },
+    {
+      id: "worker",
+      header: "Worker",
+      isRowHeader: true,
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="truncate text-body-2-medium text-text-primary">{row.worker_name}</p>
+          <p className="truncate text-caption-1-regular text-text-tertiary">{row.role_title} · {row.vendor_name}</p>
+        </div>
+      ),
+    },
+    {
+      id: "period",
+      header: "Period",
+      cell: (row) => `${formatDate(row.start_date)} – ${formatDate(row.end_date)}`,
+    },
+    { id: "rate", header: "Daily rate", cell: (row) => `${row.currency} ${Number(row.daily_rate).toLocaleString()}` },
     {
       id: "manager",
       header: "Manager",
@@ -159,11 +217,7 @@ export function WorkforceView() {
     {
       id: "status",
       header: "Status",
-      cell: (row) => (
-        <StatusBadge tone={row.status === "active" ? "success" : row.status === "ended" ? "neutral" : "danger"}>
-          {row.status}
-        </StatusBadge>
-      ),
+      cell: (row) => <StatusBadge tone={CONTRACTOR_TONE[row.status] ?? "neutral"}>{sentence(row.status)}</StatusBadge>,
     },
     ...(canManage
       ? [
@@ -172,9 +226,11 @@ export function WorkforceView() {
             header: "",
             cell: (row: ContractorRow) =>
               row.status === "active" ? (
-                <Button variant="danger" size="xs" disabled={endContractor.isPending} onClick={() => endContractor.mutate(row.id)}>
-                  End
-                </Button>
+                <div className="flex justify-end">
+                  <Button variant="danger" size="xs" disabled={endContractor.isPending} onClick={() => endContractor.mutate(row.id)}>
+                    End
+                  </Button>
+                </div>
               ) : null,
           } satisfies DataTableColumn<ContractorRow>,
         ]
@@ -190,98 +246,146 @@ export function WorkforceView() {
     </Select>
   );
 
+  const planPositionAction = (
+    <ModalTrigger>
+      <Button variant="primary" size="small" leadingIcon={RiAddLine}>Plan position</Button>
+      <Modal size="md" aria-label="Plan position">
+        <ModalHeader title="Plan position" description="Filled count tracks employees with this designation." />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          {companySelect}
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Title" value={title} onChange={setTitle} placeholder="Engineer" />
+            <Input label="Planned headcount" value={headcount} onChange={setHeadcount} inputMode="numeric" placeholder="3" />
+          </div>
+          <Input label="Annual budget" value={budget} onChange={setBudget} inputMode="decimal" placeholder="3000000.00" />
+          {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="primary" disabled={!companyId || !title.trim() || createPosition.isPending} onClick={() => createPosition.mutate()}>
+            {createPosition.isPending ? "Saving…" : "Plan position"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+    </ModalTrigger>
+  );
+
+  const addContractorAction = (
+    <ModalTrigger>
+      <Button variant="primary" size="small" leadingIcon={RiAddLine}>Add contractor</Button>
+      <Modal size="md" aria-label="Add contractor">
+        <ModalHeader title="Contractor engagement" description="Contingent workers supplied by a vendor." />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          {companySelect}
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Vendor" value={vendor} onChange={setVendor} />
+            <Input label="Worker name" value={worker} onChange={setWorker} />
+          </div>
+          <Input label="Role" value={role} onChange={setRole} placeholder="Designer" />
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Start date" type="date" value={startDate} onChange={setStartDate} />
+            <Input label="End date" type="date" value={endDate} onChange={setEndDate} />
+          </div>
+          <Input label="Daily rate" value={dailyRate} onChange={setDailyRate} inputMode="decimal" placeholder="5000.00" />
+          {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
+        </ModalBody>
+        <ModalFooter>
+          <Button
+            variant="primary"
+            disabled={!companyId || !vendor.trim() || !worker.trim() || !role.trim() || !startDate || !endDate || !dailyRate || createContractor.isPending}
+            onClick={() => createContractor.mutate()}
+          >
+            {createContractor.isPending ? "Saving…" : "Record engagement"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+    </ModalTrigger>
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Workforce planning"
         description="Plan positions and budgets against actual headcount, and track contractor engagements."
+        actions={canManage && (tab === "positions" ? planPositionAction : addContractorAction)}
       />
+
       {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
 
-      <Tabs aria-label="Workforce views">
+      <Tabs aria-label="Workforce views" selectedKey={tab} onSelectionChange={(key) => setTab(String(key))}>
         <TabList>
           <Tab id="positions">Positions</Tab>
           <Tab id="contractors">Contractors</Tab>
         </TabList>
 
-        <TabPanel id="positions" className="mt-4">
-          {canManage && (
-            <div className="mb-4 flex justify-end">
-              <ModalTrigger>
-                <Button variant="primary" size="small" leadingIcon={RiAddLine}>Plan position</Button>
-                <Modal size="md" aria-label="Plan position">
-                  <ModalHeader title="Plan position" description="Filled count tracks employees with this designation." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
-                    {companySelect}
-                    <div className="grid grid-cols-2 gap-3">
-                      <Input label="Title" value={title} onChange={setTitle} placeholder="Engineer" />
-                      <Input label="Planned headcount" value={headcount} onChange={setHeadcount} inputMode="numeric" placeholder="3" />
-                    </div>
-                    <Input label="Annual budget" value={budget} onChange={setBudget} inputMode="decimal" placeholder="3000000.00" />
-                    {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
-                    <Button variant="primary" disabled={!companyId || !title.trim() || createPosition.isPending} onClick={() => createPosition.mutate()}>
-                      {createPosition.isPending ? "Saving…" : "Plan position"}
-                    </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
-            </div>
-          )}
+        <TabPanel id="positions">
           <DataTable
             aria-label="Positions"
             columns={positionColumns}
-            rows={positions.data?.data ?? []}
+            rows={positionRows}
             rowId={(row) => row.id}
             isLoading={positions.isLoading}
-            error={positions.isError ? <ErrorState title="Could not load positions" message="The planned positions request failed. Try again." /> : undefined}
-            empty={<EmptyState icon={RiTeamLine} title="No positions planned" body="Add planned positions to compare budget and headcount." />}
+            error={
+              positions.isError ? (
+                <ErrorState
+                  title="Could not load positions"
+                  message="The planned positions request failed."
+                  retry={<Button variant="secondary" size="small" onClick={() => positions.refetch()}>Try again</Button>}
+                />
+              ) : undefined
+            }
+            empty={
+              <EmptyState
+                icon={RiTeamLine}
+                title={positionFilter === "all" ? "No positions planned" : "No positions with this status"}
+                body={positionFilter === "all" ? "Plan a position to compare budget and headcount." : "Clear the filter to see every position."}
+              />
+            }
+            toolbar={
+              <Select aria-label="Filter by status" className="w-40" selectedKey={positionFilter} onSelectionChange={(key) => setPositionFilter(String(key))}>
+                <SelectItem id="all">All statuses</SelectItem>
+                <SelectItem id="active">Active</SelectItem>
+                <SelectItem id="frozen">Frozen</SelectItem>
+                <SelectItem id="closed">Closed</SelectItem>
+              </Select>
+            }
+            onResetFilters={() => setPositionFilter("all")}
+            filtersActive={positionFilter !== "all"}
           />
         </TabPanel>
 
-        <TabPanel id="contractors" className="mt-4">
-          {canManage && (
-            <div className="mb-4 flex justify-end">
-              <ModalTrigger>
-                <Button variant="primary" size="small" leadingIcon={RiAddLine}>Add contractor</Button>
-                <Modal size="md" aria-label="Add contractor">
-                  <ModalHeader title="Contractor engagement" description="Contingent workers supplied by a vendor." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
-                    {companySelect}
-                    <div className="grid grid-cols-2 gap-3">
-                      <Input label="Vendor" value={vendor} onChange={setVendor} />
-                      <Input label="Worker name" value={worker} onChange={setWorker} />
-                    </div>
-                    <Input label="Role" value={role} onChange={setRole} placeholder="Designer" />
-                    <div className="grid grid-cols-2 gap-3">
-                      <Input label="Start date" value={startDate} onChange={setStartDate} placeholder="2026-02-01" />
-                      <Input label="End date" value={endDate} onChange={setEndDate} placeholder="2026-08-01" />
-                    </div>
-                    <Input label="Daily rate" value={dailyRate} onChange={setDailyRate} inputMode="decimal" placeholder="5000.00" />
-                    {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
-                    <Button
-                      variant="primary"
-                      disabled={!companyId || !vendor.trim() || !worker.trim() || !role.trim() || !startDate || !endDate || !dailyRate || createContractor.isPending}
-                      onClick={() => createContractor.mutate()}
-                    >
-                      {createContractor.isPending ? "Saving…" : "Record engagement"}
-                    </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
-            </div>
-          )}
+        <TabPanel id="contractors">
           <DataTable
             aria-label="Contractor engagements"
             columns={contractorColumns}
-            rows={contractors.data?.data ?? []}
+            rows={contractorRows}
             rowId={(row) => row.id}
             isLoading={contractors.isLoading}
-            error={contractors.isError ? <ErrorState title="Could not load contractors" message="The contractor engagements request failed. Try again." /> : undefined}
-            empty={<EmptyState icon={RiTeamLine} title="No contractor engagements" body="Vendor-supplied contingent workers will appear here." />}
+            error={
+              contractors.isError ? (
+                <ErrorState
+                  title="Could not load contractors"
+                  message="The contractor engagements request failed."
+                  retry={<Button variant="secondary" size="small" onClick={() => contractors.refetch()}>Try again</Button>}
+                />
+              ) : undefined
+            }
+            empty={
+              <EmptyState
+                icon={RiTeamLine}
+                title={contractorFilter === "all" ? "No contractor engagements" : "No contractors with this status"}
+                body={contractorFilter === "all" ? "Record a vendor engagement to track contingent workers here." : "Clear the filter to see every engagement."}
+              />
+            }
+            toolbar={
+              <Select aria-label="Filter by status" className="w-40" selectedKey={contractorFilter} onSelectionChange={(key) => setContractorFilter(String(key))}>
+                <SelectItem id="all">All statuses</SelectItem>
+                <SelectItem id="active">Active</SelectItem>
+                <SelectItem id="ended">Ended</SelectItem>
+                <SelectItem id="cancelled">Cancelled</SelectItem>
+              </Select>
+            }
+            onResetFilters={() => setContractorFilter("all")}
+            filtersActive={contractorFilter !== "all"}
           />
         </TabPanel>
       </Tabs>

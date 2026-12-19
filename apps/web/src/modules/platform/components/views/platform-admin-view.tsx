@@ -21,6 +21,11 @@ import { useAuth } from "@/stores/auth-store";
 
 const ADMIN_ROLES = ["tenant_admin", "super_admin"] as const;
 
+/** "tenant_admin" → "Tenant admin" (sentence case, no raw codes in the UI). */
+function roleLabel(value: string): string {
+  return value.replaceAll("_", " ").replace(/^./, (char) => char.toUpperCase());
+}
+
 /** F — platform administrators live in the platform tenant in the master DB,
  * so the generic access APIs are the platform IAM APIs for this workspace. */
 export function PlatformAdminView() {
@@ -164,7 +169,7 @@ export function PlatformAdminView() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Platform administration"
-        description="Platform administrators, roles and sessions. Separate from tenant Users & Access."
+        description="Platform administrators, roles and sessions, kept separate from tenant access management."
         actions={
           <>
           <ModalTrigger isOpen={inviteOpen} onOpenChange={setInviteOpen}>
@@ -174,7 +179,7 @@ export function PlatformAdminView() {
             <Modal size="sm" aria-label="Invite administrator">
               <ModalHeader
                 title="Invite administrator"
-                description="Creates a one-time link (valid 72 hours). Share it securely — the invitee sets their own password."
+                description="Creates a one-time link valid for 72 hours. Share it securely. The invitee sets their own password."
               />
               <ModalBody className="flex flex-col gap-4 py-2">
                 <Input label="Email" type="email" value={inviteEmail} onChange={setInviteEmail} placeholder="admin@yourcompany.com" />
@@ -182,7 +187,7 @@ export function PlatformAdminView() {
                 <Select label="Role" selectedKey={inviteRole} onSelectionChange={(key) => key && setInviteRole(String(key))}>
                   {ADMIN_ROLES.map((item) => (
                     <SelectItem key={item} id={item}>
-                      {item.replaceAll("_", " ")}
+                      {roleLabel(item)}
                     </SelectItem>
                   ))}
                 </Select>
@@ -234,7 +239,7 @@ export function PlatformAdminView() {
                 <Select label="Role" selectedKey={role} onSelectionChange={(key) => key && setRole(String(key))}>
                   {ADMIN_ROLES.map((item) => (
                     <SelectItem key={item} id={item}>
-                      {item.replaceAll("_", " ")}
+                      {roleLabel(item)}
                     </SelectItem>
                   ))}
                 </Select>
@@ -260,7 +265,7 @@ export function PlatformAdminView() {
       />
 
       <SectionCard title="Administrators" description="Platform workspace accounts with an administrator role.">
-        <div className="p-5 pt-4">
+        <div className="p-5">
           {users.isLoading ? (
             <Skeleton className="h-32 rounded-2xl" />
           ) : users.isError ? (
@@ -290,7 +295,7 @@ export function PlatformAdminView() {
                       </span>
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
-                      <StatusBadge tone={suspended ? "warning" : "success"}>{suspended ? "suspended" : "active"}</StatusBadge>
+                      <StatusBadge tone={suspended ? "warning" : "success"}>{suspended ? "Suspended" : "Active"}</StatusBadge>
                       {!row.roles.includes("super_admin") && (
                         <Button variant="secondary" size="xs" disabled={grantRole.isPending} onClick={() => grantRole.mutate({ id: row.id, role: "super_admin" })}>
                           Make super admin
@@ -323,9 +328,9 @@ export function PlatformAdminView() {
 
       <SectionCard
         title="Tenant administrators"
-        description="Initial administrators created with each tenant. Their accounts live in each tenant's own database — manage them from that tenant's Users page (Tenant preview); passwords can be reset here."
+        description="Initial administrators created with each tenant. Their accounts live in each tenant's own database, so manage them from that tenant's Users page in Tenant preview. Passwords can be reset here."
       >
-        <div className="p-5 pt-4">
+        <div className="p-5">
           {tenantAdmins.isLoading ? (
             <Skeleton className="h-24 rounded-2xl" />
           ) : tenantAdmins.isError ? (
@@ -366,7 +371,9 @@ export function PlatformAdminView() {
                     >
                       Edit admin
                     </Button>
-                    <StatusBadge tone={admin.status === "active" ? "success" : "warning"}>{admin.status}</StatusBadge>
+                    <StatusBadge tone={admin.status === "active" ? "success" : "warning"}>
+                      <span className="capitalize">{admin.status}</span>
+                    </StatusBadge>
                   </span>
                 </li>
               ))}
@@ -374,7 +381,9 @@ export function PlatformAdminView() {
           )}
           {(tenantAdmins.data?.data.unavailable_tenants ?? 0) > 0 && (
             <p role="alert" className="mt-3 text-caption-1-regular text-text-error-primary">
-              {tenantAdmins.data?.data.unavailable_tenants} tenant database(s) could not be reached.
+              {tenantAdmins.data?.data.unavailable_tenants}{" "}
+              {tenantAdmins.data?.data.unavailable_tenants === 1 ? "tenant database" : "tenant databases"} could
+              not be reached.
             </p>
           )}
         </div>
@@ -446,9 +455,18 @@ export function PlatformAdminView() {
       </Modal>
 
       <SectionCard title="Roles" description="Built-in platform roles and custom roles for this workspace.">
-        <div className="p-5 pt-4">
+        <div className="p-5">
           {roles.isLoading ? (
             <Skeleton className="h-24 rounded-2xl" />
+          ) : roles.isError ? (
+            <ErrorState
+              message="Roles could not be loaded."
+              retry={
+                <Button variant="secondary" size="small" onClick={() => roles.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
           ) : roleRows.length === 0 ? (
             <p className="text-body-2-regular text-text-secondary">No roles returned.</p>
           ) : (

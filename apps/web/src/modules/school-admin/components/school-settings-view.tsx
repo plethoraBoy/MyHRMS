@@ -4,18 +4,19 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
-  RiBuilding2Line,
   RiImageLine,
   RiPenNibLine,
   RiSave3Line,
   RiStarLine,
 } from "@/lib/icons";
 
+import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import { useTenantSettings } from "@workspace/api-client/hooks";
@@ -65,28 +66,23 @@ function ImageUploadCard({
 }) {
   const hasImage = value.startsWith("data:") || /^https?:\/\//.test(value);
   return (
-    <SectionCard className="p-5">
+    <SectionCard title={title} description={description} bodyClassName="p-5">
       <div className="flex flex-col gap-3">
-        <h3 className="flex items-center gap-2 text-title-3-semibold text-text-primary">
-          <Icon className="size-5 text-accent-600" aria-hidden />
-          {title}
-        </h3>
-        {description && <p className="text-body-2-regular text-text-secondary">{description}</p>}
         {previewHeightClass && (
           <div
-            className={`flex ${previewHeightClass} items-center justify-center overflow-hidden rounded-xl border border-separator-border bg-background-primary-default`}
+            className={`flex ${previewHeightClass} items-center justify-center overflow-hidden rounded-xl border border-separator-border bg-background-secondary-default`}
           >
             {hasImage ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={value} alt={title} className="max-h-full max-w-full object-contain" />
+              <img src={value} alt={`${title} preview`} className="max-h-full max-w-full object-contain" />
             ) : (
               <Icon className="size-8 text-text-tertiary" aria-hidden />
             )}
           </div>
         )}
-        <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border-button-default bg-background-primary-default px-2 py-1.5 text-body-2-regular text-text-secondary transition-colors hover:bg-background-secondary-hover">
+        <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border-button-default bg-background-primary-default px-2 py-1.5 text-body-2-regular text-text-secondary transition-colors hover:bg-background-secondary-hover focus-within:ring-2 focus-within:ring-border-focus-ring">
           <span className="shrink-0 rounded-md bg-background-secondary-default px-2 py-0.5 text-caption-1-medium text-text-primary">
-            Choose File
+            Choose file
           </span>
           <span className="min-w-0 flex-1 truncate">{fileName || "No file chosen"}</span>
           <input
@@ -112,7 +108,7 @@ function ImageUploadCard({
 export function SchoolSettingsView() {
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
-  const { data, isError, refetch } = useTenantSettings();
+  const { data, isLoading, isError, refetch } = useTenantSettings();
   const settings = data?.data ?? {};
 
   const [name, setName] = useState("");
@@ -196,131 +192,144 @@ export function SchoolSettingsView() {
     saveMutate.mutate({ [key]: value });
   };
 
-  if (isError) {
-    return (
-      <ErrorState
-        title="Could not load organization settings"
-        message="The organization settings request failed. Try again."
-        retry={<Button variant="secondary" size="small" onClick={() => void refetch()}>Try again</Button>}
-      />
-    );
-  }
-
   return (
-    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1fr_380px]">
-      {/* Profile */}
-      <SectionCard className="p-5">
-        <div className="flex flex-col gap-4">
-          <h2 className="flex items-center gap-2 text-title-3-semibold text-text-primary">
-            <RiBuilding2Line className="size-5 text-accent-600" aria-hidden />
-            Organization Profile
-          </h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">
-                Organization Name *
-              </label>
-              <Input
-                aria-label="Organization Name"
-                value={name}
-                onChange={(v: string) => setName(v)}
-                placeholder={user?.tenantSlug ?? "Organization name"}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Email</label>
-              <Input aria-label="Email" value={email} onChange={(v: string) => setEmail(v)} placeholder="info@example.com" />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Phone</label>
-              <Input aria-label="Phone" value={phone} onChange={(v: string) => setPhone(v)} />
-            </div>
-            <div>
-              <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Mobile</label>
-              <Input aria-label="Mobile" value={mobile} onChange={(v: string) => setMobile(v)} />
-            </div>
-          </div>
-          <div>
-            <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Website</label>
-            <Input aria-label="Website" value={website} onChange={(v: string) => setWebsite(v)} placeholder="https://" />
-          </div>
-          <Textarea label="Address" value={address} onChange={(v: string) => setAddress(v)} rows={3} />
-          <Textarea
-            label="Footer Content"
-            value={footer}
-            onChange={(v: string) => setFooter(v)}
-            rows={3}
-            placeholder="Confidential Health Record - Generated by MyHRMS"
-          />
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolSettingsManage} fallback={null}>
-            <Button
-              variant="primary"
-              size="small"
-              leadingIcon={RiSave3Line}
-              className="w-full sm:w-auto"
-              disabled={saveMutate.isPending}
-              onClick={saveProfile}
-            >
-              Save Changes
-            </Button>
-          </PermissionGate>
-        </div>
-      </SectionCard>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Organization settings"
+        description="Details and branding used across the app, reports and printed documents."
+      />
 
-      {/* Branding uploads */}
-      <div className="flex flex-col gap-6">
-        <ImageUploadCard
-          title="Logo"
-          icon={RiImageLine}
-          description="Displayed on a white background — the logo box in the sidebar and login page already provides this."
-          value={logo}
-          fileName={logoFileName}
-          previewHeightClass="h-28"
-          uploadLabel="Upload Logo"
-          saving={saveMutate.isPending}
-          onFile={(file) =>
-            readImageFile(file, (dataUrl, fileName) => {
-              setLogo(dataUrl);
-              setLogoFileName(fileName);
-            })
-          }
-          onUpload={() => uploadImage(SETTINGS_KEYS.logo, logo)}
-        />
-        <ImageUploadCard
-          title="Favicon"
-          icon={RiStarLine}
-          description="Shown in browser tabs and bookmarks. Square images work best (e.g. 32×32 or 64×64px)."
-          value={favicon}
-          fileName={faviconFileName}
-          previewHeightClass="h-20"
-          uploadLabel="Upload Favicon"
-          saving={saveMutate.isPending}
-          onFile={(file) =>
-            readImageFile(file, (dataUrl, fileName) => {
-              setFavicon(dataUrl);
-              setFaviconFileName(fileName);
-            })
-          }
-          onUpload={() => uploadImage(SETTINGS_KEYS.favicon, favicon)}
-        />
-        <ImageUploadCard
-          title="Authorized Signature"
-          icon={RiPenNibLine}
-          value={signature}
-          fileName={signatureFileName}
-          uploadLabel="Upload Signature"
-          saving={saveMutate.isPending}
-          onFile={(file) =>
-            readImageFile(file, (dataUrl, fileName) => {
-              setSignature(dataUrl);
-              setSignatureFileName(fileName);
-            })
-          }
-          onUpload={() => uploadImage(SETTINGS_KEYS.signature, signature)}
-        />
-      </div>
+      {isError ? (
+        <SectionCard bodyClassName="p-5">
+          <ErrorState
+            title="Could not load organization settings"
+            message="The organization settings request failed. Check your connection and try again."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            }
+          />
+        </SectionCard>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1fr_380px]">
+          <SectionCard
+            title="Organization profile"
+            description="Shown on the dashboard, in reports and on printed documents."
+            bodyClassName="p-5"
+          >
+            {isLoading ? (
+              <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading settings">
+                <Skeleton shape="text" className="w-1/2" />
+                <Skeleton shape="text" className="w-2/3" />
+                <Skeleton shape="text" className="w-1/3" />
+              </div>
+            ) : (
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Input
+                    label="Organization name"
+                    isRequired
+                    value={name}
+                    onChange={(v: string) => setName(v)}
+                    placeholder={user?.tenantSlug ?? "Organization name"}
+                  />
+                  <Input
+                    label="Email"
+                    value={email}
+                    onChange={(v: string) => setEmail(v)}
+                    placeholder="info@example.com"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Input label="Phone" value={phone} onChange={(v: string) => setPhone(v)} />
+                  <Input label="Mobile" value={mobile} onChange={(v: string) => setMobile(v)} />
+                </div>
+                <Input
+                  label="Website"
+                  value={website}
+                  onChange={(v: string) => setWebsite(v)}
+                  placeholder="https://"
+                />
+                <Textarea label="Address" value={address} onChange={(v: string) => setAddress(v)} rows={3} />
+                <Textarea
+                  label="Footer content"
+                  value={footer}
+                  onChange={(v: string) => setFooter(v)}
+                  rows={3}
+                  placeholder="Confidential health record · Generated by MyHRMS"
+                />
+                <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolSettingsManage} fallback={null}>
+                  <Button
+                    variant="primary"
+                    size="small"
+                    leadingIcon={RiSave3Line}
+                    className="w-full sm:w-auto"
+                    disabled={saveMutate.isPending}
+                    onClick={saveProfile}
+                  >
+                    Save changes
+                  </Button>
+                </PermissionGate>
+              </div>
+            )}
+          </SectionCard>
+
+          <div className="flex flex-col gap-4">
+            <ImageUploadCard
+              title="Logo"
+              icon={RiImageLine}
+              description="Shown on a white background in the sidebar and on the sign-in page."
+              value={logo}
+              fileName={logoFileName}
+              previewHeightClass="h-28"
+              uploadLabel="Upload logo"
+              saving={saveMutate.isPending}
+              onFile={(file) =>
+                readImageFile(file, (dataUrl, fileName) => {
+                  setLogo(dataUrl);
+                  setLogoFileName(fileName);
+                })
+              }
+              onUpload={() => uploadImage(SETTINGS_KEYS.logo, logo)}
+            />
+            <ImageUploadCard
+              title="Favicon"
+              icon={RiStarLine}
+              description="Shown in browser tabs and bookmarks. Square images work best, like 32×32 or 64×64."
+              value={favicon}
+              fileName={faviconFileName}
+              previewHeightClass="h-20"
+              uploadLabel="Upload favicon"
+              saving={saveMutate.isPending}
+              onFile={(file) =>
+                readImageFile(file, (dataUrl, fileName) => {
+                  setFavicon(dataUrl);
+                  setFaviconFileName(fileName);
+                })
+              }
+              onUpload={() => uploadImage(SETTINGS_KEYS.favicon, favicon)}
+            />
+            <ImageUploadCard
+              title="Authorized signature"
+              icon={RiPenNibLine}
+              description="Printed at the bottom of reports and certificates."
+              value={signature}
+              fileName={signatureFileName}
+              previewHeightClass="h-20"
+              uploadLabel="Upload signature"
+              saving={saveMutate.isPending}
+              onFile={(file) =>
+                readImageFile(file, (dataUrl, fileName) => {
+                  setSignature(dataUrl);
+                  setSignatureFileName(fileName);
+                })
+              }
+              onUpload={() => uploadImage(SETTINGS_KEYS.signature, signature)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

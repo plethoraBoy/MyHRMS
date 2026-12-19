@@ -3,6 +3,7 @@
 import { RiAddLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { api } from "@workspace/api-client/client";
 
@@ -64,17 +65,15 @@ export function BillingPanel({
           <p className="mb-2 text-body-2-semibold text-text-primary">{planDetail.code} modules</p>
           <div className="flex flex-wrap gap-2">
             {planDetail.modules.map((row) => (
-              <label
+              <Checkbox
                 key={String(row.module_code)}
-                className="flex items-center gap-2 rounded-lg bg-background-secondary-default px-2 py-1 text-caption-1-regular"
+                size="sm"
+                className="rounded-lg bg-background-secondary-default px-2 py-1"
+                isSelected={row.enabled === true || row.enabled === "true"}
+                onChange={(enabled) => onToggleModule(row.module_code, enabled)}
               >
-                <input
-                  type="checkbox"
-                  checked={row.enabled === true || row.enabled === "true"}
-                  onChange={(event) => onToggleModule(row.module_code, event.target.checked)}
-                />
                 {text(row, "name")}
-              </label>
+              </Checkbox>
             ))}
           </div>
           <Button variant="primary" size="xs" className="mt-3" onClick={onSavePlanModules}>
@@ -91,7 +90,9 @@ export function BillingPanel({
               <td className="p-2 text-text-primary">{text(row, "organisation")}</td>
               <td>{text(row, "plan")}</td>
               <td>
-                <StatusBadge tone={tone(text(row, "status"))}>{text(row, "status")}</StatusBadge>
+                <StatusBadge tone={tone(text(row, "status"))}>
+                  <span className="capitalize">{text(row, "status")}</span>
+                </StatusBadge>
               </td>
               <td>
                 <Button
@@ -123,7 +124,9 @@ export function BillingPanel({
                 {text(row, "amount")} {text(row, "currency")}
               </td>
               <td>
-                <StatusBadge tone={tone(text(row, "status"))}>{text(row, "status")}</StatusBadge>
+                <StatusBadge tone={tone(text(row, "status"))}>
+                  <span className="capitalize">{text(row, "status")}</span>
+                </StatusBadge>
               </td>
               <td>{text(row, "created_at").slice(0, 16)}</td>
             </tr>

@@ -15,7 +15,7 @@ import { useAttendancePolicy, useAttendanceSummary } from "@workspace/api-client
 
 import { useAuth } from "@/stores/auth-store";
 import { aggregateAttendance } from "../lib/aggregate";
-import { AnalyticsSectionHeader } from "./section-header";
+import { AnalyticsMetrics, AnalyticsSectionHeader } from "./section-header";
 
 export function AttendanceAnalytics() {
   const user = useAuth((state) => state.user);
@@ -65,6 +65,14 @@ function AttendanceAnalyticsBody() {
       <AnalyticsSectionHeader
         title="Attendance analytics"
         description="Presence, hours and punch patterns for the current month."
+      />
+      <AnalyticsMetrics
+        items={[
+          { label: "Attendance rate", value: `${attendanceRate.toFixed(0)}%` },
+          { label: "Hours logged", value: `${Math.round(analytics.totalMinutes / 60)} h` },
+          { label: "Average per record", value: formatDuration(analytics.averageMinutes) },
+          { label: "Records this month", value: String(records.length) },
+        ]}
       />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.5fr_1fr]">
         <LineChart

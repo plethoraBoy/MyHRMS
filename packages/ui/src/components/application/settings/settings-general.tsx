@@ -45,7 +45,7 @@ export function SettingsGeneral({ planArtSrc }: { planArtSrc?: string }) {
   return localize((
     <div className="flex w-full flex-col gap-6">
       {/* Current plan */}
-      <div className="relative w-full overflow-hidden rounded-2xl bg-background-secondary-default">
+      <div className="relative w-full overflow-hidden rounded-3xl bg-background-secondary-default">
         {/* Artwork bleeding off the right edge, fading into the card bg.
             Rendered through a WebGL shader: waving like a wind-torn flag with
             a continuous burning-edge effect (see plan-art-flame.tsx). */}

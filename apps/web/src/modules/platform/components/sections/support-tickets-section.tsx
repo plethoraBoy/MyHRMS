@@ -68,7 +68,11 @@ export function SupportTicketsSection() {
           }
         />
       ) : rows.length === 0 ? (
-        <EmptyState icon={RiInboxLine} title="No support tickets yet" />
+        <EmptyState
+          icon={RiInboxLine}
+          title="No support tickets yet"
+          body="Create one below to track a tenant issue to resolution."
+        />
       ) : (
         <ul className="divide-y divide-separator-border">
           {rows.map((ticket) => (
@@ -82,15 +86,15 @@ export function SupportTicketsSection() {
                       : "warning"
                 }
               >
-                {ticket.status}
+                <span className="capitalize">{ticket.status}</span>
               </StatusBadge>
               <div className="min-w-0 flex-1">
                 <Link href={`/platform/support/tickets/${ticket.id}`} className="block truncate text-body-2-medium text-text-primary hover:underline">
                   {ticket.title}
                 </Link>
                 <p className="text-caption-1-regular text-text-tertiary">
-                  {ticket.organisation ?? "Platform"} - {ticket.category} - {ticket.priority}
-                  {ticket.assignee ? ` - ${ticket.assignee}` : " - unassigned"}
+                  {ticket.organisation ?? "Platform"} · {ticket.category} · {ticket.priority}
+                  {ticket.assignee ? ` · ${ticket.assignee}` : " · Unassigned"}
                 </p>
               </div>
               {ticket.status !== "closed" && ticket.status !== "resolved" && (
@@ -109,7 +113,7 @@ export function SupportTicketsSection() {
           </p>
         )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Select label="Organisation (optional)" selectedKey={form.tenant_id || null} onSelectionChange={(key) => setForm((s) => ({ ...s, tenant_id: key ? String(key) : "" }))}>
+          <Select label="Organization (optional)" selectedKey={form.tenant_id || null} onSelectionChange={(key) => setForm((s) => ({ ...s, tenant_id: key ? String(key) : "" }))}>
             {orgs.map((org) => (
               <SelectItem key={org.id} id={org.id}>
                 {org.name}
@@ -119,7 +123,7 @@ export function SupportTicketsSection() {
           <Select label="Priority" selectedKey={form.priority} onSelectionChange={(key) => key && setForm((s) => ({ ...s, priority: String(key) }))}>
             {["low", "normal", "high", "urgent"].map((p) => (
               <SelectItem key={p} id={p}>
-                {p}
+                <span className="capitalize">{p}</span>
               </SelectItem>
             ))}
           </Select>

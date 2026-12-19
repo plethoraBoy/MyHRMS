@@ -226,7 +226,7 @@ export function NotificationCenter({
       </div>
 
       <div className="bg-notification-center-background p-1.5">
-        <div className="overflow-hidden rounded-2xl bg-background-secondary-default">
+        <div className="overflow-hidden rounded-3xl bg-background-secondary-default">
           <div className="max-h-[516px] overflow-y-auto overscroll-contain bg-background-secondary-default p-2">
             {visibleNotifications.length === 0 ? (
               <div className="flex min-h-64 flex-col items-center justify-center gap-2 rounded-2xl bg-background-primary-default px-6 text-center">

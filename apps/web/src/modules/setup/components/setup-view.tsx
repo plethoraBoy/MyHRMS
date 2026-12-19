@@ -4,9 +4,10 @@ import { useState } from "react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Switch } from "@workspace/ui/components/base/switch/switch";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
+import { ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { useUpdateTenantSettings } from "@workspace/api-client/hooks";
@@ -141,17 +142,25 @@ export function SetupView() {
         </SectionCard>
       ) : (
         <SectionCard title="Setup checklist" description="Open a step, configure it, come back.">
-          <ul className="divide-y divide-separator-border px-5">
-            {steps.map((step, index) => (
-              <StepRow
-                key={step.id}
-                step={step}
-                index={index + 1}
-                onToggleReviewed={toggleReviewed}
-                saving={update.isPending}
-              />
-            ))}
-          </ul>
+          {isLoading ? (
+            <div className="flex flex-col gap-3 p-5" aria-busy="true" aria-label="Loading setup checklist">
+              <Skeleton shape="text" className="h-10 w-full" />
+              <Skeleton shape="text" className="h-10 w-full" />
+              <Skeleton shape="text" className="h-10 w-2/3" />
+            </div>
+          ) : (
+            <ul className="divide-y divide-separator-border px-5">
+              {steps.map((step, index) => (
+                <StepRow
+                  key={step.id}
+                  step={step}
+                  index={index + 1}
+                  onToggleReviewed={toggleReviewed}
+                  saving={update.isPending}
+                />
+              ))}
+            </ul>
+          )}
         </SectionCard>
       )}
 
@@ -173,10 +182,20 @@ export function SetupView() {
             </div>
           ) : (
             <>
-              <EmptyState
-                title={`${remaining.length} step${remaining.length === 1 ? "" : "s"} still open`}
-                body={remaining.map((step) => step.title).join(" · ")}
-              />
+              <div className="flex flex-col gap-2">
+                <p className="text-body-2-medium text-text-primary">
+                  {remaining.length} {remaining.length === 1 ? "step" : "steps"} still open
+                </p>
+                <ul className="flex flex-wrap gap-2">
+                  {remaining.map((step) => (
+                    <li key={step.id}>
+                      <Chip variant="caption" color="neutral">
+                        {step.title}
+                      </Chip>
+                    </li>
+                  ))}
+                </ul>
+              </div>
               <div className="flex justify-end">
                 <Button
                   variant="primary"

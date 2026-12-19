@@ -20,8 +20,8 @@ function SecretsStatusSection() {
   });
   const rows = secrets.data?.data ?? [];
   return (
-    <SectionCard title="Secrets & certificates" description="Configuration presence by name only — values are never exposed. Rotate by updating deployment environment and restarting.">
-      <div className="p-5 pt-4">
+    <SectionCard title="Secrets and certificates" description="Configuration presence by name only. Values are never exposed; rotate by updating the deployment environment and restarting.">
+      <div className="p-5">
         {secrets.isLoading ? (
           <Skeleton className="h-24 rounded-xl" />
         ) : secrets.isError ? (
@@ -34,7 +34,7 @@ function SecretsStatusSection() {
                   <span className="block truncate text-body-2-medium text-text-primary" dir="ltr">{row.name}</span>
                   <span className="block text-caption-1-regular text-text-tertiary">{row.purpose}</span>
                 </span>
-                <StatusBadge tone={row.configured ? "success" : "warning"}>{row.configured ? "configured" : "missing"}</StatusBadge>
+                <StatusBadge tone={row.configured ? "success" : "warning"}>{row.configured ? "Configured" : "Missing"}</StatusBadge>
               </li>
             ))}
           </ul>
@@ -48,7 +48,7 @@ export function SecurityView() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Security & compliance"
+        title="Security and compliance"
         description="Platform audit history with server-side search, filters and CSV export."
       />
       <AuditSection />
@@ -60,11 +60,11 @@ export function SecurityView() {
             Platform Administration.
           </p>
           <span className="flex flex-wrap gap-4">
-            <Link href="/settings" className="text-body-2-medium text-accent-700 hover:underline">
+            <Link href="/settings" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
               My sessions
             </Link>
-            <Link href="/platform/admin" className="text-body-2-medium text-accent-700 hover:underline">
-              Administrators &amp; sessions
+            <Link href="/platform/admin" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+              Administrators and sessions
             </Link>
           </span>
         </div>

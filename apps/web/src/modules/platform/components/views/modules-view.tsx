@@ -19,8 +19,8 @@ function ModulesTabs() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Product & Modules"
-        description="Module catalogue, tenant assignments, Studio tooling and releases — one home."
+        title="Product and modules"
+        description="Module catalogue, tenant assignments, Studio tooling and releases in one place."
       />
       <ModulesSection />
       <PlatformControlCenter initialTab={studioTab ?? "modules"} />

@@ -186,7 +186,7 @@ export function DesktopShortcutRow() {
             </span>
           ) : (
             <span className="flex items-center gap-1.5 ps-0.5">
-              <span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent-500 motion-reduce:animate-none" />
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent-500" />
               <span className="text-body-2-regular whitespace-nowrap text-text-tertiary">Press keys</span>
             </span>
           )}

@@ -82,7 +82,7 @@ export function ScheduleCard({
     ...applications.map((item) => ({
       id: `leave-${item.id}`,
       title: employeeNameById.get(item.employee_id) ?? "Employee",
-      subtitle: `${item.start_date} → ${item.end_date} · ${Number(item.days)} day(s)`,
+      subtitle: `${item.start_date} → ${item.end_date} · ${Number(item.days)} ${Number(item.days) === 1 ? "day" : "days"}`,
       badge: item.status,
       tone: LEAVE_TONE[item.status] ?? ("neutral" as StatusTone),
       from: item.start_date,
@@ -137,6 +137,7 @@ export function ScheduleCard({
                   key={iso}
                   type="button"
                   aria-pressed={isSelected}
+                  aria-label={day.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
                   onClick={() => setSelectedDay(isSelected ? null : iso)}
                   className="flex flex-col items-center gap-1 rounded-lg py-1 outline-none hover:bg-background-tertiary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                 >
@@ -161,7 +162,7 @@ export function ScheduleCard({
 
         {entries.length === 0 ? (
           <p className="text-caption-1-regular text-text-tertiary">
-            Nothing scheduled this week.
+            Nothing scheduled this week. Use the arrows to check another week.
           </p>
         ) : (
           <ul className="flex flex-col gap-2">
@@ -181,7 +182,11 @@ export function ScheduleCard({
                   <p className="truncate text-body-2-medium text-text-primary">{entry.title}</p>
                   <p className="truncate text-caption-1-regular text-text-tertiary">{entry.subtitle}</p>
                 </div>
-                <StatusBadge tone={entry.tone}>{entry.badge}</StatusBadge>
+                <StatusBadge tone={entry.tone}>
+                  {entry.badge === "holiday"
+                    ? "Holiday"
+                    : entry.badge.replace(/^./, (char) => char.toUpperCase())}
+                </StatusBadge>
               </li>
             ))}
           </ul>

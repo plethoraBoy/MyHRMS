@@ -7,10 +7,11 @@ import { RiBuilding2Line } from "@/lib/icons";
 import { useState } from "react";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { toast } from "@workspace/ui/components/base/toast/toast";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import type { ProductModuleRow, TenantModuleAssignmentRow } from "@workspace/shared/types";
@@ -47,7 +48,7 @@ export function ModulesSection() {
     mutationFn: ({ code, enabled }: { code: string; enabled: boolean }) =>
       api.setPlatformModuleEnabled(code, enabled),
     onSuccess: () => {
-      toast.success("Module availability updated successfully.");
+      toast.success("Module availability updated.");
       refresh();
     },
     onError: fail,
@@ -56,7 +57,7 @@ export function ModulesSection() {
     mutationFn: ({ tenantId, code, enabled }: { tenantId: string; code: string; enabled: boolean }) =>
       api.setPlatformModuleAssignment(tenantId, code, enabled),
     onSuccess: () => {
-      toast.success("Tenant module assignment updated successfully.");
+      toast.success("Tenant module assignment updated.");
       refresh();
     },
     onError: fail,
@@ -64,17 +65,28 @@ export function ModulesSection() {
 
   return (
     <>
-      <SectionCard title="Registry">
+      <SectionCard title="Registry" description="Every product module and its global availability.">
         {modules.isLoading ? (
           <div className="p-5">
             <Skeleton shape="text" className="h-10 w-full" />
           </div>
+        ) : modules.isError ? (
+          <ErrorState
+            message="The module registry could not be loaded."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => modules.refetch()}>
+                Try again
+              </Button>
+            }
+          />
+        ) : moduleRows.length === 0 ? (
+          <EmptyState icon={RiBuilding2Line} title="No modules registered" body="Modules appear here once the platform catalogue is seeded." />
         ) : (
           <ul className="divide-y divide-separator-border">
             {moduleRows.map((module) => (
               <li key={module.code} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
                 <StatusBadge tone={module.enabled ? "success" : "neutral"}>
-                  {module.enabled ? "enabled" : "disabled"}
+                  {module.enabled ? "Enabled" : "Disabled"}
                 </StatusBadge>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body-2-medium text-text-primary">{module.name}</p>
@@ -95,9 +107,22 @@ export function ModulesSection() {
           </ul>
         )}
       </SectionCard>
-      <SectionCard title="Tenant assignments">
-        {assignmentRows.length === 0 ? (
-          <EmptyState icon={RiBuilding2Line} title="No tenant assignments yet" />
+      <SectionCard title="Tenant assignments" description="Explicit per-tenant module grants on top of the plan.">
+        {assignments.isError ? (
+          <ErrorState
+            message="Tenant assignments could not be loaded."
+            retry={
+              <Button variant="secondary" size="small" onClick={() => assignments.refetch()}>
+                Try again
+              </Button>
+            }
+          />
+        ) : assignmentRows.length === 0 ? (
+          <EmptyState
+            icon={RiBuilding2Line}
+            title="No tenant assignments yet"
+            body="Assign a module to a tenant below, or from its organization page."
+          />
         ) : (
           <ul className="divide-y divide-separator-border">
             {assignmentRows.map((assignment) => (
@@ -106,7 +131,7 @@ export function ModulesSection() {
                 className="flex flex-wrap items-center gap-3 px-5 py-2.5"
               >
                 <StatusBadge tone={assignment.enabled ? "success" : "neutral"}>
-                  {assignment.enabled ? "assigned" : "revoked"}
+                  {assignment.enabled ? "Assigned" : "Revoked"}
                 </StatusBadge>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body-2-medium text-text-primary">
@@ -173,7 +198,7 @@ function BulkAssignmentsSection({ moduleRows }: { moduleRows: ProductModuleRow[]
     const names = selected.map(nameOf).join(", ");
     if (
       window.confirm(
-        `${enabled ? "Enable" : "Disable"} ${code} for ${selected.length} tenant(s)?\n${names}`,
+        `${enabled ? "Enable" : "Disable"} ${code} for ${selected.length} ${selected.length === 1 ? "tenant" : "tenants"}?\n${names}`,
       )
     ) {
       setResults(null);
@@ -188,8 +213,7 @@ function BulkAssignmentsSection({ moduleRows }: { moduleRows: ProductModuleRow[]
     >
       <div className="flex flex-col gap-4 p-5">
         <div className="max-w-sm">
-          <label className="text-caption-1-semibold text-text-tertiary block mb-1">Module</label>
-          <Select selectedKey={code} onSelectionChange={(key) => setCode(key as string)} className="w-full">
+          <Select label="Module" selectedKey={code} onSelectionChange={(key) => setCode(key as string)} className="w-full">
             <SelectItem id="">Select module</SelectItem>
             {moduleRows.map((m) => (
               <SelectItem key={m.code} id={m.code}>
@@ -210,21 +234,19 @@ function BulkAssignmentsSection({ moduleRows }: { moduleRows: ProductModuleRow[]
             <ul className="max-h-56 space-y-1 overflow-y-auto">
               {orgs.map((org) => (
                 <li key={org.id}>
-                  <label className="flex items-center gap-2 text-body-2-regular">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(org.id)}
-                      onChange={(e) =>
-                        setSelected((prev) =>
-                          e.target.checked
-                            ? [...prev, org.id]
-                            : prev.filter((id) => id !== org.id),
-                        )
-                      }
-                    />
+                  <Checkbox
+                    isSelected={selected.includes(org.id)}
+                    onChange={() =>
+                      setSelected((prev) =>
+                        prev.includes(org.id)
+                          ? prev.filter((id) => id !== org.id)
+                          : [...prev, org.id],
+                      )
+                    }
+                  >
                     {org.name}
                     <span className="text-text-tertiary">({org.slug})</span>
-                  </label>
+                  </Checkbox>
                 </li>
               ))}
             </ul>
@@ -252,7 +274,7 @@ function BulkAssignmentsSection({ moduleRows }: { moduleRows: ProductModuleRow[]
           <ul className="space-y-1">
             {results.map((r) => (
               <li key={r.tenant_id} className="flex items-center gap-2 text-body-2-regular">
-                <StatusBadge tone={r.ok ? "success" : "danger"}>{r.ok ? "applied" : "failed"}</StatusBadge>
+                <StatusBadge tone={r.ok ? "success" : "danger"}>{r.ok ? "Applied" : "Failed"}</StatusBadge>
                 <span>{nameOf(r.tenant_id)}</span>
                 {r.error && <span className="text-text-error-primary">{r.error}</span>}
               </li>

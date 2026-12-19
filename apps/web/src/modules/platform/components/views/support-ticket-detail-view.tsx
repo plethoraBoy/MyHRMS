@@ -4,16 +4,36 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
+import { formatDateTime } from "@workspace/shared/format";
 import { api } from "@workspace/api-client/client";
 import { useSupportTicket, useSupportTicketComments } from "@workspace/api-client/hooks";
 
 import { toastApiError } from "../../lib/errors";
+
+const STATUS_TONE: Record<string, StatusTone> = {
+  open: "info",
+  in_progress: "warning",
+  pending: "warning",
+  resolved: "success",
+  closed: "neutral",
+};
+
+const PRIORITY_TONE: Record<string, StatusTone> = {
+  urgent: "danger",
+  high: "warning",
+  normal: "neutral",
+  low: "neutral",
+};
+
+const label = (value: string) => value.replaceAll("_", " ").replace(/^./, (char) => char.toUpperCase());
 
 export function SupportTicketDetailView({ id }: { id: string }) {
   const queryClient = useQueryClient();
@@ -52,7 +72,7 @@ export function SupportTicketDetailView({ id }: { id: string }) {
     <div className="flex flex-col gap-6">
       <PageHeader
         title={row?.title ?? "Support ticket"}
-        description={row ? `${row.organisation ?? "Platform"} - ${row.category} - ${row.priority}` : "Ticket details"}
+        description={row ? `${row.organisation ?? "Platform"} · ${row.category}` : "Ticket details"}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="small" onClick={() => history.back()}>
@@ -78,20 +98,28 @@ export function SupportTicketDetailView({ id }: { id: string }) {
         ) : ticket.isError || !row ? (
           <ErrorState message="This ticket could not be loaded." />
         ) : (
-          <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
-            {[
-              { label: "Status", value: row.status },
-              { label: "Priority", value: row.priority },
-              { label: "Assignee", value: row.assignee ?? "-" },
-              { label: "Category", value: row.category },
-              { label: "SLA due", value: row.sla_due_at ? new Date(row.sla_due_at).toLocaleString() : "-" },
-              { label: "Created", value: new Date(row.created_at).toLocaleString() },
-            ].map((item) => (
-              <div key={item.label} className="flex flex-col gap-1">
-                <p className="text-caption-1-regular text-text-tertiary">{item.label}</p>
-                <p className="truncate text-body-2-medium text-text-primary">{item.value}</p>
-              </div>
-            ))}
+          <div className="flex flex-col gap-5 p-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge tone={STATUS_TONE[row.status] ?? "neutral"}>{label(row.status)}</StatusBadge>
+              <StatusBadge tone={PRIORITY_TONE[row.priority] ?? "neutral"}>{label(row.priority)} priority</StatusBadge>
+              {row.sla_due_at && (
+                <span className="text-caption-1-regular text-text-tertiary">
+                  SLA due {formatDateTime(row.sla_due_at)}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {[
+                { label: "Assignee", value: row.assignee ?? "Unassigned" },
+                { label: "Category", value: row.category },
+                { label: "Created", value: formatDateTime(row.created_at) },
+              ].map((item) => (
+                <div key={item.label} className="flex flex-col gap-1">
+                  <p className="text-caption-1-regular text-text-tertiary">{item.label}</p>
+                  <p className="truncate text-body-2-medium text-text-primary">{item.value}</p>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </SectionCard>
@@ -100,16 +128,31 @@ export function SupportTicketDetailView({ id }: { id: string }) {
         <div className="flex flex-col gap-3 p-5">
           {comments.isLoading ? (
             <Skeleton shape="text" className="w-2/3" />
+          ) : comments.isError ? (
+            <ErrorState
+              message="Comments could not be loaded."
+              retry={
+                <Button variant="secondary" size="small" onClick={() => comments.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
           ) : commentRows.length === 0 ? (
-            <p className="text-body-2-regular text-text-secondary">No comments yet.</p>
+            <p className="text-body-2-regular text-text-secondary">No comments yet. Reply below to start the thread.</p>
           ) : (
             <ul className="flex flex-col gap-2">
               {commentRows.map((item) => (
                 <li key={item.id} className="rounded-xl border border-border-button-default p-3">
                   <p className="text-body-2-regular text-text-primary">{item.body}</p>
-                  <p className="text-caption-1-regular text-text-tertiary">
-                    {item.author} - {new Date(item.created_at).toLocaleString()}
-                    {item.internal ? " - internal" : ""}
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-caption-1-regular text-text-tertiary">
+                    <span>{item.author}</span>
+                    <span aria-hidden>·</span>
+                    <span>{formatDateTime(item.created_at)}</span>
+                    {item.internal && (
+                      <Chip variant="caption" color="yellow">
+                        Internal
+                      </Chip>
+                    )}
                   </p>
                 </li>
               ))}
@@ -126,7 +169,7 @@ export function SupportTicketDetailView({ id }: { id: string }) {
               disabled={!comment.trim() || addComment.isPending}
               onClick={() => addComment.mutate()}
             >
-              Post
+              {addComment.isPending ? "Posting…" : "Post comment"}
             </Button>
           </div>
           <div className="flex flex-wrap items-end gap-2 border-t border-separator-border pt-3">

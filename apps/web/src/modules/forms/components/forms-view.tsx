@@ -8,10 +8,14 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
+import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
+import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import { formatDateTime } from "@workspace/shared/format";
@@ -98,15 +102,25 @@ export function FormsView() {
 
   const columns: DataTableColumn<DynamicFormRow>[] = [
     { id: "title", header: "Form", isRowHeader: true, cell: (row) => row.title },
-    { id: "fields", header: "Fields", cell: (row) => `${row.fields.length} field(s)` },
-    { id: "active", header: "Active", cell: (row) => (row.is_active ? "Yes" : "No") },
+    { id: "fields", header: "Fields", cell: (row) => `${row.fields.length} field${row.fields.length === 1 ? "" : "s"}` },
+    {
+      id: "active",
+      header: "Status",
+      cell: (row) => (
+        <StatusBadge tone={row.is_active ? "success" : "neutral"}>
+          {row.is_active ? "Active" : "Inactive"}
+        </StatusBadge>
+      ),
+    },
     { id: "created", header: "Created", cell: (row) => formatDateTime(row.created_at) },
     {
       id: "actions",
       header: "",
       cell: (row) => (
         <div className="flex gap-1">
-          <Button variant="ghost" size="xs" onClick={() => { setFillTarget(row); setValues({}); }}>Fill</Button>
+          <Button variant="ghost" size="xs" onClick={() => { setFillTarget(row); setValues({}); }}>
+            Fill
+          </Button>
           {canManage && (
             <Button variant="ghost" size="xs" onClick={() => setSubmissionsFor(submissionsFor === row.id ? null : row.id)}>
               Responses
@@ -116,6 +130,9 @@ export function FormsView() {
       ),
     },
   ];
+
+  const submissionsTarget = (forms.data?.data ?? []).find((form) => form.id === submissionsFor) ?? null;
+  const submissionRows = submissions.data?.data ?? [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -138,7 +155,7 @@ export function FormsView() {
                           <Input label="Key" value={field.key} onChange={(v) => updateField(index, { key: v })} placeholder="asset_tag" />
                           <Input label="Label" value={field.label} onChange={(v) => updateField(index, { label: v })} placeholder="Asset tag" />
                         </div>
-                        <div className="flex items-end gap-2">
+                        <div className="flex flex-wrap items-end gap-2">
                           <Select label="Type" selectedKey={field.type} onSelectionChange={(key) => updateField(index, { type: String(key) })} className="w-36">
                             {FIELD_TYPES.map((t) => (
                               <SelectItem key={t} id={t}>{t}</SelectItem>
@@ -195,41 +212,110 @@ export function FormsView() {
         rows={forms.data?.data ?? []}
         rowId={(row) => row.id}
         isLoading={forms.isLoading}
-        empty={<EmptyState icon={RiInputField} title="No forms" body="HR forms you can fill will appear here." />}
+        error={
+          forms.isError ? (
+            <ErrorState
+              title="Unable to load forms"
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void forms.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : undefined
+        }
+        empty={
+          <EmptyState
+            icon={RiInputField}
+            title="No forms yet"
+            body={canManage ? "Create a form with New form to start collecting responses." : "Forms HR publishes will appear here."}
+          />
+        }
       />
 
-      {submissionsFor && submissions.data && (
-        <div className="rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
-          <p className="mb-2 text-body-2-medium text-text-primary">
-            Submissions ({submissions.data.data.length})
-          </p>
-          {submissions.data.data.length === 0 ? (
-            <p className="text-body-2-regular text-text-secondary">No responses yet.</p>
+      {submissionsFor && (
+        <SectionCard
+          title={`Responses${submissionsTarget ? ` · ${submissionsTarget.title}` : ""}`}
+          description="Everything submitted through this form."
+          action={
+            <Button variant="ghost" size="xs" onClick={() => setSubmissionsFor(null)}>
+              Close
+            </Button>
+          }
+        >
+          {submissions.isLoading ? (
+            <div className="flex flex-col gap-3 p-5">
+              <Skeleton shape="text" className="w-2/3" />
+              <Skeleton shape="text" className="w-1/2" />
+            </div>
+          ) : submissions.isError ? (
+            <ErrorState
+              title="Unable to load responses"
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void submissions.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : submissionRows.length === 0 ? (
+            <EmptyState
+              icon={RiInputField}
+              title="No responses yet"
+              body="Responses appear here as soon as employees submit the form."
+            />
           ) : (
-            <ul className="flex flex-col gap-2">
-              {submissions.data.data.map((s) => (
-                <li key={s.id} className="text-body-2-regular text-text-secondary">
-                  {formatDateTime(s.created_at)} · {JSON.stringify(s.data)}
+            <ul className="flex flex-col divide-y divide-separator-border">
+              {submissionRows.map((submission) => (
+                <li key={submission.id} className="flex flex-col gap-2 px-5 py-3">
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    Submitted {formatDateTime(submission.created_at)}
+                  </p>
+                  <dl className="flex flex-wrap gap-x-6 gap-y-1">
+                    {Object.entries(submission.data).map(([key, value]) => (
+                      <div key={key} className="flex items-baseline gap-1.5">
+                        <dt className="text-caption-1-medium text-text-tertiary">{key}</dt>
+                        <dd className="text-body-2-medium text-text-primary">{String(value)}</dd>
+                      </div>
+                    ))}
+                  </dl>
                 </li>
               ))}
             </ul>
           )}
-        </div>
+        </SectionCard>
       )}
 
       {fillTarget && (
         <Modal size="md" aria-label="Fill form" isOpen onOpenChange={(open) => !open && setFillTarget(null)}>
           <ModalHeader title={fillTarget.title} description={fillTarget.description || "Fill in the fields below."} />
           <ModalBody className="flex flex-col gap-4 py-2">
-            {fillTarget.fields.map((field) => (
-              <Input
-                key={field.key}
-                label={`${field.label ?? field.key}${field.required ? " *" : ""}`}
-                value={values[field.key] ?? ""}
-                onChange={(value) => setValues((prev) => ({ ...prev, [field.key]: value }))}
-                inputMode={field.type === "number" ? "decimal" : undefined}
-              />
-            ))}
+            {fillTarget.fields.map((field) => {
+              const label = `${field.label ?? field.key}${field.required ? " *" : ""}`;
+              const value = values[field.key] ?? "";
+              const setValue = (next: string) => setValues((prev) => ({ ...prev, [field.key]: next }));
+              if (field.type === "select" && (field.options ?? []).length > 0) {
+                return (
+                  <Select key={field.key} label={label} selectedKey={value || null} onSelectionChange={(key) => setValue(String(key ?? ""))}>
+                    {(field.options ?? []).map((option) => (
+                      <SelectItem key={option} id={option}>{option}</SelectItem>
+                    ))}
+                  </Select>
+                );
+              }
+              if (field.type === "textarea") {
+                return <Textarea key={field.key} label={label} value={value} onChange={setValue} rows={3} />;
+              }
+              return (
+                <Input
+                  key={field.key}
+                  label={label}
+                  value={value}
+                  onChange={setValue}
+                  type={field.type === "date" ? "date" : undefined}
+                  inputMode={field.type === "number" ? "decimal" : undefined}
+                />
+              );
+            })}
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
           </ModalBody>
           <ModalFooter>

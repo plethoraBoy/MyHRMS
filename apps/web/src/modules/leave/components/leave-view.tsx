@@ -36,6 +36,9 @@ const LEAVE_TONE: Record<LeaveApplication["status"], StatusTone> = {
   cancelled: "neutral",
 };
 
+const sentence = (value: string) =>
+  value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
+
 export function LeaveView() {
   const user = useAuth((state) => state.user);
   const queryClient = useQueryClient();
@@ -51,6 +54,7 @@ export function LeaveView() {
   const [reason, setReason] = useState("");
   const [halfDay, setHalfDay] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState("all");
 
   // Idempotency keys survive retries but are discarded after success, so a
   // double click or network retry can never create a duplicate request.
@@ -93,10 +97,18 @@ export function LeaveView() {
   const typeName = (id: string) => types.data?.data.find((t) => t.id === id)?.name ?? "Leave";
   const rows = applications.data?.data ?? [];
   const pending = rows.filter((row) => row.status === "pending");
+  const filteredRows = statusFilter === "all" ? rows : rows.filter((row) => row.status === statusFilter);
   const balanceCards = balances.data?.data ?? [];
 
   const requestColumns: DataTableColumn<LeaveApplication>[] = [
-    { id: "dates", header: "Dates", isRowHeader: true, cell: (row) => `${row.start_date} → ${row.end_date}` },
+    {
+      id: "dates",
+      header: "Dates",
+      isRowHeader: true,
+      cell: (row) => (
+        <span className="whitespace-nowrap">{row.start_date} → {row.end_date}</span>
+      ),
+    },
     { id: "type", header: "Type", cell: (row) => typeName(row.leave_type_id) },
     { id: "days", header: "Days", cell: (row) => Number(row.days) },
     {
@@ -108,7 +120,7 @@ export function LeaveView() {
     {
       id: "status",
       header: "Status",
-      cell: (row) => <StatusBadge tone={LEAVE_TONE[row.status]}>{row.status}</StatusBadge>,
+      cell: (row) => <StatusBadge tone={LEAVE_TONE[row.status]}>{sentence(row.status)}</StatusBadge>,
     },
   ];
 
@@ -116,8 +128,12 @@ export function LeaveView() {
     ...requestColumns.filter((column) => column.id !== "status"),
     {
       id: "decision",
-      header: "Decision",
-      cell: (row) => <ReviewAction row={row} onDone={refresh} />,
+      header: "",
+      cell: (row) => (
+        <div className="flex justify-end">
+          <ReviewAction row={row} onDone={refresh} />
+        </div>
+      ),
     },
   ];
 
@@ -149,11 +165,11 @@ export function LeaveView() {
                   </Select>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-1">
-                      <span className="text-body-2-medium text-text-secondary">Start date</span>
-                      <DatePicker aria-label="Start date" value={start} onChange={setStart} />
+                      <span className="text-body-medium text-text-primary">Start date</span>
+                      <DatePicker aria-label="Start date" value={start} onChange={setStart} maxValue={end ?? undefined} />
                     </div>
                     <div className="flex flex-col gap-1">
-                      <span className="text-body-2-medium text-text-secondary">End date</span>
+                      <span className="text-body-medium text-text-primary">End date</span>
                       <DatePicker aria-label="End date" value={end} minValue={start ?? undefined} onChange={setEnd} />
                     </div>
                   </div>
@@ -204,14 +220,17 @@ export function LeaveView() {
         }
       />
 
-      <LeaveAnalytics />
-
       <SectionCard title="My balances" description="A balance opens the first time you apply for that leave type.">
         <div className="p-5 pt-4">
           {balances.isLoading ? (
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}
             </div>
+          ) : balances.isError ? (
+            <ErrorState
+              message="Unable to load leave balances"
+              retry={<Button variant="secondary" size="small" onClick={() => balances.refetch()}>Try again</Button>}
+            />
           ) : balanceCards.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-border-button-default px-4 py-6 text-center text-body-2-regular text-text-tertiary">
               No balances yet for {new Date().getFullYear()}.
@@ -220,15 +239,20 @@ export function LeaveView() {
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {balanceCards.map((balance) => (
                 <div key={balance.id} className="rounded-2xl border border-separator-border bg-background-secondary-default p-4">
-                  <p className="truncate text-caption-1-semibold text-text-tertiary">{typeName(balance.leave_type_id)}</p>
-                  <p className="mt-1 text-title-2-semibold text-text-primary">{Number(balance.balance_days)}</p>
-                  <p className="text-caption-1-regular text-text-tertiary">days left · {balance.year}</p>
+                  <p className="truncate text-caption-1-medium text-text-tertiary">{typeName(balance.leave_type_id)}</p>
+                  <p className="mt-1 text-title-2-semibold text-text-primary tabular-nums">
+                    {Number(balance.balance_days)}
+                    <span className="ms-1 text-caption-1-regular text-text-tertiary">days left</span>
+                  </p>
+                  <p className="text-caption-1-regular text-text-tertiary">{balance.year}</p>
                 </div>
               ))}
             </div>
           )}
         </div>
       </SectionCard>
+
+      <LeaveAnalytics />
 
       <Tabs aria-label="Leave views">
         <TabList>
@@ -238,32 +262,62 @@ export function LeaveView() {
           </PermissionGate>
         </TabList>
 
-        <TabPanel id="requests" className="mt-4">
+        <TabPanel id="requests">
           <DataTable
             aria-label="Leave requests"
             columns={requestColumns}
-            rows={rows}
+            rows={filteredRows}
             rowId={(row) => row.id}
             isLoading={applications.isLoading}
-            error={applications.isError ? <ErrorState message="Unable to load leave requests" retry={<Button variant="secondary" size="small" onClick={() => applications.refetch()}>Try again</Button>} /> : undefined}
+            error={
+              applications.isError ? (
+                <ErrorState
+                  message="Unable to load leave requests"
+                  retry={<Button variant="secondary" size="small" onClick={() => applications.refetch()}>Try again</Button>}
+                />
+              ) : undefined
+            }
             empty={
               <EmptyState
                 icon={RiCalendarCheckLine}
-                title="No leave requests yet"
-                body="Submitted requests appear here with their status."
+                title={statusFilter === "all" ? "No leave requests yet" : "No requests with this status"}
+                body={
+                  statusFilter === "all"
+                    ? "Apply for leave and the request appears here with its status."
+                    : "Clear the filter to see every request."
+                }
               />
             }
+            toolbar={
+              <Select aria-label="Filter by status" className="w-44" selectedKey={statusFilter} onSelectionChange={(key) => setStatusFilter(String(key))}>
+                <SelectItem id="all">All statuses</SelectItem>
+                <SelectItem id="pending">Pending</SelectItem>
+                <SelectItem id="approved">Approved</SelectItem>
+                <SelectItem id="rejected">Rejected</SelectItem>
+                <SelectItem id="cancelled">Cancelled</SelectItem>
+              </Select>
+            }
+            onResetFilters={() => setStatusFilter("all")}
+            filtersActive={statusFilter !== "all"}
           />
         </TabPanel>
 
         <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.leaveApprove}>
-          <TabPanel id="approvals" className="mt-4">
+          <TabPanel id="approvals">
             <DataTable
               aria-label="Pending approvals"
               columns={approvalColumns}
               rows={pending}
               rowId={(row) => row.id}
-              error={applications.isError ? <ErrorState message="Unable to load approvals" retry={<Button variant="secondary" size="small" onClick={() => applications.refetch()}>Try again</Button>} /> : undefined}
+              isLoading={applications.isLoading}
+              error={
+                applications.isError ? (
+                  <ErrorState
+                    message="Unable to load approvals"
+                    retry={<Button variant="secondary" size="small" onClick={() => applications.refetch()}>Try again</Button>}
+                  />
+                ) : undefined
+              }
               empty={
                 <EmptyState
                   icon={RiInboxLine}
@@ -318,6 +372,11 @@ function LeaveDelegationsPanel() {
   if (!canApprove) return null;
   const rows = delegations.data?.data ?? [];
   const mine = rows.filter((d) => d.delegate_user_id !== user?.userId);
+  const employeeList = employees.data?.data ?? [];
+  const nameForUser = (userId: string) => {
+    const employee = employeeList.find((row) => row.user_id === userId);
+    return employee ? `${employee.first_name} ${employee.last_name}` : userId.slice(0, 8);
+  };
 
   return (
     <SectionCard title="Approval delegation" description="Hand your leave approvals to a delegate for a fixed window (e.g. while you are away).">
@@ -325,7 +384,7 @@ function LeaveDelegationsPanel() {
         <div className="grid gap-3 md:grid-cols-4">
           <Select label="Delegate" selectedKey={delegateId || "none"} onSelectionChange={(key) => setDelegateId(String(key) === "none" ? "" : String(key))}>
             <SelectItem id="none">Select employee</SelectItem>
-            {(employees.data?.data ?? [])
+            {employeeList
               .filter((employee) => employee.user_id && employee.user_id !== user?.userId)
               .map((employee) => (
                 <SelectItem key={employee.id} id={employee.user_id as string}>
@@ -333,8 +392,8 @@ function LeaveDelegationsPanel() {
                 </SelectItem>
               ))}
           </Select>
-          <Input label="From" value={startsOn} onChange={setStartsOn} placeholder="2026-12-20" />
-          <Input label="To" value={endsOn} onChange={setEndsOn} placeholder="2027-01-05" />
+          <Input label="From" type="date" value={startsOn} onChange={setStartsOn} />
+          <Input label="To" type="date" value={endsOn} onChange={setEndsOn} />
           <Input label="Reason (optional)" value={reason} onChange={setReason} />
         </div>
         <div>
@@ -353,10 +412,11 @@ function LeaveDelegationsPanel() {
         ) : (
           <ul className="flex flex-col gap-2">
             {mine.map((d) => (
-              <li key={d.id} className="flex items-center justify-between rounded-xl border border-border-button-default p-3">
-                <span className="text-body-2-regular text-text-primary">
-                  Delegate {d.delegate_user_id.slice(0, 8)} · {d.starts_on} → {d.ends_on}
-                  {d.reason ? ` · ${d.reason}` : ""}
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-button-default p-3">
+                <span className="min-w-0 text-body-2-regular text-text-primary">
+                  <span className="text-body-2-medium">{nameForUser(d.delegate_user_id)}</span>
+                  {" · "}{d.starts_on} → {d.ends_on}
+                  {d.reason ? <span className="text-text-tertiary"> · {d.reason}</span> : null}
                 </span>
                 <Button variant="danger" size="xs" disabled={remove.isPending} onClick={() => remove.mutate(d.id)}>
                   Revoke
@@ -399,9 +459,12 @@ function ReviewAction({ row, onDone }: { row: LeaveApplication; onDone: () => vo
       <Modal size="sm" aria-label="Review leave request">
         <ModalHeader
           title="Review leave request"
-          description={`${row.start_date} → ${row.end_date} · ${Number(row.days)} day(s) · ${row.reason}`}
+          description={`${row.start_date} → ${row.end_date} · ${Number(row.days)} day(s)`}
         />
-        <ModalBody className="py-2">
+        <ModalBody className="flex flex-col gap-4 py-2">
+          <p className="rounded-2xl border border-separator-border bg-background-secondary-default p-4 text-body-2-regular text-text-secondary">
+            {row.reason}
+          </p>
           <Textarea
             label="Comment"
             rows={3}
@@ -409,7 +472,7 @@ function ReviewAction({ row, onDone }: { row: LeaveApplication; onDone: () => vo
             onChange={setComment}
             placeholder="Optional note recorded in the approval history"
           />
-          {error && <p role="alert" className="mt-2 text-body-2-medium text-text-error-primary">{error}</p>}
+          {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
         </ModalBody>
         <ModalFooter>
           <Button variant="danger" disabled={decide.isPending} leadingIcon={RiCloseLine} onClick={() => decide.mutate("reject")}>

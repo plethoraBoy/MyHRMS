@@ -352,7 +352,7 @@ export function SettingsTools() {
             Manage
           </Button>
         </div>
-        <div className="flex w-full flex-col items-center gap-3 rounded-2xl bg-background-secondary-default px-6 py-8">
+        <div className="flex w-full flex-col items-center gap-3 rounded-3xl bg-background-secondary-default px-6 py-8">
           <McpMark className="size-6 text-foreground-icon-tertiary" />
           <div className="flex flex-col items-center gap-1 text-center">
             <p className="text-body-medium text-text-primary">No Team MCP Servers</p>

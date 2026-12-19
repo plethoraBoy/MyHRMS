@@ -2,11 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RiDeleteBinLine, RiInboxLine } from "@/lib/icons";
+import { RiAddLine, RiDeleteBinLine, RiInboxLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
-import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Input } from "@workspace/ui/components/base/input/input";
+import { Modal, ModalBody, ModalHeader } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Switch } from "@workspace/ui/components/base/switch/switch";
@@ -61,6 +61,7 @@ export function ProjectsView() {
   const projects = useProjects();
   const employees = useEmployees({ page: 1, per_page: 200 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const nameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -82,8 +83,28 @@ export function ProjectsView() {
       <PageHeader
         title="Projects"
         description="Project portfolio, tasks, members and milestones."
+        actions={
+          canManage ? (
+            <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={() => setCreateOpen(true)}>
+              New project
+            </Button>
+          ) : undefined
+        }
       />
-      {canManage && <CreateProjectForm onCreated={(id) => { setSelectedId(id); invalidate(); }} />}
+      {canManage && (
+        <Modal isOpen={createOpen} onOpenChange={setCreateOpen} size="md" aria-label="New project">
+          <ModalHeader title="New project" description="Create a project, then add its team, tasks and milestones." />
+          <ModalBody>
+            <CreateProjectForm
+              onCreated={(id) => {
+                setSelectedId(id);
+                invalidate();
+                setCreateOpen(false);
+              }}
+            />
+          </ModalBody>
+        </Modal>
+      )}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(280px,1fr)_2fr]">
         <SectionCard title="Projects" description="Select a project to manage its work.">
           {projects.isError ? (
@@ -165,6 +186,11 @@ function CreateProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
       }),
     onSuccess: (result) => {
       toast.success("Project created.");
+      setCode("");
+      setName("");
+      setStartDate("");
+      setEndDate("");
+      setBudget("");
       onCreated(result.data.id);
     },
     onError: (err) => fail(err, "Unable to create project"),
@@ -172,40 +198,20 @@ function CreateProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
   const valid = code.trim() !== "" && name.trim() !== "" && (budget.trim() === "" || Number(budget) >= 0);
 
   return (
-    <SectionCard title="New project" description="Create a project, then add its team, tasks and milestones.">
-      <div className="flex flex-col gap-4 p-5">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <Input label="Code" value={code} onChange={setCode} placeholder="PRJ-2026-01" />
-          <Input label="Name" value={name} onChange={setName} placeholder="Core banking migration" />
-          <div className="flex flex-col gap-1">
-            <label htmlFor="project-start" className="text-body-2-medium text-text-secondary">Starts</label>
-            <input
-              id="project-start"
-              type="date"
-              className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="project-end" className="text-body-2-medium text-text-secondary">Ends</label>
-            <input
-              id="project-end"
-              type="date"
-              className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
-          </div>
-        </div>
-        <Input label="Budget (optional)" value={budget} onChange={setBudget} placeholder="0" />
-        <div>
-          <Button variant="primary" size="small" disabled={!valid || create.isPending} onClick={() => create.mutate()}>
-            {create.isPending ? "Creating…" : "Create project"}
-          </Button>
-        </div>
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-3 md:grid-cols-2">
+        <Input label="Code" value={code} onChange={setCode} placeholder="PRJ-2026-01" />
+        <Input label="Name" value={name} onChange={setName} placeholder="Core banking migration" />
+        <Input label="Starts" type="date" value={startDate} onChange={setStartDate} />
+        <Input label="Ends" type="date" value={endDate} onChange={setEndDate} />
       </div>
-    </SectionCard>
+      <Input label="Budget (optional)" value={budget} onChange={setBudget} placeholder="0" />
+      <div className="flex justify-end">
+        <Button variant="primary" size="small" disabled={!valid || create.isPending} onClick={() => create.mutate()}>
+          {create.isPending ? "Creating…" : "Create project"}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -312,7 +318,7 @@ function ProjectDetail({
               ))}
             </Select>
           ) : (
-            <Chip variant="subtle" color="lime">{project.status.replaceAll("_", " ")}</Chip>
+            <StatusBadge tone={PROJECT_TONES[project.status] ?? "neutral"}>{project.status.replaceAll("_", " ")}</StatusBadge>
           )
         }
       >
@@ -349,7 +355,7 @@ function ProjectDetail({
                 </span>
                 {canManage ? (
                   <Select
-                    label="Task status"
+                    aria-label={`Status for ${task.title}`}
                     selectedKey={task.status}
                     onSelectionChange={(key) => key && updateTask.mutate({ taskId: task.id, status: String(key) })}
                   >

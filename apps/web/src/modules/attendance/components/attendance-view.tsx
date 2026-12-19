@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  RiArrowRightLine,
   RiCheckLine,
   RiCloseLine,
+  RiFileList3Line,
   RiLoginBoxLine,
   RiLogoutBoxLine,
   RiTimeLine,
@@ -14,6 +14,7 @@ import {
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -50,6 +51,9 @@ const CORRECTION_TONE: Record<AttendanceCorrection["status"], StatusTone> = {
   rejected: "danger",
   cancelled: "neutral",
 };
+
+const sentence = (value: string) =>
+  value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 
 function duration(minutes: number | null): string {
   if (minutes === null || minutes === undefined) return "—";
@@ -126,25 +130,27 @@ export function AttendanceView() {
     {
       id: "status",
       header: "Status",
-      cell: (row) => <StatusBadge tone={RECORD_TONE[row.status]}>{row.status.replaceAll("_", " ")}</StatusBadge>,
+      cell: (row) => <StatusBadge tone={RECORD_TONE[row.status]}>{sentence(row.status)}</StatusBadge>,
     },
     {
       id: "actions",
       header: "",
       cell: (row) => (
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={() => {
-            setCorrectionRecord(row);
-            setRequestedIn(row.check_in_at ? row.check_in_at.slice(0, 16) : "");
-            setRequestedOut(row.check_out_at ? row.check_out_at.slice(0, 16) : "");
-            setReason("");
-            setError(null);
-          }}
-        >
-          Correct
-        </Button>
+        <div className="flex justify-end">
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              setCorrectionRecord(row);
+              setRequestedIn(row.check_in_at ? row.check_in_at.slice(0, 16) : "");
+              setRequestedOut(row.check_out_at ? row.check_out_at.slice(0, 16) : "");
+              setReason("");
+              setError(null);
+            }}
+          >
+            Correct
+          </Button>
+        </div>
       ),
     },
   ];
@@ -157,13 +163,17 @@ export function AttendanceView() {
     {
       id: "status",
       header: "Status",
-      cell: (row) => <StatusBadge tone={CORRECTION_TONE[row.status]}>{row.status}</StatusBadge>,
+      cell: (row) => <StatusBadge tone={CORRECTION_TONE[row.status]}>{sentence(row.status)}</StatusBadge>,
     },
     {
       id: "decision",
       header: "",
       cell: (row) =>
-        row.status === "pending" ? <ReviewCorrection correction={row} onDone={refresh} /> : null,
+        row.status === "pending" ? (
+          <div className="flex justify-end">
+            <ReviewCorrection correction={row} onDone={refresh} />
+          </div>
+        ) : null,
     },
   ];
 
@@ -196,10 +206,8 @@ export function AttendanceView() {
         }
       />
 
-      <AttendanceAnalytics />
-
       {error && (
-        <p role="alert" className="rounded-xl border border-border-error-default px-3 py-2 text-body-2-medium text-text-error-primary">
+        <p role="alert" className="rounded-xl border border-border-error-default bg-background-primary-default px-4 py-3 text-body-2-medium text-text-error-primary">
           {error}
         </p>
       )}
@@ -207,24 +215,39 @@ export function AttendanceView() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
         <SectionCard title="Today" className="md:col-span-2">
           <div className="flex items-center gap-4 p-5">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-background-secondary-default">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-background-secondary-default">
               <RiTimeLine className="size-5 text-foreground-icon-secondary" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              {record ? (
+              {today.isLoading ? (
+                <div className="flex flex-col gap-2">
+                  <Skeleton shape="text" className="w-2/3" />
+                  <Skeleton shape="text" className="w-1/2" />
+                </div>
+              ) : today.isError ? (
                 <>
-                  <p className="text-body-medium text-text-primary">
-                    {time(record.check_in_at)} → {record.check_out_at ? time(record.check_out_at) : "open"}
-                  </p>
-                  <p className="text-caption-1-regular text-text-tertiary">
-                    Worked {duration(record.worked_minutes)} ·{" "}
-                    {record.status.replaceAll("_", " ")}
+                  <p className="text-body-medium text-text-primary">Could not load today’s record</p>
+                  <Button variant="secondary" size="small" className="mt-2" onClick={() => today.refetch()}>
+                    Try again
+                  </Button>
+                </>
+              ) : record ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-body-medium text-text-primary">
+                      {time(record.check_in_at)} → {record.check_out_at ? time(record.check_out_at) : "open"}
+                    </p>
+                    <StatusBadge tone={RECORD_TONE[record.status]}>{sentence(record.status)}</StatusBadge>
+                  </div>
+                  <p className="mt-0.5 text-caption-1-regular text-text-tertiary">
+                    Worked {duration(record.worked_minutes)}
+                    {record.check_in_at && !record.check_out_at ? " · still checked in" : ""}
                   </p>
                 </>
               ) : (
                 <>
                   <p className="text-body-medium text-text-primary">Not checked in</p>
-                  <p className="text-caption-1-regular text-text-tertiary">
+                  <p className="mt-0.5 text-caption-1-regular text-text-tertiary">
                     Check in to start your day. One record per day, enforced by the database.
                   </p>
                 </>
@@ -234,22 +257,42 @@ export function AttendanceView() {
         </SectionCard>
 
         <SectionCard title="This month" className="md:col-span-2">
-          <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
-            {[
-              { label: "Worked", value: duration(totals?.worked_minutes ?? 0) },
-              { label: "Overtime", value: duration(totals?.overtime_minutes ?? 0) },
-              { label: "Present", value: String(totals?.present_days ?? 0) },
-              { label: "Half days", value: String(totals?.half_days ?? 0) },
-              { label: "Absent", value: String(totals?.absent_days ?? 0) },
-            ].map((item) => (
-              <div key={item.label}>
-                <p className="text-caption-1-semibold text-text-tertiary">{item.label}</p>
-                <p className="mt-1 text-title-3-semibold text-text-primary">{item.value}</p>
-              </div>
-            ))}
-          </div>
+          {summary.isLoading ? (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-4 p-5 sm:grid-cols-3">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div key={i} className="flex flex-col gap-2">
+                  <Skeleton shape="text" className="w-16" />
+                  <Skeleton shape="text" className="w-10" />
+                </div>
+              ))}
+            </div>
+          ) : summary.isError ? (
+            <div className="flex flex-col items-start gap-2 p-5">
+              <p className="text-body-medium text-text-primary">Could not load this month’s summary</p>
+              <Button variant="secondary" size="small" onClick={() => summary.refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-4 p-5 sm:grid-cols-3">
+              {[
+                { label: "Worked", value: duration(totals?.worked_minutes ?? 0) },
+                { label: "Overtime", value: duration(totals?.overtime_minutes ?? 0) },
+                { label: "Present", value: String(totals?.present_days ?? 0) },
+                { label: "Half days", value: String(totals?.half_days ?? 0) },
+                { label: "Absent", value: String(totals?.absent_days ?? 0) },
+              ].map((item) => (
+                <div key={item.label}>
+                  <p className="text-caption-1-medium text-text-tertiary">{item.label}</p>
+                  <p className="mt-1 text-title-3-semibold text-text-primary tabular-nums">{item.value}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </SectionCard>
       </div>
+
+      <AttendanceAnalytics />
 
       <Tabs aria-label="Attendance views">
         <TabList>
@@ -260,14 +303,21 @@ export function AttendanceView() {
           </PermissionGate>
         </TabList>
 
-        <TabPanel id="records" className="mt-4">
+        <TabPanel id="records">
           <DataTable
             aria-label="My attendance records"
             columns={recordColumns}
             rows={summary.data?.data.records ?? []}
             rowId={(row) => row.id}
             isLoading={summary.isLoading}
-            error={summary.isError ? <ErrorState message="Unable to load attendance" retry={<Button variant="secondary" size="small" onClick={() => summary.refetch()}>Try again</Button>} /> : undefined}
+            error={
+              summary.isError ? (
+                <ErrorState
+                  message="Unable to load attendance"
+                  retry={<Button variant="secondary" size="small" onClick={() => summary.refetch()}>Try again</Button>}
+                />
+              ) : undefined
+            }
             empty={
               <EmptyState
                 icon={RiTimeLine}
@@ -278,17 +328,24 @@ export function AttendanceView() {
           />
         </TabPanel>
 
-        <TabPanel id="corrections" className="mt-4">
+        <TabPanel id="corrections">
           <DataTable
             aria-label="Correction requests"
             columns={correctionColumns.filter((column) => column.id !== "decision")}
             rows={corrections.data?.data ?? []}
             rowId={(row) => row.id}
             isLoading={corrections.isLoading}
-            error={corrections.isError ? <ErrorState message="Unable to load corrections" retry={<Button variant="secondary" size="small" onClick={() => corrections.refetch()}>Try again</Button>} /> : undefined}
+            error={
+              corrections.isError ? (
+                <ErrorState
+                  message="Unable to load corrections"
+                  retry={<Button variant="secondary" size="small" onClick={() => corrections.refetch()}>Try again</Button>}
+                />
+              ) : undefined
+            }
             empty={
               <EmptyState
-                icon={RiArrowRightLine}
+                icon={RiFileList3Line}
                 title="No corrections requested"
                 body="Use Correct on a record to request a fix to your check-in or check-out time."
               />
@@ -297,14 +354,21 @@ export function AttendanceView() {
         </TabPanel>
 
         <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.attendanceApprove}>
-          <TabPanel id="approvals" className="mt-4">
+          <TabPanel id="approvals">
             <DataTable
               aria-label="Pending corrections"
               columns={correctionColumns}
               rows={pendingCorrections.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={pendingCorrections.isLoading}
-              error={pendingCorrections.isError ? <ErrorState message="Unable to load approvals" retry={<Button variant="secondary" size="small" onClick={() => pendingCorrections.refetch()}>Try again</Button>} /> : undefined}
+              error={
+                pendingCorrections.isError ? (
+                  <ErrorState
+                    message="Unable to load approvals"
+                    retry={<Button variant="secondary" size="small" onClick={() => pendingCorrections.refetch()}>Try again</Button>}
+                  />
+                ) : undefined
+              }
               empty={
                 <EmptyState
                   icon={RiCheckLine}
@@ -319,7 +383,12 @@ export function AttendanceView() {
 
       <ModalTrigger
         isOpen={correctionRecord !== null}
-        onOpenChange={(isOpen) => !isOpen && setCorrectionRecord(null)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) {
+            setCorrectionRecord(null);
+            setError(null);
+          }
+        }}
       >
         <span className="hidden" aria-hidden />
         <Modal size="sm" aria-label="Request correction">
@@ -328,25 +397,19 @@ export function AttendanceView() {
             description={correctionRecord ? `Record for ${correctionRecord.work_date}` : undefined}
           />
           <ModalBody className="flex flex-col gap-4 py-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-body-2-medium text-text-secondary">Corrected check-in</span>
-              <input
-                type="datetime-local"
-                className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                value={requestedIn}
-                onChange={(event) => setRequestedIn(event.target.value)}
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-body-2-medium text-text-secondary">Corrected check-out</span>
-              <input
-                type="datetime-local"
-                className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                value={requestedOut}
-                onChange={(event) => setRequestedOut(event.target.value)}
-              />
-            </label>
-            <Textarea label="Reason" isRequired rows={3} value={reason} onChange={setReason} />
+            <Input
+              type="datetime-local"
+              label="Corrected check-in"
+              value={requestedIn}
+              onChange={setRequestedIn}
+            />
+            <Input
+              type="datetime-local"
+              label="Corrected check-out"
+              value={requestedOut}
+              onChange={setRequestedOut}
+            />
+            <Textarea label="Reason" isRequired rows={3} value={reason} onChange={setReason} placeholder="Forgot to check out" />
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
           </ModalBody>
           <ModalFooter>
@@ -384,10 +447,23 @@ function ReviewCorrection({ correction, onDone }: { correction: AttendanceCorrec
     <ModalTrigger isOpen={open} onOpenChange={setOpen}>
       <Button variant="secondary" size="xs">Review</Button>
       <Modal size="sm" aria-label="Review correction">
-        <ModalHeader title="Review correction" description={correction.reason} />
-        <ModalBody className="py-2">
+        <ModalHeader
+          title="Review correction"
+          description={correction.reason}
+        />
+        <ModalBody className="flex flex-col gap-4 py-2">
+          <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
+            <div>
+              <dt className="text-caption-1-medium text-text-tertiary">New check-in</dt>
+              <dd className="text-body-2-medium text-text-primary">{formatDateTime(correction.requested_in)}</dd>
+            </div>
+            <div>
+              <dt className="text-caption-1-medium text-text-tertiary">New check-out</dt>
+              <dd className="text-body-2-medium text-text-primary">{formatDateTime(correction.requested_out)}</dd>
+            </div>
+          </dl>
           <Input label="Note" value={note} onChange={setNote} placeholder="Optional decision note" />
-          {error && <p role="alert" className="mt-2 text-body-2-medium text-text-error-primary">{error}</p>}
+          {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
         </ModalBody>
         <ModalFooter>
           <Button variant="danger" disabled={decide.isPending} leadingIcon={RiCloseLine} onClick={() => decide.mutate("reject")}>

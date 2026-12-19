@@ -173,7 +173,7 @@ export function PluginsMarketplace({
             ) : (
               <ul
                 aria-label="Plugins"
-                className="flex w-full flex-col rounded-2xl bg-background-secondary-default ps-3"
+                className="flex w-full flex-col rounded-3xl bg-background-secondary-default ps-3"
               >
                 {results.map((plugin) => (
                   <MarketplaceRow

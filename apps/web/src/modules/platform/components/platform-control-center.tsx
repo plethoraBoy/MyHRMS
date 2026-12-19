@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RiRefreshLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { api, ApiError } from "@workspace/api-client/client";
@@ -18,12 +19,22 @@ import { ModuleDetailModal, StudioForms } from "./studio/studio-forms";
 import type { Row } from "./studio/studio-ui";
 
 const TABS = ["overview", "modules", "apis", "services", "features", "schema", "billing", "integrations", "releases"] as const;
-type Tab = (typeof TABS)[number];
-
 export type StudioTab = (typeof TABS)[number];
 
+const TAB_LABELS: Record<StudioTab, string> = {
+  overview: "Overview",
+  modules: "Modules",
+  apis: "APIs",
+  services: "Services",
+  features: "Features",
+  schema: "Schema",
+  billing: "Billing",
+  integrations: "Integrations",
+  releases: "Releases",
+};
+
 export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?: StudioTab }) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [tab, setTab] = useState<StudioTab>(initialTab);
   const [modules, setModules] = useState<Row[]>([]);
   const [apis, setApis] = useState<Row[]>([]);
   const [services, setServices] = useState<Row[]>([]);
@@ -299,10 +310,10 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <SectionCard
-        title="MyHRMSAdmin control center"
-        description="Product catalog, APIs, services and releases — platform metadata only."
+        title="Studio"
+        description="Product catalog, APIs, services and releases. Platform metadata only."
         action={
           <Button
             variant="secondary"
@@ -315,75 +326,93 @@ export function PlatformControlCenter({ initialTab = "modules" }: { initialTab?:
           </Button>
         }
       >
-        {error && <p className="p-5 text-body-2-regular text-text-error-primary">{error}</p>}
-        <div className="flex flex-wrap gap-1 border-b border-separator-border px-5">
-          {TABS.map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => setTab(item)}
-              className={`px-3 py-2 text-body-2-medium capitalize ${tab === item ? "border-b-2 border-accent-500 text-text-primary" : "text-text-tertiary hover:text-text-primary"}`}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
+        {error && (
+          <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+            <p role="alert" className="text-body-2-regular text-text-error-primary">
+              {error}
+            </p>
+            <Button variant="secondary" size="xs" disabled={busy} onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
+        )}
+        <Tabs
+          selectedKey={tab}
+          onSelectionChange={(key) => setTab(key as StudioTab)}
+          aria-label="Studio sections"
+        >
+          <TabList className="px-5">
+            {TABS.map((item) => (
+              <Tab key={item} id={item}>
+                {TAB_LABELS[item]}
+              </Tab>
+            ))}
+          </TabList>
 
-        {tab === "overview" && <OverviewPanel metrics={metrics} />}
-        {tab === "modules" && (
-          <ModulesPanel
-            modules={modules}
-            mutate={mutate}
-            onNew={openForm(setModuleForm)}
-            onDetail={(code) => void openDetail(code)}
-          />
-        )}
-        {tab === "apis" && (
-          <ApisPanel
-            apis={apis}
-            mutate={mutate}
-            onNew={openForm(setApiForm)}
-            onTestResult={setTestResult}
-            testResult={testResult}
-          />
-        )}
-        {tab === "services" && <ServicesPanel services={services} mutate={mutate} />}
-        {tab === "features" && <FeaturesPanel features={features} onNew={openForm(setFeatureForm)} mutate={mutate} />}
-        {tab === "schema" && (
-          <SchemaPanel
-            entities={entities}
-            schemaMigrations={schemaMigrations}
-            schemaDetail={schemaDetail}
-            orgs={orgs}
-            mutate={mutate}
-            onNewEntity={openForm(setEntityForm)}
-            onAddColumn={openForm(setColumnForm)}
-            onOpenSchema={(id) => void openSchema(id)}
-          />
-        )}
-        {tab === "billing" && (
-          <BillingPanel
-            plans={plans}
-            planDetail={planDetail}
-            subscriptions={subscriptions}
-            invoices={invoices}
-            mutate={mutate}
-            onNewPlan={openForm(setPlanForm)}
-            onOpenPlan={(code) => void openPlan(code)}
-            onToggleModule={togglePlanModule}
-            onSavePlanModules={() => void savePlanModules()}
-          />
-        )}
-        {tab === "integrations" && (
-          <IntegrationsPanel
-            integrations={integrations}
-            deliveries={deliveries}
-            mutate={mutate}
-            onNew={openForm(setIntegrationForm)}
-            onDeliveries={(id) => void openDeliveries(id)}
-          />
-        )}
-        {tab === "releases" && <ReleasesPanel releases={releases} />}
+          <TabPanel id="overview">
+            <OverviewPanel metrics={metrics} />
+          </TabPanel>
+          <TabPanel id="modules">
+            <ModulesPanel
+              modules={modules}
+              mutate={mutate}
+              onNew={openForm(setModuleForm)}
+              onDetail={(code) => void openDetail(code)}
+            />
+          </TabPanel>
+          <TabPanel id="apis">
+            <ApisPanel
+              apis={apis}
+              mutate={mutate}
+              onNew={openForm(setApiForm)}
+              onTestResult={setTestResult}
+              testResult={testResult}
+            />
+          </TabPanel>
+          <TabPanel id="services">
+            <ServicesPanel services={services} mutate={mutate} />
+          </TabPanel>
+          <TabPanel id="features">
+            <FeaturesPanel features={features} onNew={openForm(setFeatureForm)} mutate={mutate} />
+          </TabPanel>
+          <TabPanel id="schema">
+            <SchemaPanel
+              entities={entities}
+              schemaMigrations={schemaMigrations}
+              schemaDetail={schemaDetail}
+              orgs={orgs}
+              mutate={mutate}
+              onNewEntity={openForm(setEntityForm)}
+              onAddColumn={openForm(setColumnForm)}
+              onOpenSchema={(id) => void openSchema(id)}
+            />
+          </TabPanel>
+          <TabPanel id="billing">
+            <BillingPanel
+              plans={plans}
+              planDetail={planDetail}
+              subscriptions={subscriptions}
+              invoices={invoices}
+              mutate={mutate}
+              onNewPlan={openForm(setPlanForm)}
+              onOpenPlan={(code) => void openPlan(code)}
+              onToggleModule={togglePlanModule}
+              onSavePlanModules={() => void savePlanModules()}
+            />
+          </TabPanel>
+          <TabPanel id="integrations">
+            <IntegrationsPanel
+              integrations={integrations}
+              deliveries={deliveries}
+              mutate={mutate}
+              onNew={openForm(setIntegrationForm)}
+              onDeliveries={(id) => void openDeliveries(id)}
+            />
+          </TabPanel>
+          <TabPanel id="releases">
+            <ReleasesPanel releases={releases} />
+          </TabPanel>
+        </Tabs>
       </SectionCard>
 
       <StudioForms

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import { RiLockLine } from "@/lib/icons";
 import { EarningsChart } from "@workspace/ui/components/application/charts/charts/revenue-charts";
 import {
   BarList,
@@ -9,6 +10,7 @@ import {
 } from "@workspace/ui/components/application/charts/charts/traffic-charts";
 import type { ChartPeriod } from "@workspace/ui/components/application/charts/chart-types";
 import { formatCompactNumber, formatCurrency } from "@workspace/ui/components/application/charts/chart-utils";
+import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
 import { hasAnyPermission, hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
 import {
   useDepartments,
@@ -138,8 +140,12 @@ function PayrollAnalyticsBody() {
             error={error}
           />
         ) : (
-          <div className="flex min-h-40 items-center justify-center rounded-3xl border border-dashed border-border-button-default p-6 text-center text-body-2-regular text-text-tertiary">
-            Department payroll breakdown is available to payroll administrators.
+          <div className="flex min-h-40 items-center justify-center rounded-3xl border border-dashed border-border-button-default bg-background-primary-default p-6">
+            <EmptyState
+              icon={RiLockLine}
+              title="Department breakdown unavailable"
+              body="Net pay by department is visible to payroll administrators only."
+            />
           </div>
         )}
       </div>

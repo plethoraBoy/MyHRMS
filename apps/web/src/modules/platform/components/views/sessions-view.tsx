@@ -31,7 +31,7 @@ export function SessionsView() {
     <div className="flex flex-col gap-6">
       <PageHeader title="Sessions" description="Your active sign-in sessions. Revoke any device you no longer recognize." />
       <SectionCard title="My sessions">
-        <div className="p-5 pt-4">
+        <div className="p-5">
           {sessions.isLoading ? (
             <Skeleton className="h-24 rounded-2xl" />
           ) : sessions.isError ? (

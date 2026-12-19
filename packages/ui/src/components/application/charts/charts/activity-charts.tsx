@@ -373,7 +373,7 @@ export function ContributionsHeatmap({
                         className={cx(
                           "size-3 rounded-[3px] outline-none transition-transform",
                           "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-                          inWindow ? "hover:scale-125" : "opacity-20",
+                          inWindow ? "hover:opacity-80" : "opacity-20",
                         )}
                         style={{
                           backgroundColor: inWindow ? heatColor(max === 0 ? 0 : value / max) : CHART_TRACK,
@@ -588,7 +588,7 @@ export function HeatmapChart({
                     onMouseEnter={() => setHovered({ x, y, value })}
                     onFocus={() => setHovered({ x, y, value })}
                     onClick={() => cell && onCellClick?.(cell)}
-                    className="shrink-0 rounded-[3px] outline-none transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                    className="shrink-0 rounded-[3px] outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                     style={{
                       width: cellSize,
                       height: cellSize,

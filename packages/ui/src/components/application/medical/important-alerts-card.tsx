@@ -213,7 +213,7 @@ export function ImportantAlertsCard({ className }: { className?: string } = {}) 
         // but content clips at the padding box (inside the border), so the
         // white alert rows stop 1px shy of the rounded edge instead of
         // touching it when scrolled to the bottom.
-        "flex h-[330px] w-full min-w-0 flex-col gap-4 overflow-hidden rounded-[20px] border border-background-secondary-default bg-background-secondary-default px-2.5 pt-2.5",
+        "flex h-[330px] w-full min-w-0 flex-col gap-4 overflow-hidden rounded-3xl border border-background-secondary-default bg-background-secondary-default px-2.5 pt-2.5",
         className,
       )}
     >

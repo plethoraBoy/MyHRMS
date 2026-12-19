@@ -50,7 +50,7 @@ function LocalizationTab({ rows, onSaved }: { rows: PlatformSettingRow[]; onSave
 
   return (
     <SectionCard title="Localization defaults" description="Applied to new tenants at creation. Existing tenants keep their own configuration.">
-      <div className="flex flex-col gap-4 p-5 pt-4">
+      <div className="flex flex-col gap-4 p-5">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input label="Default timezone" value={timezone} onChange={setTimezone} placeholder="Asia/Kolkata" />
           <Input label="Default locale" value={locale} onChange={setLocale} placeholder="en-US" />
@@ -89,7 +89,7 @@ export function SettingsPlatformView() {
       setKey("");
       setValue("");
       setError(null);
-      toast.success("Setting saved successfully.");
+      toast.success("Setting saved.");
       invalidate();
     },
     onError: fail,
@@ -121,10 +121,10 @@ export function SettingsPlatformView() {
           <Tab id="general">General</Tab>
           <Tab id="localization">Localization</Tab>
           <Tab id="integrations">Integrations</Tab>
-          <Tab id="email">Email &amp; communication</Tab>
+          <Tab id="email">Email and communication</Tab>
         </TabList>
 
-        <TabPanel id="general" className="mt-4">
+        <TabPanel id="general">
       <SectionCard
         title="Stored settings"
         description="Secret-looking keys are refused; credentials stay in deployment configuration."
@@ -178,23 +178,23 @@ export function SettingsPlatformView() {
       </SectionCard>
         </TabPanel>
 
-        <TabPanel id="localization" className="mt-4">
+        <TabPanel id="localization">
           <LocalizationTab rows={rows} onSaved={invalidate} />
         </TabPanel>
 
-        <TabPanel id="integrations" className="mt-4">
-          <SectionCard title="Integrations" description="Webhook integrations are managed in Product & Modules → Studio → Integrations. Provider credentials stay in deployment environment variables and are never shown here.">
-            <div className="flex flex-col gap-3 p-5 pt-4">
+        <TabPanel id="integrations">
+          <SectionCard title="Integrations" description="Webhook integrations are managed in Product and modules, under Studio, Integrations. Provider credentials stay in deployment environment variables and are never shown here.">
+            <div className="flex flex-col gap-3 p-5">
               <p className="text-body-2-regular text-text-secondary">
                 Outbound webhook integrations (signed deliveries with history) live in the Studio. Payment, email and
-                storage providers are configured in deployment environment — see Security &amp; Compliance → Secrets
-                status for what is configured.
+                storage providers are configured in the deployment environment. See Security and compliance, Secrets
+                status, for what is configured.
               </p>
               <span className="flex flex-wrap gap-4">
-                <Link href="/platform/modules?tab=integrations" className="text-body-2-medium text-accent-700 hover:underline">
+                <Link href="/platform/modules?tab=integrations" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
                   Open Studio integrations
                 </Link>
-                <Link href="/platform/security" className="text-body-2-medium text-accent-700 hover:underline">
+                <Link href="/platform/security" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
                   Secrets status
                 </Link>
               </span>
@@ -202,14 +202,14 @@ export function SettingsPlatformView() {
           </SectionCard>
         </TabPanel>
 
-        <TabPanel id="email" className="mt-4">
-          <SectionCard title="Email & communication" description="Provider-backed email/SMS delivery is not configured in this deployment.">
-            <div className="flex flex-col gap-3 p-5 pt-4">
+        <TabPanel id="email">
+          <SectionCard title="Email and communication" description="Provider-backed email and SMS delivery is not configured in this deployment.">
+            <div className="flex flex-col gap-3 p-5">
               <p className="text-body-2-regular text-text-secondary">
                 In-app notifications and the transactional outbox work today. Email/SMS sending needs provider
-                credentials (SMTP or an API provider) in deployment environment — until then deliveries stay in-app
-                only and are never marked as sent externally. Administrator invites use copyable links for the same
-                reason.
+                credentials (SMTP or an API provider) in the deployment environment. Until then, deliveries stay
+                in-app only and are never marked as sent externally. Administrator invites use copyable links for the
+                same reason.
               </p>
             </div>
           </SectionCard>

@@ -9,6 +9,7 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
@@ -58,6 +59,8 @@ export function AccessView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [permissionToAdd, setPermissionToAdd] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [userSearch, setUserSearch] = useState("");
+  const [roleSearch, setRoleSearch] = useState("");
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newUser, setNewUser] = useState({ full_name: "", email: "", password: "", role: "employee" });
@@ -85,7 +88,7 @@ export function AccessView() {
       grant ? api.grantAccessRole(id, role) : api.revokeAccessRole(id, role),
     onSuccess: (_data, vars) => {
       setError(null);
-      toast.success(vars.grant ? "Role granted successfully." : "Role revoked successfully.");
+      toast.success(vars.grant ? "Role granted." : "Role revoked.");
       refresh();
     },
     onError: fail,
@@ -97,7 +100,7 @@ export function AccessView() {
     onSuccess: (_data, vars) => {
       setPermissionToAdd("");
       setError(null);
-      toast.success(vars.grant ? "Permission granted successfully." : "Permission revoked successfully.");
+      toast.success(vars.grant ? "Permission granted." : "Permission revoked.");
       refresh();
     },
     onError: fail,
@@ -107,7 +110,7 @@ export function AccessView() {
     mutationFn: (id: string) => api.grantAllAccessPermissions(id),
     onSuccess: () => {
       setError(null);
-      toast.success("All permissions granted successfully.");
+      toast.success("All permissions granted.");
       refresh();
     },
     onError: fail,
@@ -119,7 +122,7 @@ export function AccessView() {
       setCreateOpen(false);
       setNewUser({ full_name: "", email: "", password: "", role: "employee" });
       setCreateError(null);
-      toast.success("User created successfully.");
+      toast.success("User created.");
       refresh();
     },
     onError: (err) => setCreateError(err instanceof ApiError ? err.message : "Unable to create user"),
@@ -132,7 +135,7 @@ export function AccessView() {
       setNewRoleName("");
       setNewRolePerms([]);
       setRoleError(null);
-      toast.success("Role created successfully.");
+      toast.success("Role created.");
       refresh();
     },
     onError: (err) => setRoleError(err instanceof ApiError ? err.message : "Unable to create role"),
@@ -144,7 +147,7 @@ export function AccessView() {
       setEditRole(null);
       setEditRolePerms([]);
       setEditRoleError(null);
-      toast.success("Role updated successfully.");
+      toast.success("Role updated.");
       refresh();
     },
     onError: (err) => setEditRoleError(err instanceof ApiError ? err.message : "Unable to update role"),
@@ -153,7 +156,7 @@ export function AccessView() {
   const deleteRoleMutation = useMutation({
     mutationFn: (name: string) => api.deleteAccessRole(name),
     onSuccess: () => {
-      toast.success("Role deleted successfully.");
+      toast.success("Role deleted.");
       refresh();
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Unable to delete role"),
@@ -163,6 +166,18 @@ export function AccessView() {
   const selected = rows.find((user) => user.id === selectedId) ?? null;
   const roleList = roles.data?.data ?? [];
   const permissionList = permissions.data?.data ?? [];
+  const userQuery = userSearch.trim().toLowerCase();
+  const roleQuery = roleSearch.trim().toLowerCase();
+  const visibleUsers = userQuery
+    ? rows.filter((row) =>
+        [row.full_name, row.email, ...row.roles].some((value) =>
+          value.toLowerCase().includes(userQuery),
+        ),
+      )
+    : rows;
+  const visibleRoles = roleQuery
+    ? roleList.filter((row) => row.name.toLowerCase().includes(roleQuery))
+    : roleList;
 
   const rolePermissions = new Set(
     roleList.filter((role) => selected?.roles.includes(role.name)).flatMap((role) => role.permissions),
@@ -296,8 +311,8 @@ export function AccessView() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Users"
-        description="Manage users, roles, and permissions. Changes apply at the next sign-in."
+        title="Access"
+        description="Users, roles and permissions for this workspace. Changes apply at the next sign-in."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="small" leadingIcon={RiShieldUserLine} onClick={() => setRoleOpen(true)}>
@@ -315,46 +330,114 @@ export function AccessView() {
           <Tab id="users" count={rows.length}>Users</Tab>
           <Tab id="roles" count={roleList.length}>Roles</Tab>
         </TabList>
-        <TabPanel id="users" className="mt-4">
-          <SectionCard title="Users" description="Assign roles or grant extra permissions per person.">
-            {users.isLoading ? (
+        <TabPanel id="users">
+          {users.isLoading ? (
+            <SectionCard>
               <div className="flex flex-col gap-3 p-5">
                 <Skeleton shape="text" className="h-10 w-full" />
                 <Skeleton shape="text" className="h-10 w-full" />
                 <Skeleton shape="text" className="h-10 w-full" />
               </div>
-            ) : users.isError ? (
-              <ErrorState message="Access management requires the auth.access.manage permission." />
-            ) : (
-              <DataTable<AccessUserRow>
-                flush
-                aria-label="Users and access"
-                columns={columns}
-                rows={rows}
-                rowId={(row) => row.id}
-                empty={<EmptyState icon={RiKey2Line} title="No users" body="Create a user to get started." />}
+            </SectionCard>
+          ) : users.isError ? (
+            <SectionCard>
+              <ErrorState
+                message="Access management requires the auth.access.manage permission."
+                retry={
+                  <Button variant="secondary" size="small" onClick={() => users.refetch()}>
+                    Try again
+                  </Button>
+                }
               />
-            )}
-          </SectionCard>
+            </SectionCard>
+          ) : (
+            <DataTable<AccessUserRow>
+              aria-label="Users and access"
+              columns={columns}
+              rows={visibleUsers}
+              rowId={(row) => row.id}
+              toolbar={
+                <>
+                  <SearchField
+                    aria-label="Search users"
+                    placeholder="Search name, email or role"
+                    value={userSearch}
+                    onChange={setUserSearch}
+                    size="small"
+                    className="min-w-56 flex-1"
+                  />
+                  <span className="text-caption-1-regular text-text-tertiary">
+                    {visibleUsers.length} of {rows.length}
+                  </span>
+                </>
+              }
+              empty={
+                <EmptyState
+                  icon={RiKey2Line}
+                  title={userQuery ? "No matching users" : "No users"}
+                  body={
+                    userQuery
+                      ? "Try a different name, email or role."
+                      : "Create a user to give someone access to this workspace."
+                  }
+                />
+              }
+            />
+          )}
         </TabPanel>
-        <TabPanel id="roles" className="mt-4">
-          <SectionCard title="Roles" description="Platform and tenant roles with their default permission sets.">
-            {roles.isLoading ? (
+        <TabPanel id="roles">
+          {roles.isLoading ? (
+            <SectionCard>
               <div className="flex flex-col gap-3 p-5">
                 <Skeleton shape="text" className="h-10 w-full" />
                 <Skeleton shape="text" className="h-10 w-full" />
               </div>
-            ) : (
-              <DataTable<AccessRoleRow>
-                flush
-                aria-label="Roles"
-                columns={roleColumns}
-                rows={roleList}
-                rowId={(row) => row.name}
-                empty={<EmptyState icon={RiShieldUserLine} title="No roles" body="Create a role to define a permission set." />}
+            </SectionCard>
+          ) : roles.isError ? (
+            <SectionCard>
+              <ErrorState
+                message="Roles could not be loaded."
+                retry={
+                  <Button variant="secondary" size="small" onClick={() => roles.refetch()}>
+                    Try again
+                  </Button>
+                }
               />
-            )}
-          </SectionCard>
+            </SectionCard>
+          ) : (
+            <DataTable<AccessRoleRow>
+              aria-label="Roles"
+              columns={roleColumns}
+              rows={visibleRoles}
+              rowId={(row) => row.name}
+              toolbar={
+                <>
+                  <SearchField
+                    aria-label="Search roles"
+                    placeholder="Search roles"
+                    value={roleSearch}
+                    onChange={setRoleSearch}
+                    size="small"
+                    className="min-w-56 flex-1"
+                  />
+                  <span className="text-caption-1-regular text-text-tertiary">
+                    {visibleRoles.length} of {roleList.length}
+                  </span>
+                </>
+              }
+              empty={
+                <EmptyState
+                  icon={RiShieldUserLine}
+                  title={roleQuery ? "No matching roles" : "No roles"}
+                  body={
+                    roleQuery
+                      ? "Try a different role name."
+                      : "Create a role to define a permission set."
+                  }
+                />
+              }
+            />
+          )}
         </TabPanel>
       </Tabs>
 

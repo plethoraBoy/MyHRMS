@@ -9,10 +9,12 @@ import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
+import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
-import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
+import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { PERMISSIONS } from "@workspace/shared/permissions";
@@ -24,6 +26,9 @@ import { useAiSettings, useDocumentTemplates, useDocuments, useEmployees, useEng
 import { useAuth } from "@/stores/auth-store";
 
 const CATEGORIES = ["policy", "contract", "letter", "certificate", "id_proof", "general", "other"];
+
+const FILE_INPUT_CLASS =
+  "w-full rounded-lg border border-border-button-default bg-background-primary-default px-2 py-1.5 text-body-2-regular text-text-secondary outline-none file:me-3 file:rounded-md file:border-0 file:bg-background-secondary-default file:px-2 file:py-1 file:text-caption-1-semibold file:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring";
 
 async function fileToBase64(file: File): Promise<string> {
   const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -345,6 +350,7 @@ export function DocumentsView() {
                     ref={fileRef}
                     type="file"
                     aria-label="Document file"
+                    className={FILE_INPUT_CLASS}
                     onChange={(event) => setFile(event.target.files?.[0] ?? null)}
                   />
                   {file && <p className="text-caption-1-regular text-text-secondary">{file.name}</p>}
@@ -383,13 +389,27 @@ export function DocumentsView() {
               rows={documents.data?.data ?? []}
               rowId={(row) => row.id}
               isLoading={documents.isLoading}
+              error={
+                documents.isError ? (
+                  <ErrorState
+                    title="Unable to load documents"
+                    message="Your stored documents could not be fetched."
+                    retry={
+                      <Button variant="secondary" size="small" onClick={() => void documents.refetch()}>
+                        Try again
+                      </Button>
+                    }
+                  />
+                ) : undefined
+              }
               empty={<EmptyState icon={RiFileTextLine} title="No documents" body="Policies, contracts and letters stored here are versioned and searchable." />}
             />
 
-            <section aria-label="Document templates" className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-body-1-semibold text-text-primary">Templates</h2>
-                {canManage && (
+            <SectionCard
+              title="Templates"
+              description="Letters and contracts you reuse; {placeholders} are filled when a document is generated."
+              action={
+                canManage ? (
                   <ModalTrigger>
                     <Button variant="primary" size="small" leadingIcon={RiAddLine}>
                       New template
@@ -413,18 +433,36 @@ export function DocumentsView() {
                       </ModalFooter>
                     </Modal>
                   </ModalTrigger>
-                )}
-              </div>
-              {(templates.data?.data ?? []).length === 0 ? (
-                <p className="text-body-2-regular text-text-secondary">
-                  No templates yet. Letters and contracts you reuse can become templates here.
-                </p>
+                ) : undefined
+              }
+            >
+              {templates.isError ? (
+                <ErrorState
+                  title="Unable to load templates"
+                  retry={
+                    <Button variant="secondary" size="small" onClick={() => void templates.refetch()}>
+                      Try again
+                    </Button>
+                  }
+                />
+              ) : templates.isLoading ? (
+                <div className="flex flex-col gap-3 p-5">
+                  <Skeleton shape="text" className="w-2/3" />
+                  <Skeleton shape="text" className="w-1/2" />
+                </div>
+              ) : (templates.data?.data ?? []).length === 0 ? (
+                <EmptyState
+                  icon={RiFileTextLine}
+                  title="No templates yet"
+                  body="Letters and contracts you reuse can become templates here."
+                />
               ) : (
-                <ul className="flex flex-col gap-2">
+                <ul className="flex flex-col divide-y divide-separator-border">
                   {(templates.data?.data ?? []).map((tpl) => (
-                    <li key={tpl.id} className="flex items-center justify-between rounded-xl border border-border-button-default p-3">
-                      <span className="text-body-2-regular text-text-primary">
-                        <strong>{tpl.name}</strong> · {tpl.category}
+                    <li key={tpl.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                      <span className="min-w-0">
+                        <span className="block truncate text-body-2-medium text-text-primary">{tpl.name}</span>
+                        <span className="block text-caption-1-regular text-text-tertiary">{tpl.category.replaceAll("_", " ")}</span>
                       </span>
                       {canManage && (
                         <Button
@@ -439,17 +477,31 @@ export function DocumentsView() {
                   ))}
                 </ul>
               )}
-            </section>
+            </SectionCard>
           </div>
         </TabPanel>
 
         <TabPanel id="signatures" className="mt-4">
-          {pendingMine.length === 0 ? (
+          {mine.isLoading ? (
+            <div className="flex flex-col gap-3">
+              <Skeleton shape="text" className="w-1/2" />
+              <Skeleton shape="text" className="w-1/3" />
+            </div>
+          ) : mine.isError ? (
+            <ErrorState
+              title="Unable to load signature requests"
+              retry={
+                <Button variant="secondary" size="small" onClick={() => void mine.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : pendingMine.length === 0 ? (
             <EmptyState icon={RiFileTextLine} title="Nothing to sign" body="Signature requests addressed to you will appear here." />
           ) : (
             <div className="flex flex-col gap-3">
               {pendingMine.map((request) => (
-                <div key={request.id} className="flex items-center justify-between rounded-xl border border-border-button-default p-4">
+                <div key={request.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-button-default p-4">
                   <div>
                     <p className="text-body-2-medium text-text-primary">Document {request.document_id.slice(0, 8)}</p>
                     <p className="text-caption-1-regular text-text-secondary">
@@ -472,9 +524,9 @@ export function DocumentsView() {
 
         {canAi && (
           <TabPanel id="ai" className="mt-4">
-            <div className="flex flex-col gap-8">
+            <div className="flex flex-col divide-y divide-separator-border [&>section]:flex [&>section]:flex-col [&>section]:gap-3 [&>section]:py-8">
               <section aria-label="Policy assistant" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">Policy assistant</h2>
+                <h2 className="text-title-3-semibold text-text-primary">Policy assistant</h2>
                 <p className="text-body-2-regular text-text-secondary">
                   Answers from this tenant&apos;s policy documents only. Every call is audit-logged; without an
                   external AI provider configured you get the source excerpts.
@@ -496,7 +548,7 @@ export function DocumentsView() {
               </section>
 
               <section aria-label="Resume extraction" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">Resume extraction</h2>
+                <h2 className="text-title-3-semibold text-text-primary">Resume extraction</h2>
                 <Textarea label="Resume text" value={resumeText} onChange={setResumeText} rows={6} placeholder="Paste resume text…" />
                 <div>
                   <Button variant="primary" size="small" disabled={!resumeText.trim() || extract.isPending} onClick={() => extract.mutate()}>
@@ -509,7 +561,7 @@ export function DocumentsView() {
               </section>
 
               <section aria-label="HR letter draft" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">HR letter draft</h2>
+                <h2 className="text-title-3-semibold text-text-primary">HR letter draft</h2>
                 <p className="text-body-2-regular text-text-secondary">
                   Generates a draft only. A human must review it before anything is issued.
                 </p>
@@ -541,7 +593,7 @@ export function DocumentsView() {
               </section>
 
               <section aria-label="Document intelligence" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">Document intelligence</h2>
+                <h2 className="text-title-3-semibold text-text-primary">Document intelligence</h2>
                 <div className="flex flex-wrap items-end gap-2">
                   <Select label="Document" selectedKey={intelDocId || "none"} onSelectionChange={(key) => setIntelDocId(String(key) === "none" ? "" : String(key))} className="w-64">
                     <SelectItem id="none">Select document</SelectItem>
@@ -559,9 +611,9 @@ export function DocumentsView() {
               </section>
 
               <section aria-label="Natural-language reporting" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">Ask a people report</h2>
+                <h2 className="text-title-3-semibold text-text-primary">Ask a people report</h2>
                 <p className="text-body-2-regular text-text-secondary">
-                  Questions map to fixed server datasets (headcount, departments, hires, leave, tickets) — no
+                  Questions map to fixed server datasets (headcount, departments, hires, leave, tickets). No
                   free-form queries are generated.
                 </p>
                 <div className="flex flex-wrap items-end gap-2">
@@ -576,7 +628,7 @@ export function DocumentsView() {
               </section>
 
               <section aria-label="Workforce analytics explanation" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">Workforce analytics explanation</h2>
+                <h2 className="text-title-3-semibold text-text-primary">Workforce analytics explanation</h2>
                 <div>
                   <Button variant="primary" size="small" disabled={analytics.isPending} onClick={() => analytics.mutate()}>
                     {analytics.isPending ? "Computing…" : "Explain current workforce"}
@@ -586,7 +638,7 @@ export function DocumentsView() {
               </section>
 
               <section aria-label="Workflow configuration assistant" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">Workflow configuration assistant</h2>
+                <h2 className="text-title-3-semibold text-text-primary">Workflow configuration assistant</h2>
                 <p className="text-body-2-regular text-text-secondary">
                   Suggests approval steps for a goal. Suggestions are drafts and are never saved automatically.
                 </p>
@@ -602,10 +654,10 @@ export function DocumentsView() {
               </section>
 
               <section aria-label="AI tenant settings" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">Tenant AI settings</h2>
+                <h2 className="text-title-3-semibold text-text-primary">Tenant AI settings</h2>
                 <p className="text-body-2-regular text-text-secondary">
                   Used this month: {String((aiSettingsQuery.data?.data as { used_this_month?: number } | undefined)?.used_this_month ?? "…")} calls.
-                  External provider is only contacted when provider is “external” and `AI_API_URL` is configured on the server.
+                  External provider is only contacted when the provider is “external” and AI_API_URL is configured on the server.
                 </p>
                 {canManage && (
                   <>
@@ -633,9 +685,9 @@ export function DocumentsView() {
               </section>
 
               <section aria-label="Workforce insights" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">Workforce insights</h2>
+                <h2 className="text-title-3-semibold text-text-primary">Workforce insights</h2>
                 <p className="text-body-2-regular text-text-secondary">
-                  Deterministic checks over this tenant&apos;s data — no external model is called.
+                  Deterministic checks over this tenant&apos;s data. No external model is called.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="secondary" size="small" disabled={insightBusy !== null} onClick={() => void runInsight("Duplicate employees", () => api.aiDuplicates())}>
@@ -694,7 +746,7 @@ export function DocumentsView() {
               </section>
 
               <section aria-label="Classification assistants" className="flex flex-col gap-3">
-                <h2 className="text-body-1-semibold text-text-primary">Classification assistants</h2>
+                <h2 className="text-title-3-semibold text-text-primary">Classification assistants</h2>
                 <div className="grid gap-3 md:grid-cols-2">
                   <Input label="Case subject" value={caseSubject} onChange={setCaseSubject} placeholder="Payslip correction" />
                   <Input label="Case description" value={caseDescription} onChange={setCaseDescription} placeholder="Salary credited is wrong since March" />
@@ -754,9 +806,9 @@ export function DocumentsView() {
 
       {generateTarget && (
         <Modal size="md" aria-label="Generate document from template" isOpen onOpenChange={(open) => !open && setGenerateTarget(null)}>
-          <ModalHeader title={`Generate — ${generateTarget.name}`} description="Creates a new versioned document from this template." />
+          <ModalHeader title={`Generate ${generateTarget.name}`} description="Creates a new versioned document from this template." />
           <ModalBody className="flex flex-col gap-4 py-2">
-            <Input label="Document name" value={generateName} onChange={setGenerateName} placeholder="Verification letter — Ada" />
+            <Input label="Document name" value={generateName} onChange={setGenerateName} placeholder="Verification letter for Ada" />
             <Textarea label="Variables (JSON)" value={generateVars} onChange={setGenerateVars} rows={5} />
             <p className="text-caption-1-regular text-text-secondary">
               Template body: {generateTarget.body_template.slice(0, 160)}
@@ -774,12 +826,13 @@ export function DocumentsView() {
 
       {versionTarget && (
         <Modal size="md" aria-label="Add document version" isOpen onOpenChange={(open) => !open && setVersionTarget(null)}>
-          <ModalHeader title={`New version — ${versionTarget.name}`} description="The previous version stays available in history." />
+          <ModalHeader title={`New version of ${versionTarget.name}`} description="The previous version stays available in history." />
           <ModalBody className="flex flex-col gap-4 py-2">
             <input
               ref={versionFileRef}
               type="file"
               aria-label="New version file"
+              className={FILE_INPUT_CLASS}
               onChange={(event) => setVersionFile(event.target.files?.[0] ?? null)}
             />
             {versionFile && <p className="text-caption-1-regular text-text-secondary">{versionFile.name}</p>}
