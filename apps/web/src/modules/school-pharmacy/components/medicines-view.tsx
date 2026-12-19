@@ -1,12 +1,11 @@
 "use client";
 import { useAuth } from "@/stores/auth-store";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
   RiAddLine,
-  RiCapsuleLine,
   RiDeleteBinLine,
   RiEditLine,
 } from "@/lib/icons";
