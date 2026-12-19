@@ -129,6 +129,18 @@ export function LowStockView() {
                   </span>
                 ),
               },
+              {
+                id: "actions",
+                header: "Action",
+                cell: () => (
+                  <Link
+                    href="/my-work/stock"
+                    className="text-body-2-semibold text-accent-600 hover:underline"
+                  >
+                    Manage stock
+                  </Link>
+                ),
+              },
             ]}
             rows={tableRows}
             rowId={(row: any) => row.id}
