@@ -20,10 +20,13 @@ function daysUntilExpiry(value: string): number {
 export function ExpiryAlertsView() {
   const { data, isLoading, isError, refetch } = useExpiryAlerts();
   const rows = data?.data?.expiring ?? [];
-  const expiredCount = rows.filter((row: any) => daysUntilExpiry(row.expiry_date) < 0).length;
   const urgentCount = rows.filter((row: any) => {
     const days = daysUntilExpiry(row.expiry_date);
     return days >= 0 && days <= 7;
+  }).length;
+  const upcomingCount = rows.filter((row: any) => {
+    const days = daysUntilExpiry(row.expiry_date);
+    return days > 7 && days <= 30;
   }).length;
   const unitsAtRisk = rows.reduce(
     (sum: number, row: any) => sum + Number(row.quantity ?? 0),
@@ -50,10 +53,10 @@ export function ExpiryAlertsView() {
     >
       <PharmacyMetricGrid
         items={[
-          { label: "Batches to review", value: rows.length, detail: "Batches returned by the expiry alert" },
-          { label: "Expired batches", value: expiredCount, detail: "Require immediate quarantine or review" },
-          { label: "Expiring in 7 days", value: urgentCount, detail: "Prioritise these batches first" },
-          { label: "Units at risk", value: unitsAtRisk.toLocaleString(), detail: "Quantity across the listed batches" },
+          { label: "Batches in alert window", value: rows.length, detail: "Expiring within the next 30 days" },
+          { label: "Due within 7 days", value: urgentCount, detail: "Prioritise these batches first" },
+          { label: "Due in 8–30 days", value: upcomingCount, detail: "Plan stock rotation ahead of time" },
+          { label: "Units approaching expiry", value: unitsAtRisk.toLocaleString(), detail: "Quantity across the listed batches" },
         ]}
       />
 
@@ -135,6 +138,18 @@ export function ExpiryAlertsView() {
                   <span className="font-medium tabular-nums text-text-primary">
                     {Number(row.quantity).toLocaleString()}
                   </span>
+                ),
+              },
+              {
+                id: "actions",
+                header: "Action",
+                cell: () => (
+                  <Link
+                    href="/my-work/stock"
+                    className="text-body-2-semibold text-accent-600 hover:underline"
+                  >
+                    View stock
+                  </Link>
                 ),
               },
             ]}
