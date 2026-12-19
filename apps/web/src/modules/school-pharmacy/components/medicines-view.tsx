@@ -26,6 +26,7 @@ import { useMedicines, useMedicineCategories } from "@workspace/api-client/hooks
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { PharmacyMetricGrid, PharmacyTableHeading, PharmacyWorkspace } from "./pharmacy-workspace";
 
 const emptyForm = {
   name: "",
@@ -129,12 +130,19 @@ export function MedicinesView() {
     {
       id: "name", isRowHeader: true,
       header: "Name",
-      cell: (row: any) => <span className="font-medium text-text-primary">{row.name}</span>,
+      cell: (row: any) => (
+        <div className="min-w-0">
+          <div className="font-medium text-text-primary">{row.name}</div>
+          <div className="mt-0.5 text-caption-1-regular text-text-tertiary">
+            {[row.generic_name, row.brand_name, row.strength].filter(Boolean).join(" · ") || "No additional details"}
+          </div>
+        </div>
+      ),
     },
     {
       id: "unit",
-      header: "Unit",
-      cell: (row: any) => row.dosage_form || <span className="text-text-tertiary">-</span>,
+      header: "Dosage form",
+      cell: (row: any) => row.dosage_form || <span className="text-text-tertiary">—</span>,
     },
     {
       id: "min_stock",
@@ -183,21 +191,32 @@ export function MedicinesView() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
-          <RiCapsuleLine className="size-6 text-accent-600" aria-hidden />
-          Medicine Master
-        </h1>
+    <PharmacyWorkspace
+      title="Medicine catalogue"
+      description="Maintain medicine details, dosage information and reorder thresholds for every stock location."
+      actions={
         <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolMedicinesManage} fallback={null}>
           <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={openCreate}>
-            Add Medicine
+            Add medicine
           </Button>
         </PermissionGate>
-      </div>
+      }
+    >
+      <PharmacyMetricGrid
+        items={[
+          { label: "Medicine records", value: total, detail: "Registered in the medicine catalogue" },
+          { label: "Visible records", value: rows.length, detail: `Page ${page} of ${totalPages}` },
+          { label: "Reorder rules", value: rows.filter((row: any) => Number(row.min_stock_threshold) > 0).length, detail: "Visible medicines with a minimum level" },
+          { label: "Inactive records", value: rows.filter((row: any) => !row.is_active).length, detail: "Visible inactive medicines" },
+        ]}
+      />
 
       <SectionCard className="p-5">
         <div className="flex flex-col gap-4">
+          <PharmacyTableHeading
+            title="Medicine register"
+            description="Search, review and maintain the medicines available to your institution."
+          />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Select
@@ -345,6 +364,6 @@ export function MedicinesView() {
           </Button>
         </ModalFooter>
       </Modal>
-    </div>
+    </PharmacyWorkspace>
   );
 }
