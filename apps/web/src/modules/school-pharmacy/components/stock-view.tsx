@@ -10,7 +10,6 @@ import {
   RiEditLine,
   RiFilter3Line,
   RiHourglassLine,
-  RiStackLine,
 } from "@/lib/icons";
 
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
