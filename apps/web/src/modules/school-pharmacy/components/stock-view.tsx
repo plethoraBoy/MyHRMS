@@ -34,6 +34,7 @@ import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
 import { useSchoolOptions } from "@/lib/use-school-options";
+import { PharmacyMetricGrid, PharmacyTableHeading, PharmacyWorkspace } from "./pharmacy-workspace";
 
 type StockTab = "receive" | "issue" | "adjust";
 
@@ -148,6 +149,13 @@ export function StockView() {
   const total = searched.length;
   const totalPages = Math.max(Math.ceil(total / perPage), 1);
   const rows = searched.slice((page - 1) * perPage, page * perPage);
+  const totalUnits = balances.reduce((sum, balance) => sum + Number(balance.quantity), 0);
+  const lowStockMedicineCount = new Set(
+    allRows.filter((row) => row.available <= row.threshold).map((row) => row.medicineId),
+  ).size;
+  const expiringBatchCount = allRows.filter(
+    (row) => Boolean(row.expiry) && row.expiry >= todayISO && row.expiry <= expiryCutoff,
+  ).length;
 
   const applyFilters = () => {
     setAppliedSchoolId(draftSchoolId);
@@ -283,14 +291,11 @@ export function StockView() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-title-2-semibold text-text-primary">
-          <RiStackLine className="size-6 text-accent-600" aria-hidden />
-          Medicine Stock
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
+    <PharmacyWorkspace
+      title="Stock overview"
+      description="Track on-hand quantities by medicine, batch and school. Receive deliveries, issue stock and reconcile adjustments from one workspace."
+      actions={
+        <>
           <Button
             variant={lowStockOnly ? "primary" : "secondary"}
             size="small"
@@ -301,7 +306,7 @@ export function StockView() {
               setPage(1);
             }}
           >
-            Low Stock
+            Low stock
           </Button>
           <Button
             variant={expiringOnly ? "primary" : "secondary"}
@@ -317,14 +322,29 @@ export function StockView() {
           </Button>
           <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.schoolStockManage} fallback={null}>
             <Button variant="primary" size="small" leadingIcon={RiAddLine} onClick={() => openAdd("receive")}>
-              Add Stock
+              Receive stock
             </Button>
           </PermissionGate>
-        </div>
-      </div>
+        </>
+      }
+    >
+      <PharmacyMetricGrid
+        items={[
+          { label: "Stock batches", value: allRows.length, detail: "Batch and location records loaded" },
+          { label: "Units on hand", value: totalUnits.toLocaleString(), detail: "Across the selected inventory balances" },
+          { label: "Medicines to review", value: lowStockMedicineCount, detail: "At or below their reorder threshold" },
+          { label: "Expiring in 30 days", value: expiringBatchCount, detail: "Batches requiring a rotation check" },
+        ]}
+      />
 
       {/* Filters */}
       <SectionCard className="p-4 sm:p-5">
+        <div className="mb-4">
+          <PharmacyTableHeading
+            title="Filter inventory"
+            description="Narrow stock by institution, medicine, availability or expiry window."
+          />
+        </div>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto]">
           <div>
             <label className="mb-1 block text-caption-1-semibold text-text-tertiary">School</label>
@@ -369,9 +389,13 @@ export function StockView() {
         </div>
       </SectionCard>
 
-      {/* Table */}
+      {/* Batch inventory */}
       <SectionCard className="p-5">
         <div className="flex flex-col gap-4">
+          <PharmacyTableHeading
+            title="Batch inventory"
+            description={`${total.toLocaleString()} matching batch records across your selected filters.`}
+          />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Select
@@ -552,6 +576,6 @@ export function StockView() {
           </Button>
         </ModalFooter>
       </Modal>
-    </div>
+    </PharmacyWorkspace>
   );
 }
