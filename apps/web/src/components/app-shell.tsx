@@ -151,7 +151,7 @@ function NavList({
           )}
           aria-hidden
         />
-        {/* Collapsible label slot (BoardUI dashboard sidebar): the text
+        {/* Collapsible label slot (dashboard sidebar pattern): the text
             blurs and shrinks away as the rail closes while the icon stays
             pinned, so rows never jump to center. */}
         <span
@@ -165,7 +165,7 @@ function NavList({
       </Link>
     );
     if (!collapsed) return link;
-    // Collapsed rail: BoardUI tooltip on hover/focus. The Link renders a
+    // Collapsed rail: the design system tooltip on hover/focus. The Link renders a
     // native anchor, which is already focusable, so it is the trigger
     // directly - wrapping it in Focusable only produced "child must be
     // focusable" warnings (react-aria can't see through the component).
@@ -216,7 +216,7 @@ function NavList({
 
 /**
  * Every area's rows stay mounted in one grid cell and cross-fade/slide in
- * place on a tab switch (BoardUI dashboard sidebar): panels travel a few
+ * place on a tab switch (dashboard sidebar pattern): panels travel a few
  * px in from the direction of their tab while fading, the leaving panel
  * goes quickly, and nothing below the list jumps.
  */
@@ -453,7 +453,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [user?.permissions, user?.roles, user?.tenantSlug, previewActive, previewRoleId, enabledModules],
   );
   const allItems = sections.flatMap((section) => section.items);
-  // Segregated sidebar areas (BoardUI dashboard-sidebar pattern): the tab
+  // Segregated sidebar areas (dashboard-sidebar pattern): the tab
   // row switches between My Profile (HR sections) and Dorcas Health, and a
   // pick swaps the rows in place without navigating. The tab owning the
   // current route opens on navigation — a pick holds only for its page.
@@ -624,8 +624,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           collapsed ? "w-[64px]" : "w-[264px]",
         )}
       >
-        {/* The tab row sits at the very top of the panel (BoardUI dashboard
-            sidebar), full width at the panel's 5px inset. */}
+        {/* The tab row sits at the very top of the panel (dashboard sidebar
+            pattern), full width at the panel's 5px inset. */}
         <ContextSwitcher
           collapsed={collapsed}
           areas={areas}
@@ -680,7 +680,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className={cx(
               "h-full overflow-y-auto overflow-x-hidden overscroll-contain pb-2",
               // Expanded: thin 8px scrollbar. Collapsed rail: no visible
-              // scrollbar at all (BoardUI dashboard sidebar pattern) so the
+              // scrollbar at all (dashboard sidebar pattern) so the
               // 60px panel stays centered — the scroll fade still signals
               // more content below, and wheel/trackpad scrolling works.
               collapsed

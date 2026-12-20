@@ -5,7 +5,7 @@ import { NotificationCenter } from "@workspace/ui/components/application/notific
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 
 /**
- * Application-level BoardUI blocks that are self-contained enough to preview.
+ * Application-level blocks that are self-contained enough to preview.
  * Full-page blocks (app shell, sidebar, settings modal, data grid) are installed
  * but not embedded in the studio.
  */

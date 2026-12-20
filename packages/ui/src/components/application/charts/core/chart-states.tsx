@@ -22,11 +22,7 @@ export function ChartLoadingState({ height = 240, className }: ChartLoadingState
     >
       <div className="flex flex-1 items-end gap-2">
         {[45, 70, 55, 85, 62, 92, 74, 58, 80, 66, 90, 72].map((percent, index) => (
-          <Skeleton
-            key={index}
-            className="flex-1"
-            style={{ height: `${percent}%` }}
-          />
+          <Skeleton key={index} className="flex-1" style={{ height: `${percent}%` }} />
         ))}
       </div>
       <div className="flex justify-between gap-2">

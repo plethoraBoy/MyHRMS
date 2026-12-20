@@ -18,7 +18,7 @@ export interface SidebarAreaOption {
 }
 
 /**
- * The sidebar's area tabs (BoardUI dashboard-sidebar pattern): a raised
+ * The sidebar's area tabs (dashboard-sidebar pattern): a raised
  * thumb tab row at the top of the panel. The open area shows its icon and
  * label on the thumb; the others show their icon only. Picking a tab swaps
  * the nav rows below in place — it never navigates. In the collapsed rail

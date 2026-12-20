@@ -1,6 +1,6 @@
 @import "@workspace/ui/styles/globals.css";
 
-/* Tailwind v4 does not scan node_modules; point it at the shared BoardUI source. */
+/* Tailwind v4 does not scan node_modules; point it at the shared UI source. */
 @source "../../../../packages/ui/src";
 
 /* Mobile platform baseline: kill the tap flash and double-tap zoom delay,

@@ -3,6 +3,7 @@
 import { RiArrowDownLine, RiArrowUpLine, RiSubtractLine } from "@remixicon/react";
 
 import { Chip } from "@workspace/ui/components/base/badges/chip";
+import { cx } from "@workspace/ui/utils/cx";
 
 import { ChartCard } from "../core/chart-card";
 import { CHART_TRACK, chartColor, clamp, formatPercent } from "../chart-utils";
@@ -49,15 +50,30 @@ const DEFAULT_BANDS: PerformanceBand[] = [
 ];
 
 function bandFor(score: number, bands: PerformanceBand[]): PerformanceBand {
-  return [...bands].sort((a, b) => a.min - b.min).reduce(
-    (active, band) => (score >= band.min ? band : active),
-    bands[0],
+  return [...bands]
+    .sort((a, b) => a.min - b.min)
+    .reduce((active, band) => (score >= band.min ? band : active), bands[0]);
+}
+
+function DeltaBadge({ delta }: { delta: number }) {
+  const tone =
+    delta > 0
+      ? "text-status-lime-text"
+      : delta < 0
+        ? "text-status-rose-text"
+        : "text-text-tertiary";
+  const Icon = delta > 0 ? RiArrowUpLine : delta < 0 ? RiArrowDownLine : RiSubtractLine;
+  return (
+    <span className={cx("flex items-center text-caption-1-medium", tone)}>
+      <Icon className="size-3" aria-hidden />
+      {Math.abs(delta)}
+    </span>
   );
 }
 
 /**
- * Performance Score: one radial score for a review cycle with the
- * underlying metrics (goals, engagement, reviews) broken out beside it.
+ * One radial score for a review cycle, with the underlying metrics (goals,
+ * engagement, reviews) broken out beside it.
  */
 export function PerformanceScore({
   score,
@@ -91,11 +107,11 @@ export function PerformanceScore({
       className={className}
       footer={
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption-1-regular text-text-tertiary">
-          {bands.map((item) => (
+          {bands.map((item, index) => (
             <span key={item.label} className="flex items-center gap-1">
               <span
                 className="size-1.5 rounded-full"
-                style={{ backgroundColor: chartColor(bands.indexOf(item)) }}
+                style={{ backgroundColor: chartColor(index) }}
                 aria-hidden
               />
               {item.label} ({item.min}+)
@@ -106,7 +122,12 @@ export function PerformanceScore({
     >
       <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-start">
         <div className="flex shrink-0 flex-col items-center gap-2">
-          <svg viewBox={`0 0 ${size} ${size}`} className="size-36" role="img" aria-label={`${label}: ${formatScore(score, maxScore)}`}>
+          <svg
+            viewBox={`0 0 ${size} ${size}`}
+            className="size-36"
+            role="img"
+            aria-label={`${label}: ${formatScore(score, maxScore)}`}
+          >
             <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
               <circle
                 cx={size / 2}
@@ -144,10 +165,15 @@ export function PerformanceScore({
         </div>
 
         <ul className="flex w-full min-w-0 flex-col divide-y divide-separator-border">
-          {metrics.map((metric) => {
-            const share = metric.target ? clamp((metric.value / metric.target) * 100, 0, 100) : clamp(metric.value, 0, 100);
+          {metrics.map((metric, index) => {
+            const share = metric.target
+              ? clamp((metric.value / metric.target) * 100, 0, 100)
+              : clamp(metric.value, 0, 100);
             return (
-              <li key={metric.key ?? metric.label} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
+              <li
+                key={metric.key ?? metric.label}
+                className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0"
+              >
                 <div className="flex items-center justify-between gap-3">
                   <span className="truncate text-body-2-medium text-text-primary">{metric.label}</span>
                   <span className="flex shrink-0 items-center gap-1.5">
@@ -155,37 +181,20 @@ export function PerformanceScore({
                       {metric.value.toLocaleString()}
                       {metric.unit ? ` ${metric.unit}` : ""}
                     </span>
-                    {metric.delta !== undefined && (
-                      <span
-                        className={
-                          metric.delta > 0
-                            ? "flex items-center text-caption-1-medium text-status-lime-text"
-                            : metric.delta < 0
-                              ? "flex items-center text-caption-1-medium text-status-rose-text"
-                              : "flex items-center text-caption-1-medium text-text-tertiary"
-                        }
-                      >
-                        {metric.delta > 0 ? (
-                          <RiArrowUpLine className="size-3" aria-hidden />
-                        ) : metric.delta < 0 ? (
-                          <RiArrowDownLine className="size-3" aria-hidden />
-                        ) : (
-                          <RiSubtractLine className="size-3" aria-hidden />
-                        )}
-                        {Math.abs(metric.delta)}
-                      </span>
-                    )}
+                    {metric.delta !== undefined && <DeltaBadge delta={metric.delta} />}
                   </span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-chart-track">
                   <div
                     className="h-full rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none"
-                    style={{ width: `${share}%`, backgroundColor: chartColor(metrics.indexOf(metric)) }}
+                    style={{ width: `${share}%`, backgroundColor: chartColor(index) }}
                   />
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   {metric.description && (
-                    <p className="truncate text-caption-1-regular text-text-tertiary">{metric.description}</p>
+                    <p className="truncate text-caption-1-regular text-text-tertiary">
+                      {metric.description}
+                    </p>
                   )}
                   {metric.target !== undefined && (
                     <p className="shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">

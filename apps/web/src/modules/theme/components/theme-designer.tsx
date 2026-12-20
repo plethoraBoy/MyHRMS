@@ -220,7 +220,7 @@ export function ThemeDesigner() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Theme designer"
-        description="Change BoardUI tokens and watch every component update. Saved in this browser."
+        description="Change the design tokens and watch every component update. Saved in this browser."
         actions={
           <>
             <Button variant="secondary" size="small" leadingIcon={RiRefreshLine} onClick={reset}>

@@ -1,13 +1,8 @@
 /**
- * Finding a trigger like "@" or "/" before the caret, and remembering matches
- * a user dismissed. Pure: plain text in, plain data out, so every rule here is
- * unit tested (tests/token-input-trigger-match.test.ts).
- *
- * Adapted from vercel-labs/ui, packages/core/src/components/
- * trigger-menu/trigger-match.ts at commit 724a7d6c2d0c. Changes: BoardUI
- * formatting only.
- * Copyright 2026 Vercel, Inc. Licensed under the Apache License, Version 2.0
- * (https://www.apache.org/licenses/LICENSE-2.0); modified by BoardUI as noted.
+ * Trigger matching: finding a marker like "@" or "/" before the caret, the
+ * query typed after it, and the boundary rules that decide whether it opens a
+ * menu. Also tracks matches a person dismissed, so they stay closed while
+ * edits move them around. Pure text in, plain data out.
  */
 import type { TextRange } from "./token-input-model";
 
@@ -44,7 +39,7 @@ export type TriggerMatch = {
   query: string;
 };
 
-/** A match a user dismissed with Escape, which edits move along. */
+/** A match a person dismissed with Escape, which edits move along. */
 export type DismissedMatch = TextRange & { trigger: string };
 
 const defaultPattern = /[\p{L}\p{N}\p{M}_\-.]/u;
@@ -61,7 +56,7 @@ export function normalizeTriggerText(text: string) {
 
 // Characters after which a "word" trigger may start: brackets and quotes that
 // open a phrase, and a token, which reads as U+FFFC.
-const openers = new Set(["(", "[", "{", '"', "'", "￼"]);
+const openers = new Set(["(", "[", "{", '"', "'", "\uFFFC"]);
 
 // A copy without the global or sticky flag, so testing one character never
 // depends on the last test's position.

@@ -1,6 +1,6 @@
 # myHRMS Design Direction
 
-The visual world for myHRMS, replacing the previous BoardUI look.
+The visual world for myHRMS, built on the in-house Daylight design system (`packages/ui`).
 
 ## Concept: Soft daylight workspace
 
@@ -37,7 +37,7 @@ White text only sits on Ink or saturated fills.
 Reference face: Lufga (geometric sans, Adam Ladd). Lufga is a commercial font
 licensed for personal use only, so it is NOT shipped here. Substitute:
 **Urbanist** (open source, geometric, rounded, variable 100-900), loaded with
-`next/font/google`. Keep the existing BoardUI type ramp; large sizes carry
+`next/font/google`. Keep the existing type ramp; large sizes carry
 tight tracking (-0.02em), body stays neutral.
 
 ## Shape and elevation

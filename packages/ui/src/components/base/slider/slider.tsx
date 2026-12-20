@@ -18,9 +18,9 @@ type SliderBaseProps<T extends SliderValue> = Omit<
 > & {
   /** Optional visible label associated with every thumb. */
   label?: ReactNode;
-  /** Show the exact value in a persistent bubble above each thumb. Default `true`. */
+  /** Show the exact value in a bubble above each thumb. Default true. */
   showTooltip?: boolean;
-  /** Custom visual formatter for the value bubbles. */
+  /** Custom formatter for the value bubbles. */
   formatValue?: (value: number, index: number) => ReactNode;
   className?: string;
 };
@@ -40,11 +40,11 @@ type SliderBaseInternalProps<T extends SliderValue> = SliderBaseProps<T> & {
 };
 
 /**
- * Shared single and multi-thumb slider presentation.
+ * Shared single/multi-thumb slider presentation.
  *
- * React Aria owns the value model, drag behavior, hidden range inputs,
- * keyboard controls, RTL handling, and collision rules. BoardUI owns the
- * visual track, selected range, thumbs, and exact-value bubbles.
+ * React Aria owns the value model, dragging, hidden range inputs, keyboard
+ * control, RTL handling and thumb collision rules. This layer owns the track,
+ * the selected range, the thumbs and the value bubbles.
  */
 function SliderBase<T extends SliderValue>({
   className,
@@ -59,11 +59,7 @@ function SliderBase<T extends SliderValue>({
       {...props}
       orientation="horizontal"
       className={({ isDisabled }) =>
-        cx(
-          "group flex w-full min-w-0 flex-col gap-2",
-          isDisabled && "cursor-not-allowed opacity-50",
-          className,
-        )
+        cx("group flex w-full min-w-0 flex-col gap-2", isDisabled && "cursor-not-allowed opacity-50", className)
       }
     >
       {({ state }) => {
@@ -73,18 +69,9 @@ function SliderBase<T extends SliderValue>({
 
         return (
           <>
-            {label != null && (
-              <AriaLabel className="text-body-medium text-text-primary">
-                {label}
-              </AriaLabel>
-            )}
+            {label != null && <AriaLabel className="text-body-medium text-text-primary">{label}</AriaLabel>}
 
-            <AriaSliderTrack
-              className={cx(
-                "relative h-8 w-full touch-none",
-                showTooltip && "mt-8",
-              )}
-            >
+            <AriaSliderTrack className={cx("relative h-8 w-full touch-none", showTooltip && "mt-8")}>
               {({ isHovered }) => (
                 <>
                   <span
@@ -110,31 +97,20 @@ function SliderBase<T extends SliderValue>({
                   />
 
                   {state.values.map((value, index) => {
-                    const valueLabel =
-                      formatValue?.(value, index) ??
-                      state.getThumbValueLabel(index);
-
+                    const valueLabel = formatValue?.(value, index) ?? state.getThumbValueLabel(index);
                     return (
                       <AriaSliderThumb
                         key={index}
                         index={index}
-                        aria-label={
-                          thumbLabels[index] ??
-                          (isRange ? `Value ${index + 1}` : "Value")
-                        }
-                        className={({
-                          isDragging,
-                          isHovered: isThumbHovered,
-                          isFocusVisible,
-                          isDisabled,
-                        }) =>
+                        aria-label={thumbLabels[index] ?? (isRange ? `Value ${index + 1}` : "Value")}
+                        className={({ isDragging, isHovered: isThumbHovered, isFocusVisible, isDisabled }) =>
                           cx(
-                            "top-1/2 size-5 rounded-full border border-border-button-default outline-none",
-                            "flex items-center justify-center bg-control-indicator-background",
+                            "top-1/2 flex size-5 items-center justify-center rounded-full border border-border-button-default bg-control-indicator-background outline-none",
                             "shadow-[0_2px_4px_rgb(0_0_0/0.10),inset_0_1px_0_rgb(255_255_255/0.8)]",
                             "transition-[scale,box-shadow,border-color] duration-150 ease",
                             isThumbHovered && !isDragging && "scale-105 border-border-button-hover",
-                            isDragging && "z-20 scale-110 border-accent-500 shadow-[0_3px_8px_color-mix(in_srgb,var(--color-accent-600)_22%,transparent)]",
+                            isDragging &&
+                              "z-20 scale-110 border-accent-500 shadow-[0_3px_8px_color-mix(in_srgb,var(--color-accent-600)_22%,transparent)]",
                             isFocusVisible && "ring-2 ring-border-focus-ring ring-offset-2",
                             isDisabled ? "cursor-not-allowed" : "cursor-grab active:cursor-grabbing",
                           )
@@ -183,15 +159,12 @@ function SliderBase<T extends SliderValue>({
   );
 }
 
-/** A single-value slider with an exact-value bubble above the thumb. */
+/** Single-value slider with an exact-value bubble above the thumb. */
 export function Slider({ thumbLabel = "Value", ...props }: SliderProps) {
   return <SliderBase {...props} thumbLabels={[thumbLabel]} />;
 }
 
-/** A two-thumb slider for selecting a minimum and maximum value. */
-export function RangeSlider({
-  thumbLabels = ["Minimum", "Maximum"],
-  ...props
-}: RangeSliderProps) {
+/** Two-thumb slider for a minimum and maximum. */
+export function RangeSlider({ thumbLabels = ["Minimum", "Maximum"], ...props }: RangeSliderProps) {
   return <SliderBase {...props} thumbLabels={thumbLabels} />;
 }

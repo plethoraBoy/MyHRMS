@@ -5,24 +5,19 @@ import type {
   ReactNode,
   Ref,
 } from "react";
-import { cx, sortCx } from "@workspace/ui/utils/cx";
+import { cx } from "@workspace/ui/utils/cx";
 import { directionalIconClass } from "@workspace/ui/utils/directional-icon";
 
 /**
- * Link button — an inline text action styled like a link, sized on the same
- * scale as `Button` but without the container: no fill, no border, just the
- * label (plus optional icons) with an underline on hover.
+ * Inline text action styled as a link: no fill, no border, just the label
+ * (with optional icons), underlined on hover.
  *
- * Variant / size matrix (mirrors Button's structure):
- *   Variant = primary (blue/600 text) | secondary (text/secondary)
- *   Size    = medium (Body 1/Medium, 20px icons)
- *           | small  (Body 1/Medium, 18px icons)
- *           | xs     (Caption 1/Semibold, 14px icons)
+ *   Variant = primary (accent text) | secondary (secondary text)
+ *   Size    = medium | small (body 1) | xs (caption 1 semibold)
  *
- * Renders an `<a>` when `href` is passed, otherwise a `<button>` — the same
- * action can live in copy ("Learn more →") or trigger a handler. Icons are
- * rendered by the component itself via `leadingIcon` / `trailingIcon` (pass
- * the Remix Icon reference, e.g. `RiArrowRightLine`, not an element).
+ * Renders an <a> when `href` is given and a <button> otherwise, so the same
+ * action can sit in copy ("Learn more") or trigger a handler. Icons are
+ * component references, rendered and sized by the component.
  */
 
 type LinkButtonVariant = "primary" | "secondary";
@@ -59,41 +54,32 @@ export interface LinkButtonButtonProps
 
 export type LinkButtonProps = LinkButtonAnchorProps | LinkButtonButtonProps;
 
-const styles = sortCx({
-  base: [
-    "inline-flex items-center justify-center gap-1 whitespace-nowrap",
-    "font-sans select-none cursor-pointer rounded-sm",
-    "underline-offset-3 hover:underline",
-    "transition-colors duration-150 ease",
-    "outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-border-focus-ring",
-    "disabled:cursor-not-allowed disabled:no-underline aria-disabled:cursor-not-allowed aria-disabled:no-underline",
-  ].join(" "),
+const base = [
+  "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-sm",
+  "font-sans select-none cursor-pointer underline-offset-3 hover:underline",
+  "transition-colors duration-150 ease",
+  "outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-border-focus-ring",
+  "disabled:cursor-not-allowed disabled:no-underline aria-disabled:cursor-not-allowed aria-disabled:no-underline",
+].join(" ");
 
-  size: {
-    medium: "text-body-medium",
-    small: "text-body-medium",
-    xs: "text-caption-1-semibold",
-  },
+const sizeMap: Record<LinkButtonSize, string> = {
+  medium: "text-body-medium",
+  small: "text-body-medium",
+  xs: "text-caption-1-semibold",
+};
 
-  icon: {
-    medium: "size-5 shrink-0",
-    small: "size-[18px] shrink-0",
-    xs: "size-3.5 shrink-0",
-  },
+const iconMap: Record<LinkButtonSize, string> = {
+  medium: "size-5 shrink-0",
+  small: "size-[18px] shrink-0",
+  xs: "size-3.5 shrink-0",
+};
 
-  variant: {
-    // Hover keeps the resting color — the underline is the hover cue; only
-    // the press darkens.
-    primary: [
-      "text-accent-600 active:text-accent-800",
-      "disabled:text-text-tertiary aria-disabled:text-text-tertiary",
-    ].join(" "),
-    secondary: [
-      "text-text-secondary active:text-text-primary",
-      "disabled:text-text-tertiary aria-disabled:text-text-tertiary",
-    ].join(" "),
-  },
-});
+const variantMap: Record<LinkButtonVariant, string> = {
+  // Hover keeps the resting colour: the underline is the hover cue, only the
+  // press darkens.
+  primary: "text-accent-600 active:text-accent-800 disabled:text-text-tertiary aria-disabled:text-text-tertiary",
+  secondary: "text-text-secondary active:text-text-primary disabled:text-text-tertiary aria-disabled:text-text-tertiary",
+};
 
 export function LinkButton({
   variant = "primary",
@@ -105,12 +91,12 @@ export function LinkButton({
   disabled = false,
   ...props
 }: LinkButtonProps) {
-  const classes = cx(styles.base, styles.size[size], styles.variant[variant], className);
+  const classes = cx(base, sizeMap[size], variantMap[variant], className);
   const content = (
     <>
-      {Leading ? <Leading className={cx(styles.icon[size], directionalIconClass(Leading))} aria-hidden /> : null}
+      {Leading ? <Leading className={cx(iconMap[size], directionalIconClass(Leading))} aria-hidden /> : null}
       {children !== undefined && children !== null && <span>{children}</span>}
-      {Trailing ? <Trailing className={cx(styles.icon[size], directionalIconClass(Trailing))} aria-hidden /> : null}
+      {Trailing ? <Trailing className={cx(iconMap[size], directionalIconClass(Trailing))} aria-hidden /> : null}
     </>
   );
 
@@ -137,5 +123,5 @@ export function LinkButton({
   );
 }
 
-/** Style maps, exported for advanced composition and the dev Design Tuner. */
-export const linkButtonStyles = styles;
+/** Style maps, exported for composition. */
+export const linkButtonStyles = { base, size: sizeMap, icon: iconMap, variant: variantMap };

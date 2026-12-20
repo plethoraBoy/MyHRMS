@@ -3,28 +3,20 @@
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType, HTMLAttributes, ReactNode, Ref } from "react";
-import { cx, sortCx } from "@workspace/ui/utils/cx";
+import { cx } from "@workspace/ui/utils/cx";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 /**
- * Figma source: Board UI → "ai_chat" → Changes / Browser panel switcher
- * (node 4030:5993 region) — the fully-rounded pill tab, in two styles:
+ * Fully-rounded pill switcher in two styles:
  *
- *   pill      px 8, py 5, gap 4
- *   blue      fully rounded (40px); selected bg uses the semantic blue pill
- *             surface, icon + label color/blue/500 (the AI chat panel switcher)
- *   gray      radius/2lg (10px); selected bg background/tertiary, label
- *             text/primary (quieter — scope/filter rows like the settings
- *             Tools page)
- *   idle      label text/secondary, icon foreground/icon/secondary,
- *             background/primary/hover on hover (both styles)
- *   icon      optional 20px leading glyph
+ *   blue   selected surface is the semantic blue pill, label and icon accent
+ *   gray   quieter: selected surface is the tertiary background, label primary
  *
- * `PillTabList` owns the animated selection background so it can slide
- * between pills with a subtle spring-like settle. `PillTab` remains a plain
- * button (not a React Aria Tabs collection): these switchers drive local view
- * state, not routed tab panels.
+ * Idle pills are secondary text with a hover wash. `PillTabList` owns the
+ * animated selection background (measured from the DOM, so it slides and
+ * resizes); `PillTab` stays a plain button because these switchers drive local
+ * view state rather than routed tab panels.
  */
 
 type IconComponent = ComponentType<{
@@ -34,28 +26,30 @@ type IconComponent = ComponentType<{
 
 export type PillTabVariant = "blue" | "gray";
 
-const styles = sortCx({
-  radius: {
-    blue: "rounded-full",
-    gray: "rounded-2lg",
-  },
-  thumb: {
-    blue: "bg-pill-tab-blue-selected-background",
-    gray: "bg-background-tertiary-default",
-  },
-  hover: {
-    blue: "bg-pill-tab-blue-hover-background",
-    gray: "bg-background-primary-hover",
-  },
-  selectedIcon: {
-    blue: "text-accent-500",
-    gray: "text-foreground-icon-primary",
-  },
-  selectedLabel: {
-    blue: "text-accent-500",
-    gray: "text-text-primary",
-  },
-});
+const radius: Record<PillTabVariant, string> = {
+  blue: "rounded-full",
+  gray: "rounded-2lg",
+};
+
+const thumb: Record<PillTabVariant, string> = {
+  blue: "bg-pill-tab-blue-selected-background",
+  gray: "bg-background-tertiary-default",
+};
+
+const hover: Record<PillTabVariant, string> = {
+  blue: "bg-pill-tab-blue-hover-background",
+  gray: "bg-background-primary-hover",
+};
+
+const selectedIcon: Record<PillTabVariant, string> = {
+  blue: "text-accent-500",
+  gray: "text-foreground-icon-primary",
+};
+
+const selectedLabel: Record<PillTabVariant, string> = {
+  blue: "text-accent-500",
+  gray: "text-text-primary",
+};
 
 type Thumb = {
   left: number;
@@ -72,7 +66,7 @@ export interface PillTabListProps extends HTMLAttributes<HTMLDivElement> {
 export function PillTabList({ children, className, ref, ...props }: PillTabListProps) {
   const direction = useDirection();
   const innerRef = useRef<HTMLDivElement>(null);
-  const [thumb, setThumb] = useState<Thumb | null>(null);
+  const [activeThumb, setActiveThumb] = useState<Thumb | null>(null);
 
   useIsomorphicLayoutEffect(() => {
     const el = innerRef.current;
@@ -80,7 +74,7 @@ export function PillTabList({ children, className, ref, ...props }: PillTabListP
     const measure = () => {
       const selected = el.querySelector<HTMLElement>("[data-pill-selected]");
       if (!selected) return;
-      setThumb({
+      setActiveThumb({
         left: selected.offsetLeft,
         top: selected.offsetTop,
         width: selected.offsetWidth,
@@ -89,12 +83,15 @@ export function PillTabList({ children, className, ref, ...props }: PillTabListP
       });
     };
     measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    const observeTabs = () => el.querySelectorAll("button").forEach(tab => ro.observe(tab));
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    const observeTabs = () => el.querySelectorAll("button").forEach((tab) => resize.observe(tab));
     observeTabs();
-    const mo = new MutationObserver(() => { observeTabs(); measure(); });
-    mo.observe(el, {
+    const mutation = new MutationObserver(() => {
+      observeTabs();
+      measure();
+    });
+    mutation.observe(el, {
       attributes: true,
       childList: true,
       characterData: true,
@@ -102,8 +99,8 @@ export function PillTabList({ children, className, ref, ...props }: PillTabListP
       attributeFilter: ["data-pill-selected"],
     });
     return () => {
-      mo.disconnect();
-      ro.disconnect();
+      mutation.disconnect();
+      resize.disconnect();
     };
   }, [direction]);
 
@@ -114,26 +111,21 @@ export function PillTabList({ children, className, ref, ...props }: PillTabListP
   };
 
   return (
-    <div
-      ref={setRefs}
-      role="group"
-      className={cx("relative inline-flex items-center gap-1", className)}
-      {...props}
-    >
-      {thumb && (
+    <div ref={setRefs} role="group" className={cx("relative inline-flex items-center gap-1", className)} {...props}>
+      {activeThumb && (
         <span
           aria-hidden
           className={cx(
             "pointer-events-none absolute left-0 top-0",
             "transition-[transform,width,height] duration-300",
             "[transition-timing-function:cubic-bezier(0.34,1.2,0.64,1)]",
-            styles.radius[thumb.variant],
-            styles.thumb[thumb.variant],
+            radius[activeThumb.variant],
+            thumb[activeThumb.variant],
           )}
           style={{
-            transform: `translate(${thumb.left}px, ${thumb.top}px)`,
-            width: thumb.width,
-            height: thumb.height,
+            transform: `translate(${activeThumb.left}px, ${activeThumb.top}px)`,
+            width: activeThumb.width,
+            height: activeThumb.height,
           }}
         />
       )}
@@ -166,7 +158,7 @@ export function PillTab({
       onClick={onSelect}
       className={cx(
         "group relative z-10 flex shrink-0 cursor-pointer items-center gap-1 px-2 py-[5px]",
-        styles.radius[variant],
+        radius[variant],
         "outline-none transition-colors duration-150 ease",
         "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
         className,
@@ -177,8 +169,8 @@ export function PillTab({
         className={cx(
           "pointer-events-none absolute inset-0 opacity-0",
           "transition-opacity duration-200 ease-out",
-          styles.radius[variant],
-          styles.hover[variant],
+          radius[variant],
+          hover[variant],
           !isSelected && "group-hover:opacity-100",
         )}
       />
@@ -186,7 +178,7 @@ export function PillTab({
         <Icon
           className={cx(
             "relative z-10 size-5 shrink-0",
-            isSelected ? styles.selectedIcon[variant] : "text-foreground-icon-secondary",
+            isSelected ? selectedIcon[variant] : "text-foreground-icon-secondary",
           )}
           aria-hidden
         />
@@ -194,7 +186,7 @@ export function PillTab({
       <span
         className={cx(
           "relative z-10 text-body-medium whitespace-nowrap",
-          isSelected ? styles.selectedLabel[variant] : "text-text-secondary",
+          isSelected ? selectedLabel[variant] : "text-text-secondary",
         )}
       >
         {children}

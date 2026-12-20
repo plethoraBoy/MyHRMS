@@ -19,8 +19,11 @@ export interface CheckboxGlyphState {
 }
 
 /**
- * The 16px (or 14px) checkbox box + tick/indeterminate glyph. Shared by the
- * standalone Checkbox and the CheckboxCard so their visuals stay identical.
+ * The checkbox box plus its tick / indeterminate glyph. Shared by Checkbox and
+ * CheckboxCard so the two can never drift apart.
+ *
+ * Unchecked: white surface, hairline border, xs shadow. Checked: the accent
+ * gradient with an inner highlight. The tick is drawn on (pathLength=1).
  */
 export function CheckboxGlyph({
   state,
@@ -31,17 +34,16 @@ export function CheckboxGlyph({
 }) {
   const { isSelected, isIndeterminate, isFocusVisible, isDisabled, isHovered } = state;
   const s = checkboxSizes[size];
-  const isMarked = isSelected || isIndeterminate;
+  const marked = isSelected || isIndeterminate;
   const hover = isHovered && !isDisabled;
 
   return (
     <span
       aria-hidden
       className={cx(
-        "flex shrink-0 items-center justify-center rounded-sm",
-        "transition-[background-color,border-color,box-shadow] duration-150 ease",
+        "flex shrink-0 items-center justify-center rounded-sm transition-[background-color,border-color,box-shadow] duration-150 ease",
         s.box,
-        isMarked
+        marked
           ? cx(
               "bg-linear-to-b shadow-checkbox-selected",
               hover ? "from-accent-400 to-accent-500" : "from-accent-500 to-accent-600",
@@ -56,10 +58,10 @@ export function CheckboxGlyph({
     >
       <svg viewBox="0 0 16 16" fill="none" className={s.glyph}>
         {isIndeterminate ? (
-          <path d="M4.5 8H8H11.5" stroke="white" strokeWidth="2" strokeLinecap="round" />
+          <path d="M4.5 8H11.5" stroke="white" strokeWidth="2" strokeLinecap="round" />
         ) : isSelected ? (
           <path
-            d="M4 7.7002L6.64645 10.3466C6.84171 10.5419 7.15829 10.5419 7.35355 10.3466L12 5.7002"
+            d="M4 7.7 6.646 10.347a.5.5 0 0 0 .708 0L12 5.7"
             stroke="white"
             strokeWidth="2"
             strokeLinecap="round"

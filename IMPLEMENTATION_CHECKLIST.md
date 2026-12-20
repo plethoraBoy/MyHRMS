@@ -15,7 +15,7 @@ consists of 13 deployables; "fourteen services" below refers to the older
 per-domain layout and its port assignments.
 
 Scope: a multi-tenant HRMS across fourteen domain services behind an API gateway, a
-platform control plane, and a Next.js frontend built on the BoardUI design system.
+platform control plane, and a Next.js frontend built on the in-house Daylight design system.
 Remaining product modules are tracked below, not silently omitted (see `docs/SCOPE.md`).
 
 Legend: [x] working & verified · [~] in progress · [ ] not started · [N/A] deferred

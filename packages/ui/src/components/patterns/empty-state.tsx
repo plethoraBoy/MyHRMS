@@ -1,5 +1,9 @@
 import type { ComponentType, ReactNode } from "react";
 
+/**
+ * Quiet placeholder for an empty list, table or workspace. The icon sits in a
+ * soft disc so the block keeps a visual anchor without shouting.
+ */
 export interface EmptyStateProps {
   icon?: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
   title: ReactNode;
@@ -8,17 +12,11 @@ export interface EmptyStateProps {
   className?: string;
 }
 
-/** Quiet placeholder for an empty list, table or workspace. */
 export function EmptyState({ icon: Icon, title, body, action, className }: EmptyStateProps) {
   return (
-    <div
-      className={
-        className ??
-        "flex flex-col items-center justify-center gap-2 px-6 py-14 text-center"
-      }
-    >
+    <div className={className ?? "flex flex-col items-center justify-center gap-2 px-6 py-14 text-center"}>
       {Icon && (
-        <span className="flex size-10 items-center justify-center rounded-full bg-background-secondary-default">
+        <span className="flex size-10 items-center justify-center rounded-full bg-background-secondary-default ring-1 ring-border-button-default">
           <Icon className="size-5 text-foreground-icon-tertiary" aria-hidden />
         </span>
       )}
@@ -29,13 +27,16 @@ export function EmptyState({ icon: Icon, title, body, action, className }: Empty
   );
 }
 
+/**
+ * Inline failure state. It always says what failed (or at least that something
+ * did) and offers the retry when the caller has one.
+ */
 export interface ErrorStateProps {
   title?: ReactNode;
   message?: ReactNode;
   retry?: ReactNode;
 }
 
-/** Inline failure state that never swallows the error silently. */
 export function ErrorState({ title = "Something went wrong", message, retry }: ErrorStateProps) {
   return (
     <div role="alert" className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">

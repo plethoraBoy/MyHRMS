@@ -8,16 +8,15 @@ import { useDirection } from "@workspace/ui/components/foundations/direction/dir
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * BoardUI calendar template (https://www.boardui.com/templates/calendar):
- * a full-bleed month grid of white day cards on a tinted panel, tinted event
- * chips pinned to the bottom of each day, "+N more" overflow, and a header
- * with the month title, a prev/next pill, and a primary "New event" button.
+ * Month calendar: a tinted panel holding a grid of white day cards, each with
+ * event chips pinned to its bottom, a "+N more" overflow line, and a header
+ * with the month title, prev/next pager and an optional primary action.
  *
- * Data-agnostic: pass `events` from anywhere (API, ICS feed, local state).
- * `start`/`end` accept ISO strings or Dates; `end` is the inclusive last
- * day (a missing `end` means the event is on `start` only). Multi-day and
- * multi-week events are expanded onto every day they cover. Chips and days
- * are real buttons, so the grid is keyboard navigable out of the box.
+ * Data-agnostic: `events` can come from an API, an ICS feed or local state.
+ * `start`/`end` accept ISO strings or Dates; `end` is the inclusive last day
+ * (a missing `end` means the event sits on `start` alone). Multi-day events
+ * expand onto every day they cover. Chips and day numbers are real buttons, so
+ * the grid is keyboard navigable as-is.
  *
  *   <Calendar events={events} onEventClick={open} onDayClick={pickDay} onNewEvent={create} />
  */
@@ -39,7 +38,7 @@ export interface CalendarEvent {
   href?: string;
 }
 
-const TONE_CLASSES: Record<CalendarEventTone, { chip: string; time: string }> = {
+const toneClass: Record<CalendarEventTone, { chip: string; time: string }> = {
   blue: { chip: "bg-calendar-event-blue-background text-calendar-event-blue-title", time: "text-calendar-event-blue-time" },
   pink: { chip: "bg-calendar-event-pink-background text-calendar-event-pink-title", time: "text-calendar-event-pink-time" },
   purple: { chip: "bg-calendar-event-purple-background text-calendar-event-purple-title", time: "text-calendar-event-purple-time" },
@@ -49,20 +48,20 @@ const TONE_CLASSES: Record<CalendarEventTone, { chip: string; time: string }> = 
 
 export interface CalendarProps {
   events: CalendarEvent[];
-  /** Controlled month. Uncontrolled when omitted (see `defaultMonth`). */
+  /** Controlled month; uncontrolled when omitted (see `defaultMonth`). */
   month?: Date;
   defaultMonth?: Date;
   onMonthChange?: (month: Date) => void;
   onEventClick?: (event: CalendarEvent) => void;
   onDayClick?: (day: Date) => void;
-  /** Renders the primary "+ New event" header button when provided. */
+  /** Renders the primary header action when provided. */
   onNewEvent?: () => void;
   newEventLabel?: string;
   /** BCP 47 locale for month/weekday/time names. Defaults to the UI locale. */
   locale?: string;
-  /** 0 = Sunday (default, matches the template), 1 = Monday. */
+  /** 0 = Sunday (default), 1 = Monday. */
   weekStartsOn?: 0 | 1;
-  /** Chips per day before the "+N more" overflow line. Default 3. */
+  /** Chips per day before the overflow line. Default 3. */
   maxEventsPerDay?: number;
   className?: string;
   "aria-label"?: string;
@@ -97,7 +96,7 @@ function toDate(value: string | Date): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** Expand every event onto the days it covers (inclusive), capped at a year. */
+/** Expand each event onto every day it covers (inclusive), capped at a year. */
 function eventsByDay(events: CalendarEvent[]): Map<string, CalendarEvent[]> {
   const byDay = new Map<string, CalendarEvent[]>();
   for (const event of events) {
@@ -145,8 +144,7 @@ export function Calendar({
   const byDay = useMemo(() => eventsByDay(events), [events]);
 
   const monthTitle = useMemo(
-    () =>
-      new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month),
+    () => new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month),
     [locale, month],
   );
   const timeFormat = useMemo(
@@ -170,10 +168,11 @@ export function Calendar({
     if (!controlledMonth) setUncontrolledMonth(startOfDay(next));
     onMonthChange?.(startOfDay(next));
   };
-  const stepMonth = (delta: number) => goToMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1));
+  const stepMonth = (delta: number) =>
+    goToMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1));
 
-  const prevIcon = direction === "rtl" ? RiArrowRightSLine : RiArrowLeftSLine;
-  const nextIcon = direction === "rtl" ? RiArrowLeftSLine : RiArrowRightSLine;
+  const PrevIcon = direction === "rtl" ? RiArrowRightSLine : RiArrowLeftSLine;
+  const NextIcon = direction === "rtl" ? RiArrowLeftSLine : RiArrowRightSLine;
 
   return (
     <section aria-label={ariaLabel} className={cx("flex flex-col gap-3", className)}>
@@ -183,7 +182,7 @@ export function Calendar({
           <div className="flex items-center rounded-xl border border-border-button-default bg-background-primary-default p-0.5">
             <IconButton
               size="small"
-              icon={prevIcon}
+              icon={PrevIcon}
               aria-label={`Previous month (${monthTitle})`}
               onClick={() => stepMonth(-1)}
             />
@@ -192,7 +191,7 @@ export function Calendar({
             </span>
             <IconButton
               size="small"
-              icon={nextIcon}
+              icon={NextIcon}
               aria-label={`Next month (${monthTitle})`}
               onClick={() => stepMonth(1)}
             />
@@ -208,9 +207,9 @@ export function Calendar({
       <div className="overflow-x-auto rounded-3xl border border-border-button-default bg-background-secondary-default p-2">
         <div className="min-w-[44rem]">
           <div className="grid grid-cols-7 gap-1.5 px-0.5 pb-1.5" aria-hidden="true">
-            {weekdayLabels.map((label, i) => (
-              <span key={`${label}-${i}`} className="text-center text-caption-1-medium text-text-tertiary">
-                {label}
+            {weekdayLabels.map((weekday, i) => (
+              <span key={`${weekday}-${i}`} className="text-center text-caption-1-medium text-text-tertiary">
+                {weekday}
               </span>
             ))}
           </div>
@@ -267,9 +266,10 @@ export function Calendar({
                       </button>
                     )}
                     {visible.map((event) => {
-                      const tone = TONE_CLASSES[event.tone ?? "blue"];
+                      const tone = toneClass[event.tone ?? "blue"];
                       const start = toDate(event.start);
-                      const showTime = !event.allDay && start && startOfDay(start).getTime() === startOfDay(day).getTime();
+                      const showTime =
+                        !event.allDay && start && startOfDay(start).getTime() === startOfDay(day).getTime();
                       return (
                         <button
                           key={event.id}

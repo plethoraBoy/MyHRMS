@@ -1,58 +1,49 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
-import { cx, sortCx } from "@workspace/ui/utils/cx";
+import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Skeleton — placeholders in the shape of the content that is on its way.
+ * Placeholders shaped like the content that is on its way.
  *
  *   <Skeleton shape="circle" className="size-10" />
  *   <SkeletonText lines={3} />
  *   <Skeleton isLoaded={user != null}><Avatar … /></Skeleton>
  *
- * Blocks are tinted from the text colour at 8%, so they show on any surface
- * in both themes (a fixed grey disappears on dark cards). A soft band of
- * light, eased to its peak with no hard edge, sweeps them at one steady pace,
- * so the blocks of a card light up in step as a single wave. It mirrors in
- * RTL and gives way to a gentle opacity pulse under reduced motion. The
- * sheen lives in globals.css (`.bui-skeleton`).
+ * Blocks are tinted from the text colour at 8%, so they read on any surface in
+ * either theme, and one soft band of light sweeps them in step (see
+ * `.skeleton-sheen` in globals.css; reduced motion swaps it for a pulse).
  *
- * With children, a Skeleton sizes itself to them: it lays the real content
- * out invisibly, then, once `isLoaded`, cross-fades the block away while the
- * content sharpens in from a 4px blur.
+ * With children, the placeholder measures them: the real content lays out
+ * invisibly, then cross-fades in from a small blur once `isLoaded`.
  *
- * Skeletons are hidden from assistive technology; mark the region that is
- * loading with `aria-busy`.
+ * Skeletons are hidden from assistive technology; mark the loading region
+ * itself with `aria-busy`.
  */
 
 export type SkeletonShape = "rect" | "text" | "circle";
 
-const styles = sortCx({
-  block: "bui-skeleton block bg-text-primary/8",
-  shape: {
-    rect: "rounded-xl",
-    text: "rounded-md",
-    circle: "rounded-full",
-  },
-});
+const shapeClass: Record<SkeletonShape, string> = {
+  rect: "rounded-xl",
+  text: "rounded-md",
+  circle: "rounded-full",
+};
 
 const FADE = "transition-[opacity,filter] duration-300 ease-out motion-reduce:transition-none";
 
 export interface SkeletonProps {
-  /** `rect` (radius 12, default), `text` (radius 6), or `circle`. */
   shape?: SkeletonShape;
-  /** With children: show them once true, blurring them in. */
   isLoaded?: boolean;
-  /** Size and placement, e.g. `h-4 w-40` or `size-10`. */
   className?: string;
   style?: CSSProperties;
-  /** Real content to measure the placeholder from and reveal when loaded. */
   children?: ReactNode;
 }
 
 export function Skeleton({ shape = "rect", isLoaded = false, className, style, children }: SkeletonProps) {
+  const block = cx("skeleton-sheen relative block overflow-hidden bg-text-primary/8", shapeClass[shape], className);
+
   if (children === undefined) {
-    return <span aria-hidden className={cx(styles.block, "relative", styles.shape[shape], className)} style={style} />;
+    return <span aria-hidden className={block} style={style} />;
   }
 
   return (
@@ -66,16 +57,21 @@ export function Skeleton({ shape = "rect", isLoaded = false, className, style, c
       </span>
       <span
         aria-hidden
-        className={cx(styles.block, styles.shape[shape], "pointer-events-none absolute inset-0", FADE, isLoaded && "opacity-0")}
+        className={cx(
+          "skeleton-sheen pointer-events-none absolute inset-0 overflow-hidden bg-text-primary/8",
+          shapeClass[shape],
+          FADE,
+          isLoaded && "opacity-0",
+        )}
       />
     </span>
   );
 }
 
 export interface SkeletonTextProps {
-  /** Number of lines. Default 3; the last one runs 60% wide. */
+  /** Number of lines. The last one runs 60% wide. */
   lines?: number;
-  /** Line height, matched to the text it stands in for. Default `h-3.5` (Body 1). */
+  /** Line height, matched to the text it stands in for. */
   lineClassName?: string;
   className?: string;
 }

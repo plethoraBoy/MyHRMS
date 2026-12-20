@@ -17,26 +17,21 @@ import { Label } from "@workspace/ui/components/base/input/label";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Tag group — a set of tags to filter by, pick from, or prune: topics,
- * skills, recipients, labels on a ticket.
+ * A set of tags to filter by, pick from, or prune: topics, skills,
+ * recipients, ticket labels.
  *
  *   <TagGroup label="Topics" selectionMode="multiple" defaultSelectedKeys={["design"]}>
  *     <Tag id="design">Design</Tag>
  *     <Tag id="engineering">Engineering</Tag>
  *   </TagGroup>
  *
- *   <TagGroup label="Skills" items={skills} onRemove={(keys) => drop(keys)}>
- *     {(skill) => <Tag>{skill.name}</Tag>}
- *   </TagGroup>
+ * Tags use Chip's colour pairs at 28px (24px with `size="small"`). With a
+ * selectionMode they toggle, and a selected tag fills with the accent colour.
+ * With `onRemove`, each tag gets a remove button and Backspace/Delete removes
+ * the focused one.
  *
- * Tags take Chip's colour pairs (neutral by default) at 28px, or 24px with
- * `size="small"`. With a `selectionMode`, tags toggle and a selected tag fills
- * with the accent colour. With `onRemove`, each tag gets a small remove
- * button and Backspace or Delete removes the focused tag.
- *
- * Built on React Aria's TagGroup, a grid: Tab enters it once, arrows move
- * between tags, Space and Enter toggle selection, and screen readers hear
- * the tag count, each label and whether it is selected.
+ * React Aria's TagGroup is a grid: Tab enters once, arrows move, Space/Enter
+ * toggle, and screen readers hear the tag count and selection state.
  */
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -52,7 +47,7 @@ export interface TagGroupProps<T extends object> extends Omit<AriaTagGroupProps,
   emptyState?: ReactNode;
   /** 28px tags (default) or 24px. */
   size?: TagSize;
-  /** Tags from data; render each with the children function. */
+  /** Tags from data; render each through the children function. */
   items?: Iterable<T>;
   children: ReactNode | ((item: T) => ReactNode);
   className?: string;
@@ -74,7 +69,9 @@ export function TagGroup<T extends object>({
       <SizeContext.Provider value={size}>
         <AriaTagList
           items={items}
-          renderEmptyState={emptyState ? () => <span className="py-1 text-body-regular text-text-tertiary">{emptyState}</span> : undefined}
+          renderEmptyState={
+            emptyState ? () => <span className="py-1 text-body-regular text-text-tertiary">{emptyState}</span> : undefined
+          }
           className="flex flex-wrap gap-1.5 outline-none"
         >
           {children}
@@ -88,7 +85,6 @@ export function TagGroup<T extends object>({
 export interface TagProps extends Omit<AriaTagProps, "className" | "children"> {
   /** Chip's colour pairs. Default neutral. */
   color?: ChipColor;
-  /** Remix Icon before the label. */
   icon?: IconComponent;
   className?: string;
   children: ReactNode;
@@ -110,7 +106,8 @@ export function Tag({ color = "neutral", icon: Icon, className, children, ...pro
           allowsRemoving && (size === "small" ? "pe-0.5" : "pe-1"),
           isSelected ? "bg-accent-800 text-white" : CHIP_COLORS[color],
           allowsSelection ? "cursor-pointer" : "cursor-default",
-          allowsSelection && !isSelected && isHovered && (color === "neutral" ? "bg-background-tertiary-hover" : "brightness-95"),
+          allowsSelection && !isSelected && isHovered &&
+            (color === "neutral" ? "bg-background-tertiary-hover" : "brightness-95"),
           isFocusVisible && "ring-2 ring-border-focus-ring",
           isDisabled && "cursor-not-allowed opacity-50",
           className,

@@ -7,10 +7,14 @@ import {
   RiSidebarUnfoldLine,
 } from "@remixicon/react";
 
-/** Navigation glyphs mirror; logos, media controls and trend arrows do not. */
+/** Navigation glyphs mirror in RTL; logos, media controls and trend arrows do not. */
 const directionalIcons: ReadonlySet<unknown> = new Set([
-  RiArrowLeftLine, RiArrowLeftSLine, RiArrowRightLine, RiArrowRightSLine,
-  RiSidebarFoldLine, RiSidebarUnfoldLine,
+  RiArrowLeftLine,
+  RiArrowLeftSLine,
+  RiArrowRightLine,
+  RiArrowRightSLine,
+  RiSidebarFoldLine,
+  RiSidebarUnfoldLine,
 ]);
 
 export function directionalIconClass(icon: unknown): string | undefined {

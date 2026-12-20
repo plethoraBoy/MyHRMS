@@ -7,72 +7,55 @@ import {
   TooltipTrigger as AriaTooltipTrigger,
 } from "react-aria-components";
 import type { TooltipProps as AriaTooltipProps } from "react-aria-components";
-import { cx, sortCx } from "@workspace/ui/utils/cx";
+import { cx } from "@workspace/ui/utils/cx";
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
 
 /**
- * Light-surface tooltip, styled to match the card / dropdown family:
- *   surface  bg background/primary/default (white), 1px border/button/default,
- *            radius/lg (8px), shadow/dropdown, text/primary.
- *   sizes    sm → px 10 py 6, Caption 1/Medium (12px)
- *            md → px 12 py 8, Body 1/Medium   (14px)
- *   arrow    filled caret (background/primary/default); a distinct path per
- *            side (not one path rotated with CSS) faces the trigger via
- *            OverlayArrow's `placement` render prop — see `TOOLTIP_CARETS` below.
+ * Light-surface tooltip matching the card/menu family: white surface, hairline
+ * border, dropdown shadow, primary text.
  *
- * Behaviour comes from react-aria's TooltipTrigger / Tooltip — hover + focus
- * open, Escape closes, positioning + collision flipping, and the
- * `aria-describedby` wiring onto the trigger. We only dress the surface.
+ *   sm  px-2.5 py-1.5, caption 1     (default)
+ *   md  px-3 py-2, body 1, radius 10
  *
- *   <TooltipTrigger delay={0}>
+ * Behaviour (hover + focus open, Escape closes, collision flipping,
+ * aria-describedby on the trigger) comes from React Aria; this only dresses
+ * the surface. The trigger's single child must be focusable.
+ *
+ *   <TooltipTrigger>
  *     <Button>Hover me</Button>
- *     <Tooltip size="md">Helpful copy</Tooltip>
+ *     <Tooltip>Helpful copy</Tooltip>
  *   </TooltipTrigger>
  *
- * The trigger's single child must be focusable (react-aria `Button`, or any
- * component built on `useFocusable`).
- * BoardUI opens and begins closing immediately. The tooltip surface itself is
- * non-interactive, so moving off the trigger never keeps it open and tooltip
- * copy cannot be selected accidentally.
+ * The surface is non-interactive on purpose: moving off the trigger can never
+ * leave it stuck open, and its copy can't be selected by accident.
  */
 
 export type TooltipSize = "sm" | "md";
 
-const sizes = sortCx({
+const sizeClass: Record<TooltipSize, string> = {
   sm: "px-2.5 py-1.5 text-caption-1-medium",
   md: "px-3 py-2 text-body-medium rounded-2lg",
-});
+};
 
 /**
- * One hand-drawn caret per placement instead of a single path rotated with
- * CSS `transform`. Rotating a non-square (12×7) SVG changes its *visual*
- * footprint (7×12 at 90°) but not its *layout* box — `transform` never
- * affects layout — so `OverlayArrow` (which sizes/positions the arrow using
- * its unrotated 12×7 box) leaves a real ~2.5px gap between the rotated
- * triangle and the tooltip body for `left`/`right`. Each entry below instead
- * has `width`/`height` matching its own true rendered footprint, so the
- * layout box is always exactly right — no transform, no gap.
- *
- * Each path is left open on the edge touching the tooltip body (no "Z", so
- * only the two other edges get a stroke), and `shadow` points further along
- * the direction the tip already points — past the tip, never back toward the
- * body — matching the one spot that already looked right by default.
+ * One caret per placement instead of one path rotated with CSS. Rotating a
+ * non-square SVG changes its visual footprint but not its layout box, so the
+ * arrow would leave a real gap on left/right. Each entry's width/height match
+ * its true footprint; each path is left open on the edge touching the body so
+ * only the outer edges get a stroke, and the shadow falls past the tip.
  */
-export const TOOLTIP_CARETS = sortCx({
+export const TOOLTIP_CARETS = {
   top: { width: 12, height: 7, path: "M0 0 L6 6 L12 0", shadow: "0 1.5px 1px" },
   bottom: { width: 12, height: 7, path: "M0 7 L6 1 L12 7", shadow: "0 -1.5px 1px" },
-  // left/right carets stick out sideways from the body; their shadow should
-  // still fall *downward* (light-from-top, matching the body's shadow-dropdown)
-  // rather than horizontally, which read as floating.
   left: { width: 7, height: 12, path: "M0 0 L6 6 L0 12", shadow: "0 1.5px 1px" },
   right: { width: 7, height: 12, path: "M7 0 L1 6 L7 12", shadow: "0 1.5px 1px" },
-});
+} as const;
 
 export interface TooltipProps extends Omit<AriaTooltipProps, "children"> {
   children?: ReactNode;
-  /** Surface size. `sm` → 12px Caption 1, `md` → 14px Body 1. Default `sm`. */
+  /** `sm` → caption 1, `md` → body 1. Default `sm`. */
   size?: TooltipSize;
-  /** Show the little caret pointing at the trigger. Default `true`. */
+  /** Show the caret pointing at the trigger. Default true. */
   showArrow?: boolean;
 }
 
@@ -86,14 +69,13 @@ export function Tooltip({ children, className, size = "sm", showArrow = true, of
       className={(state) =>
         cx(
           "pointer-events-none z-120 max-w-[240px] select-none rounded-lg border border-border-button-default bg-background-primary-default text-text-primary shadow-dropdown",
-          sizes[size],
-          // Blur + scale in/out. react-aria stamps `data-entering` on mount then
-          // removes it (transition to base), and holds the element mounted while
-          // `data-exiting` is set so the same transition plays in reverse. The
-          // `transition` utility covers scale, filter (blur) and opacity.
-          "transition duration-200 ease-out",
-          "data-[entering]:scale-90 data-[entering]:opacity-0 data-[entering]:blur-[4px]",
-          "data-[exiting]:scale-90 data-[exiting]:opacity-0 data-[exiting]:blur-[4px]",
+          sizeClass[size],
+          // React Aria stamps data-entering on mount, then removes it so the
+          // base classes transition in; data-exiting holds it mounted while the
+          // same transition plays in reverse.
+          "transition-[opacity,scale] duration-200 ease-out",
+          "data-[entering]:scale-90 data-[entering]:opacity-0",
+          "data-[exiting]:scale-90 data-[exiting]:opacity-0",
           typeof className === "function" ? className(state) : className,
         )
       }
@@ -101,8 +83,6 @@ export function Tooltip({ children, className, size = "sm", showArrow = true, of
       {showArrow && (
         <AriaOverlayArrow>
           {({ placement }) => {
-            // `placement` includes react-aria's `"center"` (for other overlay
-            // types); this tooltip only ever resolves to one of our 4 sides.
             const caret = TOOLTIP_CARETS[placement as keyof typeof TOOLTIP_CARETS] ?? TOOLTIP_CARETS.top;
             return (
               <svg

@@ -1,7 +1,5 @@
 "use client";
 
-import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
-
 import type { ComponentType, HTMLAttributes, Ref } from "react";
 import { useMemo, useState } from "react";
 import {
@@ -14,12 +12,16 @@ import {
   RiTriangleFill,
 } from "@remixicon/react";
 import { Avatar, type AvatarProps } from "@workspace/ui/components/base/avatar/avatar";
+import { Counter } from "@workspace/ui/components/base/badges/counter";
 import { Button, type ButtonProps } from "@workspace/ui/components/base/buttons/button";
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@workspace/ui/components/base/segmented-control/segmented-control";
-import { cx, sortCx } from "@workspace/ui/utils/cx";
+import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
+import { ScrollFade, useScrollFade } from "@workspace/ui/components/foundations/scroll-fade/scroll-fade";
+import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
+import { cx } from "@workspace/ui/utils/cx";
 
 export type NotificationCenterTab = "all" | "mentions" | "system";
 export type NotificationCenterCategory = Exclude<NotificationCenterTab, "all"> | "activity";
@@ -71,19 +73,16 @@ const STATUS_ICON: Record<NotificationCenterStatus, IconComponent> = {
   processing: RiLoaderFill,
 };
 
-const styles = sortCx({
-  status: {
-    neutral: "bg-background-tertiary-default text-text-secondary",
-    information:
-      "bg-notification-information-background text-notification-information-foreground",
-    success: "bg-notification-success-background text-notification-success-foreground",
-    error: "bg-notification-error-background text-notification-error-foreground",
-    warning:
-      "bg-notification-warning-background text-notification-warning-foreground",
-    processing:
-      "bg-notification-processing-background text-notification-processing-foreground",
-  },
-});
+/** The tinted disc behind each status glyph, using the notification tokens so
+ *  light and dark move together. */
+const STATUS_SURFACE: Record<NotificationCenterStatus, string> = {
+  neutral: "bg-background-tertiary-default text-text-secondary",
+  information: "bg-notification-information-background text-notification-information-foreground",
+  success: "bg-notification-success-background text-notification-success-foreground",
+  error: "bg-notification-error-background text-notification-error-foreground",
+  warning: "bg-notification-warning-background text-notification-warning-foreground",
+  processing: "bg-notification-processing-background text-notification-processing-foreground",
+};
 
 const TABS: { id: NotificationCenterTab; label: string }[] = [
   { id: "all", label: "All" },
@@ -91,45 +90,50 @@ const TABS: { id: NotificationCenterTab; label: string }[] = [
   { id: "system", label: "System" },
 ];
 
+/** The leading disc: the sender's avatar when there is one, otherwise the
+ *  status glyph (or the item's own icon) on its tinted surface. */
 function NotificationVisual({ item }: { item: NotificationCenterItem }) {
-  const localize = useTemplateCopy();
   if (item.avatar) {
-    return localize(<Avatar {...item.avatar} size="lg" className="size-10" />);
+    return <Avatar {...item.avatar} size="lg" className="size-10" />;
   }
 
   const status = item.status ?? "neutral";
   const Icon = item.icon ?? STATUS_ICON[status];
 
-  return localize((
+  return (
     <span
       className={cx(
         "flex size-10 shrink-0 items-center justify-center rounded-full",
-        styles.status[status],
+        STATUS_SURFACE[status],
       )}
     >
       <Icon className="size-5" aria-hidden />
     </span>
-  ));
+  );
 }
 
-function TabLabel({
-  label,
-  count,
-}: {
-  label: string;
-  count: number;
-}) {
-  const localize = useTemplateCopy();
-  return localize((
+function TabLabel({ label, count }: { label: string; count: number }) {
+  return (
     <span className="inline-flex items-center gap-1.5">
       {label}
-      <span className="inline-flex min-w-5 items-center justify-center rounded-sm bg-badge-neutral-background px-1 py-px text-caption-1-medium text-text-secondary">
-        {count}
-      </span>
+      <Counter>{count}</Counter>
     </span>
-  ));
+  );
 }
 
+/**
+ * A notification feed in a card: a header with an unread summary and a
+ * mark-all-read action, a category filter, and a scrolling list.
+ *
+ * The tab is uncontrolled by default (`defaultTab`) and controlled when `tab`
+ * is passed; either way `onTabChange` hears every change. Items with actions
+ * turn those into buttons, and pressing one marks the item read before
+ * `onAction` fires - acting on a notification is reading it.
+ *
+ * Read state is local to the component: an item counts as unread while
+ * `unread` is set and it has not been marked read here. The list softens its
+ * top edge as it scrolls rather than clipping content under the header.
+ */
 export function NotificationCenter({
   notifications,
   defaultTab = "all",
@@ -146,6 +150,7 @@ export function NotificationCenter({
   const [internalTab, setInternalTab] = useState<NotificationCenterTab>(defaultTab);
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const activeTab = tab ?? internalTab;
+  const fade = useScrollFade();
 
   const setTab = (nextTab: NotificationCenterTab) => {
     if (tab === undefined) setInternalTab(nextTab);
@@ -176,7 +181,7 @@ export function NotificationCenter({
     setReadIds(new Set(notifications.filter((item) => item.unread).map((item) => item.id)));
   };
 
-  return localize((
+  return localize(
     <section
       ref={ref}
       aria-label={title}
@@ -189,7 +194,7 @@ export function NotificationCenter({
       <div className="flex flex-col gap-3 p-4 pb-1.5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 className="text-title-3-medium text-text-primary">{title}</h2>
+            <h2 className="text-title-3-semibold text-text-primary">{title}</h2>
             <p className="text-body-regular text-text-secondary">
               {unreadCount === 0 ? "No unread notifications" : `${unreadCount} unread`}
             </p>
@@ -214,11 +219,7 @@ export function NotificationCenter({
           className="flex w-full"
         >
           {TABS.map(({ id, label }) => (
-            <SegmentedControlItem
-              key={id}
-              id={id}
-              className="flex-1"
-            >
+            <SegmentedControlItem key={id} id={id} className="flex-1">
               <TabLabel label={label} count={tabCounts[id]} />
             </SegmentedControlItem>
           ))}
@@ -227,69 +228,77 @@ export function NotificationCenter({
 
       <div className="bg-notification-center-background p-1.5">
         <div className="overflow-hidden rounded-3xl bg-background-secondary-default">
-          <div className="max-h-[516px] overflow-y-auto overscroll-contain bg-background-secondary-default p-2">
-            {visibleNotifications.length === 0 ? (
-              <div className="flex min-h-64 flex-col items-center justify-center gap-2 rounded-2xl bg-background-primary-default px-6 text-center">
-                <span className="flex size-11 items-center justify-center rounded-full bg-background-secondary-default text-foreground-icon-secondary">
-                  <RiNotificationOffLine className="size-5" aria-hidden />
-                </span>
-                <p className="text-body-medium text-text-primary">{emptyMessage}</p>
-                <p className="max-w-64 text-body-regular text-text-secondary">
-                  New activity will appear here when it arrives.
-                </p>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {visibleNotifications.map((item) => {
-                  const unread = isUnread(item);
-                  return (
-                    <article
-                      key={item.id}
-                      className="group/item relative flex gap-3 rounded-notification-card bg-background-primary-default px-3 py-3"
-                    >
-                      <NotificationVisual item={item} />
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <div className="flex min-w-0 items-start justify-between gap-3">
-                          <p className="min-w-0 text-body-medium text-text-primary">{item.title}</p>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <span className="text-caption-1-medium whitespace-nowrap text-text-tertiary">
-                              {item.timestamp}
-                            </span>
-                            {unread ? (
-                              <span
-                                className="size-2 rounded-full bg-accent-500"
-                                aria-label="Unread"
-                              />
-                            ) : null}
+          {/* The scroller keeps its own padding; the fade is a sibling so it
+              stays put while rows move under it. */}
+          <div className="relative">
+            <div
+              onScroll={fade.onScroll}
+              className="max-h-[516px] overflow-y-auto overscroll-contain p-2"
+            >
+              {visibleNotifications.length === 0 ? (
+                <EmptyState
+                  className="flex min-h-64 flex-col items-center justify-center gap-2 rounded-2xl bg-background-primary-default px-6 text-center"
+                  icon={RiNotificationOffLine}
+                  title={emptyMessage}
+                  body="New activity will appear here when it arrives."
+                />
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {visibleNotifications.map((item) => {
+                    const unread = isUnread(item);
+                    return (
+                      <article
+                        key={item.id}
+                        className="relative flex gap-3 rounded-2xl bg-background-primary-default px-3 py-3"
+                      >
+                        <NotificationVisual item={item} />
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <div className="flex min-w-0 items-start justify-between gap-3">
+                            <p className="min-w-0 text-body-medium text-text-primary">{item.title}</p>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="text-caption-1-medium whitespace-nowrap text-text-tertiary">
+                                {item.timestamp}
+                              </span>
+                              {unread ? (
+                                <span
+                                  className="size-2 rounded-full bg-accent-500"
+                                  aria-label="Unread"
+                                />
+                              ) : null}
+                            </div>
                           </div>
+                          <p className="text-body-regular text-text-secondary">{item.description}</p>
+                          {item.actions?.length ? (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                              {item.actions.map((action) => (
+                                <Button
+                                  key={action.id}
+                                  size="small"
+                                  variant={action.variant ?? "secondary"}
+                                  onClick={() => {
+                                    setReadIds((current) => new Set(current).add(item.id));
+                                    onAction?.(item.id, action.id);
+                                  }}
+                                >
+                                  {action.label}
+                                </Button>
+                              ))}
+                            </div>
+                          ) : null}
                         </div>
-                        <p className="text-body-regular text-text-secondary">{item.description}</p>
-                        {item.actions?.length ? (
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                            {item.actions.map((action) => (
-                              <Button
-                                key={action.id}
-                                size="small"
-                                variant={action.variant ?? "secondary"}
-                                onClick={() => {
-                                  setReadIds((current) => new Set(current).add(item.id));
-                                  onAction?.(item.id, action.id);
-                                }}
-                              >
-                                {action.label}
-                              </Button>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <ScrollFade
+              progress={fade.progress}
+              surfaceClassName="from-background-secondary-default"
+            />
           </div>
         </div>
       </div>
-    </section>
-  ));
+    </section>,
+  );
 }

@@ -54,9 +54,9 @@ export interface ChartCardProps {
 }
 
 /**
- * The shared analytics surface: one bordered card with a consistent header,
+ * Shared analytics surface: one bordered card with a consistent header,
  * state handling and body padding. Every chart renders inside it, so a
- * dashboard reads as one system instead of eighteen one-off widgets.
+ * dashboard reads as one system instead of a pile of one-off widgets.
  */
 export function ChartCard({
   title,

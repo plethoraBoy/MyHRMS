@@ -13,7 +13,7 @@ import {
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Toast — fire-and-forget notifications from anywhere in the app:
+ * Fire-and-forget notifications from anywhere in the app:
  *
  *   toast.success("Changes saved");
  *   toast.error("Upload failed", { description: "The file is over 20MB." });
@@ -21,15 +21,13 @@ import { cx } from "@workspace/ui/utils/cx";
  *   toast.update(id, { title: "Export ready", status: "success" });
  *   toast.dismiss(id);
  *
- * Render one <Toaster /> near the root of the app. It draws each toast as a
- * Notification card inside a NotificationViewport, so toasts share the
- * card, status icons, countdown bar, enter and exit motion, and the spring
- * that closes the stack's gaps. Extra Toasters render nothing, so a second
- * one in a nested layout never doubles every toast.
+ * Render one <Toaster /> near the root. Each toast is a Notification card in
+ * a NotificationViewport, so toasts share the card, status icons, countdown
+ * bar and stack motion with the rest of the notification system. Extra
+ * Toasters render nothing, so a nested layout never doubles the stack.
  *
- * The region is a polite live region (errors are announced as alerts). Every
- * countdown pauses while the pointer or keyboard focus is inside the stack,
- * so nobody loses a toast while reading it or reaching for its action.
+ * The region is a polite live region (errors announce as alerts), and every
+ * countdown pauses while pointer or focus is inside the stack.
  */
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -46,7 +44,7 @@ export interface ToastOptions {
   avatar?: NotificationAvatar;
   /** Small buttons under the message. Pressing one also dismisses the toast. */
   actions?: NotificationAction[];
-  /** Milliseconds before it dismisses itself; `Infinity` keeps it until closed. Default from the Toaster (5000). */
+  /** Milliseconds before it dismisses itself; `Infinity` keeps it until closed. */
   duration?: number;
   /** Show the close button. Default true. */
   dismissible?: boolean;
@@ -62,7 +60,7 @@ interface ToastRecord extends ToastOptions {
 
 /* -------------------------------------------------------------------- store */
 
-const STATUS_DEFAULT_DURATION: Record<string, number> = {
+const STATUS_DURATION: Record<string, number> = {
   neutral: 5000,
   information: 4000,
   success: 3000,
@@ -88,11 +86,12 @@ function subscribe(listener: () => void) {
 
 function show(title: ReactNode, options: ToastOptions = {}): ToastId {
   const id = options.id ?? nextId++;
-  // Semantic statuses carry their own default durations: success 3s, info 4s,
-  // warning 5s, error 6s, processing until it is updated or dismissed.
-  const duration = options.status !== undefined && options.duration === undefined
-    ? STATUS_DEFAULT_DURATION[options.status]
-    : options.duration;
+  // Semantic statuses carry their own default lifetime: success 3s, info 4s,
+  // warning 5s, error 6s, processing until updated or dismissed.
+  const duration =
+    options.status !== undefined && options.duration === undefined
+      ? STATUS_DURATION[options.status]
+      : options.duration;
   const record: ToastRecord = { ...options, id, title, dismissed: false, duration };
   const existing = toasts.findIndex((item) => item.id === id);
   toasts = existing >= 0 ? toasts.map((item, index) => (index === existing ? record : item)) : [...toasts, record];
@@ -112,21 +111,24 @@ export function toast(title: ReactNode, options?: ToastOptions): ToastId {
   return show(title, options);
 }
 
-toast.success = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "success" });
-toast.error = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "error" });
-toast.info = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "information" });
-toast.warning = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "warning" });
-toast.loading = (title: ReactNode, options?: Omit<ToastOptions, "status">) => show(title, { ...options, status: "processing" });
+toast.success = (title: ReactNode, options?: Omit<ToastOptions, "status">) =>
+  show(title, { ...options, status: "success" });
+toast.error = (title: ReactNode, options?: Omit<ToastOptions, "status">) =>
+  show(title, { ...options, status: "error" });
+toast.info = (title: ReactNode, options?: Omit<ToastOptions, "status">) =>
+  show(title, { ...options, status: "information" });
+toast.warning = (title: ReactNode, options?: Omit<ToastOptions, "status">) =>
+  show(title, { ...options, status: "warning" });
+toast.loading = (title: ReactNode, options?: Omit<ToastOptions, "status">) =>
+  show(title, { ...options, status: "processing" });
 
 /** Change a toast that is showing. A new `duration` restarts its countdown. */
 toast.update = (id: ToastId, options: ToastOptions & { title?: ReactNode }) => {
   const current = toasts.find((item) => item.id === id && !item.dismissed);
   if (!current) return;
   const { title = current.title, ...rest } = options;
-  // A status transition without an explicit duration restarts the countdown
-  // with the new status's default (a loading toast moves to success in 3s).
   if (rest.status !== undefined && rest.duration === undefined && rest.status !== current.status) {
-    rest.duration = STATUS_DEFAULT_DURATION[rest.status];
+    rest.duration = STATUS_DURATION[rest.status];
   }
   show(title, { ...current, ...rest, id });
 };
@@ -152,7 +154,7 @@ function subscribeOwners(listener: () => void) {
 }
 
 export interface ToasterProps {
-  /** Edge or corner the stack is anchored to. Default `bottom-end`. */
+  /** Edge or corner the stack is anchored to. Default top-right. */
   position?: NotificationPosition;
   /** How many toasts show at once; older ones leave as new ones arrive. Default 3. */
   limit?: number;
@@ -199,8 +201,8 @@ export function Toaster({
     }
   }, [items, limit, isOwner]);
 
-  // A toast removed from under the pointer or focus fires no leave or blur,
-  // so an emptied stack resets both, or the next toast would start paused.
+  // A toast removed from under the pointer fires no leave event, so an
+  // emptied stack resets both flags or the next toast starts paused.
   const empty = items.length === 0;
   const [wasEmpty, setWasEmpty] = useState(empty);
   if (empty !== wasEmpty) {
@@ -232,7 +234,7 @@ export function Toaster({
         const timeout = item.duration ?? duration;
         return (
           <Notification
-            // A toast replaced under the same id remounts, so its countdown restarts.
+            // Replacing a toast under the same id remounts it, restarting the countdown.
             key={`${item.id}:${timeout}`}
             title={item.title}
             description={item.description}

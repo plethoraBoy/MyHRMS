@@ -21,25 +21,20 @@ import { cx } from "@workspace/ui/utils/cx";
 /**
  * Gallery carousel: a horizontal run of cards you slide through.
  *
- * Built on native scrolling with CSS scroll-snap rather than a transformed
- * track. That is the whole design decision, and it buys a lot: touch swipe,
- * trackpad gestures, momentum, and keyboard scrolling all work without a line
- * of JavaScript, and the browser handles sub-pixel positioning better than a
- * translate ever does. JS is only here to answer three questions the DOM will
- * not answer on its own — which card is showing, and whether either end has
- * been reached.
+ * It is native scrolling with CSS scroll-snap, not a transformed track, so
+ * touch swipe, trackpads, momentum and keyboard scrolling all work without
+ * JavaScript. JS only answers what the DOM can't: which card is showing and
+ * whether either end is reached.
  *
- * Positions are read from each item's viewport bounds instead of being computed
- * from a card width, so items of different widths, responsive widths, or a
- * changed gap all keep working without the maths going stale.
+ * Positions come from each item's viewport bounds rather than a computed card
+ * width, so mixed widths, responsive sizes and changed gaps keep working.
  *
- * Follows the APG carousel pattern for naming: the region is a labelled group
- * that announces itself as a carousel, each item announces its position, and
- * the controls are real buttons that disable at the ends.
+ * Follows the APG carousel naming pattern: the region announces itself as a
+ * carousel, each slide announces its position, and the controls are real
+ * buttons that disable at the ends.
  */
 
-export interface CarouselProps
-  extends Omit<HTMLAttributes<HTMLDivElement>, "children" | "onScroll"> {
+export interface CarouselProps extends Omit<HTMLAttributes<HTMLDivElement>, "children" | "onScroll"> {
   children: ReactNode;
   /** Names the carousel for assistive tech. */
   "aria-label": string;
@@ -47,7 +42,7 @@ export interface CarouselProps
   showArrows?: boolean;
   /** Position indicator below the track. */
   showDots?: boolean;
-  /** Where a card comes to rest when it snaps. */
+  /** Where a card rests when it snaps. */
   align?: "start" | "center";
   /** Gap between cards, in px. */
   gap?: number;
@@ -59,11 +54,7 @@ export interface CarouselItemProps extends HTMLAttributes<HTMLDivElement> {
   ref?: Ref<HTMLDivElement>;
 }
 
-/**
- * One card, filling the track so exactly one is in view per slide. Width lives
- * here rather than on the track, so `className` can override it for a gallery
- * that shows a peek of the next card.
- */
+/** One slide. The width lives here so a gallery can peek at the next card. */
 export function CarouselItem({ children, className, ref, ...props }: CarouselItemProps) {
   return (
     <div
@@ -105,7 +96,7 @@ export function Carousel({
     const track = trackRef.current;
     if (!track) return;
 
-    // 1px of slack: scrollLeft is fractional on hi-DPI displays, so an exact
+    // 1px of slack: scrollLeft is fractional on hi-DPI screens, so an exact
     // comparison leaves the end arrow enabled on a fully scrolled track.
     const offset = inlineScrollOffset(track.scrollLeft, direction);
     const start = offset <= 1;
@@ -117,9 +108,8 @@ export function Carousel({
     if (all.length === 0) return;
 
     // At the far end the last cards share the viewport, so the final card can
-    // never reach the start edge and "nearest" would settle on the one before
-    // it — leaving the last dot permanently unlit and making a click on it
-    // look broken. The ends are therefore pinned rather than measured.
+    // never reach the start edge and "nearest" settles on the one before it.
+    // Pin the ends instead, so the last dot lights up and is clickable.
     if (end) {
       setActive(all.length - 1);
       return;
@@ -132,7 +122,9 @@ export function Carousel({
     let nearest = 0;
     let shortest = Number.POSITIVE_INFINITY;
     all.forEach((item, index) => {
-      const distance = Math.abs(scrollOffsetForItem(track.getBoundingClientRect(), item.getBoundingClientRect(), 0, direction, align));
+      const distance = Math.abs(
+        scrollOffsetForItem(track.getBoundingClientRect(), item.getBoundingClientRect(), 0, direction, align),
+      );
       if (distance < shortest) {
         shortest = distance;
         nearest = index;
@@ -144,9 +136,8 @@ export function Carousel({
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
-
-    // ResizeObserver fires once on observe, which is what takes the first
-    // measurement — no synchronous setState in the effect body.
+    // ResizeObserver fires once on observe: that is the first measurement,
+    // so there is no synchronous setState in the effect body.
     const observer = new ResizeObserver(measure);
     observer.observe(track);
     track.addEventListener("scroll", measure, { passive: true });
@@ -160,10 +151,15 @@ export function Carousel({
     const track = trackRef.current;
     const target = items()[Math.max(0, Math.min(index, count - 1))];
     if (!track || !target) return;
-    // `matchMedia` rather than a hook: this runs on click, so reading the
-    // preference at that moment is both current and cheap.
+    // matchMedia at click time is current and cheap.
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const left = scrollOffsetForItem(track.getBoundingClientRect(), target.getBoundingClientRect(), track.scrollLeft, direction, align);
+    const left = scrollOffsetForItem(
+      track.getBoundingClientRect(),
+      target.getBoundingClientRect(),
+      track.scrollLeft,
+      direction,
+      align,
+    );
     track.scrollTo({ left, behavior: reduce ? "auto" : "smooth" });
   };
 
@@ -195,10 +191,8 @@ export function Carousel({
         </div>
       ) : null}
 
-      {/* `tabIndex` makes the track focusable so it can be scrolled with the
-          arrow keys, which is the browser's own behaviour once it has focus.
-          The scrollbar is hidden inline rather than through a global class, so
-          the component stays self-contained. */}
+      {/* Focusable track: once focused the browser's own arrow keys scroll it.
+          The scrollbar is hidden inline so the component is self-contained. */}
       <div
         ref={trackRef}
         tabIndex={0}
@@ -210,8 +204,6 @@ export function Carousel({
         )}
         style={{ gap }}
       >
-        {/* The position label is applied here so callers never have to
-            hand-number their own slides. */}
         {Children.map(children, (child, index) =>
           isValidElement<CarouselItemProps>(child)
             ? cloneElement(child, { "aria-label": `${index + 1} of ${count}` })

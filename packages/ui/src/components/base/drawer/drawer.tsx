@@ -11,14 +11,14 @@ import {
   ModalTrigger,
 } from "@workspace/ui/components/base/modal/modal";
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
-import { cx, sortCx } from "@workspace/ui/utils/cx";
+import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Drawer — a panel that slides in from an edge of the screen over a dimmed
- * page. It is Modal's sibling on the same React Aria ModalOverlay, so focus
- * is trapped and returns to the trigger, the page stops scrolling, and
- * Escape or a press on the backdrop closes it. The header, body, footer,
- * and trigger are Modal's, re-exported under Drawer names.
+ * A panel that slides in from an edge over a dimmed page. It is Modal's
+ * sibling on the same React Aria ModalOverlay, so focus is trapped and returns
+ * to the trigger, the page stops scrolling, and Escape or the backdrop closes
+ * it. Header, body, footer and trigger are Modal's, re-exported under Drawer
+ * names.
  *
  *   <DrawerTrigger>
  *     <Button>Filters</Button>
@@ -33,74 +33,71 @@ import { cx, sortCx } from "@workspace/ui/utils/cx";
  *     </Drawer>
  *   </DrawerTrigger>
  *
- * The panel floats 12px inside the viewport (8px on phones) at radius/3xl,
- * the same surface as Modal and the floating sidebar. `start` and `end`
- * follow the reading direction, so an end drawer opens from the left in RTL.
+ * The panel floats 12px inside the viewport (8px on phones), matching Modal's
+ * surface. `start` and `end` follow reading direction: an end drawer opens on
+ * the left in RTL.
  *
- * Motion: the panel slides in from past its edge and sharpens from a 4px
- * blur over 300ms on the iOS sheet curve (Modal's timing), and slides back
- * out the same way; the black/40 backdrop fades with it. Reduced motion
- * swaps the slide for a fade.
+ * Motion: the panel slides in from past its edge over 300ms on the iOS sheet
+ * curve while the backdrop fades; reduced motion keeps a plain fade.
  */
 
 export type DrawerPlacement = "start" | "end" | "top" | "bottom";
 export type DrawerSize = "sm" | "md" | "lg";
 
-const styles = sortCx({
-  overlay: "group/drawer fixed inset-x-0 top-0 z-100 flex h-(--visual-viewport-height) p-2 sm:p-3",
-  backdrop: [
-    "absolute inset-0 bg-black/40",
-    "transition-opacity duration-300 ease-out",
-    "group-data-[entering]/drawer:opacity-0 group-data-[exiting]/drawer:opacity-0",
-  ].join(" "),
-  modal: [
-    "relative flex w-full flex-col outline-none",
-    "transform-gpu transition-[translate,filter,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
-    "motion-safe:data-[entering]:blur-[4px] motion-safe:data-[exiting]:blur-[4px]",
-    "motion-reduce:data-[entering]:opacity-0 motion-reduce:data-[exiting]:opacity-0",
-  ].join(" "),
-  dialog: "flex-1",
-  // Each panel starts 24px past its edge (the 12px inset plus its shadow),
-  // so no sliver of it shows before it moves. Literal per edge and direction
-  // so Tailwind can see every class.
-  placement: {
-    end: {
-      overlay: "justify-end",
-      modal: [
-        "h-full",
-        "motion-safe:ltr:data-[entering]:translate-x-[calc(100%+24px)] motion-safe:ltr:data-[exiting]:translate-x-[calc(100%+24px)]",
-        "motion-safe:rtl:data-[entering]:-translate-x-[calc(100%+24px)] motion-safe:rtl:data-[exiting]:-translate-x-[calc(100%+24px)]",
-      ].join(" "),
-    },
-    start: {
-      overlay: "justify-start",
-      modal: [
-        "h-full",
-        "motion-safe:ltr:data-[entering]:-translate-x-[calc(100%+24px)] motion-safe:ltr:data-[exiting]:-translate-x-[calc(100%+24px)]",
-        "motion-safe:rtl:data-[entering]:translate-x-[calc(100%+24px)] motion-safe:rtl:data-[exiting]:translate-x-[calc(100%+24px)]",
-      ].join(" "),
-    },
-    bottom: {
-      overlay: "items-end",
-      modal: "max-h-[85%] motion-safe:data-[entering]:translate-y-[calc(100%+24px)] motion-safe:data-[exiting]:translate-y-[calc(100%+24px)]",
-    },
-    top: {
-      overlay: "items-start",
-      modal: "max-h-[85%] motion-safe:data-[entering]:-translate-y-[calc(100%+24px)] motion-safe:data-[exiting]:-translate-y-[calc(100%+24px)]",
-    },
+const overlayClass = "group/drawer fixed inset-x-0 top-0 z-100 flex h-(--visual-viewport-height) p-2 sm:p-3";
+
+const backdropClass = [
+  "absolute inset-0 bg-neutral-950/40",
+  "transition-opacity duration-300 ease-out",
+  "group-data-[entering]/drawer:opacity-0 group-data-[exiting]/drawer:opacity-0",
+].join(" ");
+
+const modalClass = [
+  "relative flex w-full flex-col outline-none",
+  "transform-gpu transition-[translate,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+  "motion-reduce:data-[entering]:opacity-0 motion-reduce:data-[exiting]:opacity-0",
+].join(" ");
+
+const placementClass = {
+  end: {
+    overlay: "justify-end",
+    modal: [
+      "h-full",
+      "motion-safe:ltr:data-[entering]:translate-x-[calc(100%+24px)] motion-safe:ltr:data-[exiting]:translate-x-[calc(100%+24px)]",
+      "motion-safe:rtl:data-[entering]:-translate-x-[calc(100%+24px)] motion-safe:rtl:data-[exiting]:-translate-x-[calc(100%+24px)]",
+    ].join(" "),
   },
-  // Side drawers only; top and bottom drawers span the screen.
-  size: {
-    sm: "max-w-[320px]",
-    md: "max-w-[400px]",
-    lg: "max-w-[600px]",
+  start: {
+    overlay: "justify-start",
+    modal: [
+      "h-full",
+      "motion-safe:ltr:data-[entering]:-translate-x-[calc(100%+24px)] motion-safe:ltr:data-[exiting]:-translate-x-[calc(100%+24px)]",
+      "motion-safe:rtl:data-[entering]:translate-x-[calc(100%+24px)] motion-safe:rtl:data-[exiting]:translate-x-[calc(100%+24px)]",
+    ].join(" "),
   },
-});
+  bottom: {
+    overlay: "items-end",
+    modal:
+      "max-h-[85%] motion-safe:data-[entering]:translate-y-[calc(100%+24px)] motion-safe:data-[exiting]:translate-y-[calc(100%+24px)]",
+  },
+  top: {
+    overlay: "items-start",
+    modal:
+      "max-h-[85%] motion-safe:data-[entering]:-translate-y-[calc(100%+24px)] motion-safe:data-[exiting]:-translate-y-[calc(100%+24px)]",
+  },
+} as const;
+
+// Side drawers only; top and bottom span the screen.
+const sizeClass: Record<DrawerSize, string> = {
+  sm: "max-w-[320px]",
+  md: "max-w-[400px]",
+  lg: "max-w-[600px]",
+};
 
 export interface DrawerProps extends Omit<ModalOverlayProps, "children" | "className" | "style"> {
-  /** The edge the panel slides in from. `start` and `end` follow the reading direction. */
+  /** The edge the panel enters from. `start`/`end` follow reading direction. */
   placement?: DrawerPlacement;
-  /** Width of a start or end drawer: 320, 400 (default), or 600px. */
+  /** Width of a side drawer: 320, 400 (default) or 600px. */
   size?: DrawerSize;
   /** Accessible name when the content has no DrawerHeader title. */
   "aria-label"?: string;
@@ -122,7 +119,7 @@ export function Drawer({
   ...props
 }: DrawerProps) {
   const direction = useDirection();
-  const edge = styles.placement[placement];
+  const edge = placementClass[placement];
   const side = placement === "start" || placement === "end";
 
   return (
@@ -130,11 +127,11 @@ export function Drawer({
       {...props}
       dir={direction}
       isDismissable={isDismissable}
-      className={cx(styles.overlay, edge.overlay, overlayClassName)}
+      className={cx(overlayClass, edge.overlay, overlayClassName)}
     >
-      <div aria-hidden className={styles.backdrop} />
-      <AriaModal className={cx(styles.modal, edge.modal, side && styles.size[size])}>
-        <ModalDialog aria-label={ariaLabel} className={cx(styles.dialog, className)}>
+      <div aria-hidden className={backdropClass} />
+      <AriaModal className={cx(modalClass, edge.modal, side && sizeClass[size])}>
+        <ModalDialog aria-label={ariaLabel} className={cx("flex-1", className)}>
           {children}
         </ModalDialog>
       </AriaModal>

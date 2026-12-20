@@ -15,20 +15,17 @@ import { Label } from "@workspace/ui/components/base/input/label";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Time field — a time of day typed segment by segment: a meeting start, an
- * opening hour, a reminder.
+ * A time of day typed segment by segment: a meeting start, an opening hour,
+ * a reminder.
  *
  *   <TimeField label="Starts at" defaultValue={new Time(9, 30)} />
  *   <TimeField label="Alarm" hourCycle={24} granularity="second" />
  *
- * Input's field (surface, hover and focus rings, invalid and disabled
- * states, two sizes) with a clock icon. Built on React Aria's TimeField:
- * the hour, minute and AM/PM segments follow the locale's format and hour
- * cycle, typing fills a segment and moves on, Up and Down change the focused
- * segment, and a value outside `minValue` and `maxValue` marks the field
- * invalid. The focused segment fills with the accent colour.
- *
- * Values are `Time` objects from @internationalized/date.
+ * Input's shell with a clock icon. React Aria follows the locale's segment
+ * order and hour cycle, moves between segments as they fill, steps the focused
+ * segment with Up/Down, and marks out-of-range values invalid. The focused
+ * segment fills with the accent colour. Values are `Time` objects from
+ * @internationalized/date.
  */
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -36,7 +33,6 @@ type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean
 export interface TimeFieldProps<T extends TimeValue> extends Omit<AriaTimeFieldProps<T>, "className" | "children"> {
   label?: ReactNode;
   hint?: ReactNode;
-  /** Show an info icon next to the label. */
   tooltip?: boolean | string;
   /** 36px (default) or 32px. */
   size?: InputSize;
@@ -46,10 +42,10 @@ export interface TimeFieldProps<T extends TimeValue> extends Omit<AriaTimeFieldP
   fieldClassName?: string;
 }
 
-const SEGMENT = [
+const segmentClass = [
   "rounded-md px-0.5 text-body-regular text-text-primary tabular-nums caret-transparent outline-none",
   "transition-colors duration-100 ease-out",
-  "data-[placeholder]:text-text-tertiary",
+  "data-[placeholder]:text-text-placeholder",
   "data-[type=literal]:px-0 data-[type=literal]:text-text-tertiary",
   "data-[focused]:bg-accent-500 data-[focused]:text-white",
   "data-[disabled]:text-input-disabled-text",
@@ -79,20 +75,18 @@ export function TimeField<T extends TimeValue>({
               className={(state) =>
                 cx(
                   inputFieldClassName(state, size),
-                  // Inline, not flex: React Aria wraps the digits in bidi
-                  // isolates, which only order inline content, so RTL times
-                  // keep reading 9:00 rather than 00:9.
-                  // The shell's own line height sets the line box, so it
-                  // takes the segments' text style to stay 36px tall.
+                  // Inline, not flex: React Aria wraps digits in bidi isolates
+                  // that only order inline content, so RTL times keep reading
+                  // 9:00 rather than 00:9. The segments carry the text style
+                  // so the shell keeps its 36px line box.
                   "peer block cursor-text whitespace-nowrap text-body-regular",
-                  // Line the first segment up with Input's text: after the
-                  // icon at 34px, or at 12px without one.
+                  // Line the first segment up with Input's text.
                   Icon ? "ps-[34px]" : "ps-3",
                   fieldClassName,
                 )
               }
             >
-              {(segment) => <AriaDateSegment segment={segment} className={SEGMENT} />}
+              {(segment) => <AriaDateSegment segment={segment} className={segmentClass} />}
             </AriaDateInput>
             {Icon ? (
               <Icon

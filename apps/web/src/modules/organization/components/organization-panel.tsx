@@ -7,6 +7,7 @@ import { RiAddLine, RiBuilding2Line } from "@/lib/icons";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
@@ -167,19 +168,16 @@ export function OrganizationPanel() {
             <Modal size="sm" aria-label="Create department">
               <ModalHeader title="Create department" description="Departments belong to a company." />
               <ModalBody className="flex flex-col gap-4 py-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-body-2-medium text-text-secondary">Company</span>
-                  <select
-                    className="h-9 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-body-2-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                    value={departmentCompany}
-                    onChange={(e) => setDepartmentCompany(e.target.value)}
-                  >
-                    <option value="">Select a company</option>
-                    {companyList.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                </label>
+                <Select
+                  label="Company"
+                  placeholder="Select a company"
+                  selectedKey={departmentCompany || null}
+                  onSelectionChange={(key) => setDepartmentCompany(key ? String(key) : "")}
+                >
+                  {companyList.map((c) => (
+                    <SelectItem key={c.id} id={c.id}>{c.name}</SelectItem>
+                  ))}
+                </Select>
                 <Input label="Department name" isRequired value={departmentName} onChange={setDepartmentName} />
                 <Input
                   label="Code"

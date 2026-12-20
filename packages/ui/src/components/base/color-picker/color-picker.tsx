@@ -15,38 +15,32 @@ import {
 import type { ColorPickerProps as AriaColorPickerProps } from "react-aria-components";
 import { Popover, PopoverTrigger } from "@workspace/ui/components/base/popover/popover";
 import type { PopoverProps } from "@workspace/ui/components/base/popover/popover";
-import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Color picker — choose a colour by eye or by hex: a brand colour, a label,
- * a chart series.
+ * Pick a colour by eye or by hex: a brand colour, a label, a chart series.
  *
  *   <ColorPicker value={color} onChange={setColor} />
  *   <ColorWell aria-label="Brand color" value={color} onChange={setColor} />
  *
- * Promoted from the theme customizer's picker, with its look: a
- * saturation and brightness field and a hue rail, both with the slider's
- * white embossed thumb, and a hex row on the input's tertiary surface.
- * `showAlpha` adds an opacity rail over a checkerboard, and `swatches` adds
- * a row of presets. `ColorWell` is a round swatch that opens the same
- * editor in a popover.
+ * A saturation/brightness field and a hue rail - both with the slider's white
+ * embossed thumb - plus a hex row on the tertiary surface. `showAlpha` adds an
+ * opacity rail over a checkerboard and `swatches` a row of presets. `ColorWell`
+ * is a round swatch that opens the same editor in a popover.
  *
- * Built on React Aria's color components, so the colour is kept in HSB
- * while you drag (its hue survives a trip through grey), each control is
- * reachable by keyboard (arrows nudge, Shift or Page keys take bigger
- * steps), and the hex field takes any CSS colour and commits on Enter or
- * blur. Values are hex strings or React Aria `Color` objects.
+ * React Aria keeps the colour in HSB while dragging (its hue survives a trip
+ * through grey), every control is keyboard reachable (arrows nudge, Shift and
+ * Page keys take bigger steps), and the hex field accepts any CSS colour and
+ * commits on Enter or blur.
  */
 
-/** The slider's white embossed thumb, filled with the colour under it. */
 const THUMB = [
   "size-4 rounded-full border border-white shadow-[0_2px_4px_rgb(0_0_0/0.18),inset_0_0_0_1px_rgb(0_0_0/0.06)]",
   "transition-[scale] duration-150 ease-out data-[dragging]:scale-110",
   "data-[focus-visible]:ring-2 data-[focus-visible]:ring-border-focus-ring data-[focus-visible]:ring-offset-2",
 ].join(" ");
 
-/** The inset hairline that keeps light colours from melting into the page. */
+/** Inset hairline so light colours don't melt into the page. */
 const HAIRLINE = "pointer-events-none absolute inset-0 shadow-[inset_0_0_0_1px_rgb(0_0_0/0.06)]";
 
 const CHECKERBOARD =
@@ -60,8 +54,6 @@ interface EditorProps {
 
 /** The controls, bound to the nearest React Aria ColorPicker. */
 function Editor({ showAlpha = false, swatches, className }: EditorProps) {
-  const localize = useTemplateCopy();
-
   return (
     <div className={cx("flex w-[228px] max-w-full flex-col gap-2.5", className)}>
       <AriaColorArea
@@ -94,21 +86,21 @@ function Editor({ showAlpha = false, swatches, className }: EditorProps) {
 
       <div className="flex items-center gap-2">
         <AriaColorSwatch className="relative size-8 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.06)]" />
-        <AriaColorField aria-label={localize("Hex color")} className="min-w-0 flex-1">
+        <AriaColorField aria-label="Hex color" className="min-w-0 flex-1">
           <AriaInput
             dir="ltr"
             spellCheck={false}
             onKeyDown={(event) => {
-              // React Aria commits the field on blur only; Enter commits it
-              // too, and focus stays in the field.
+              // React Aria commits the field on blur only; Enter commits too
+              // and keeps focus in the field.
               if (event.key !== "Enter") return;
               const input = event.currentTarget;
               input.blur();
               input.focus();
             }}
             className={cx(
-              "h-8 w-full min-w-0 rounded-2lg bg-background-tertiary-default px-2.5 font-mono text-[13px] text-text-primary uppercase",
-              "outline-none ring-2 ring-transparent ring-inset transition-[background-color,box-shadow] duration-150 ease",
+              "h-8 w-full min-w-0 rounded-2lg bg-background-tertiary-default px-2.5 font-mono text-[13px] uppercase text-text-primary",
+              "outline-none ring-2 ring-inset ring-transparent transition-[background-color,box-shadow] duration-150 ease",
               "focus:bg-background-primary-default focus:ring-border-focus-ring",
             )}
           />
@@ -116,7 +108,7 @@ function Editor({ showAlpha = false, swatches, className }: EditorProps) {
       </div>
 
       {swatches?.length ? (
-        <AriaColorSwatchPicker aria-label={localize("Presets")} className="grid grid-cols-7 gap-1.5 pt-0.5">
+        <AriaColorSwatchPicker aria-label="Presets" className="grid grid-cols-7 gap-1.5 pt-0.5">
           {swatches.map((swatch) => (
             <AriaColorSwatchPickerItem
               key={swatch}
@@ -127,7 +119,7 @@ function Editor({ showAlpha = false, swatches, className }: EditorProps) {
               )}
             >
               <AriaColorSwatch className="size-full rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)]" />
-              {/* Selected: a white ring inside a dark hairline reads on any colour. */}
+              {/* Selected: white ring inside a dark hairline reads on any colour. */}
               <span
                 aria-hidden
                 className="pointer-events-none absolute inset-0 rounded-full opacity-0 shadow-[inset_0_0_0_2px_#fff,inset_0_0_0_3px_rgb(0_0_0/0.25)] transition-opacity duration-150 group-data-[selected]/swatch:opacity-100"
@@ -143,7 +135,7 @@ function Editor({ showAlpha = false, swatches, className }: EditorProps) {
 export interface ColorPickerProps extends Omit<AriaColorPickerProps, "children"> {
   /** Add an opacity rail. Default false. */
   showAlpha?: boolean;
-  /** Preset colours, as CSS colour strings, in a row under the editor. */
+  /** Preset colours, as CSS colour strings, under the editor. */
   swatches?: string[];
   /** Classes on the editor, e.g. a width. Default 228px. */
   className?: string;
@@ -176,15 +168,12 @@ export function ColorWell({
   wellClassName,
   ...props
 }: ColorWellProps) {
-  const localize = useTemplateCopy();
-  const label = localize(ariaLabel);
-
   return (
     <AriaColorPicker {...props}>
       <PopoverTrigger>
         <button
           type="button"
-          aria-label={label}
+          aria-label={ariaLabel}
           className={cx(
             "relative size-8 shrink-0 cursor-pointer rounded-full outline-none transition-[scale] duration-150 ease-out hover:scale-110",
             "focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2",
@@ -193,7 +182,7 @@ export function ColorWell({
         >
           <AriaColorSwatch className="size-full rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)]" />
         </button>
-        <Popover aria-label={label} placement={placement} className="w-[248px] rounded-3xl" dialogClassName="p-1">
+        <Popover aria-label={ariaLabel} placement={placement} className="w-[248px] rounded-3xl" dialogClassName="p-1">
           <Editor showAlpha={showAlpha} swatches={swatches} className={cx("w-full", className)} />
         </Popover>
       </PopoverTrigger>

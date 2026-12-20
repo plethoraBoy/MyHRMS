@@ -1,12 +1,16 @@
-/** Native horizontal scrolling starts at 0 in both directions. RTL offsets
- * become negative in modern browsers; return distance from inline-start.
+/**
+ * Native horizontal scrolling starts at 0 in both directions; RTL offsets
+ * become negative in modern browsers. Return distance from the inline start,
+ * so callers can reason in reading order.
  */
 export function inlineScrollOffset(scrollLeft: number, direction: "ltr" | "rtl"): number {
   return Math.max(0, direction === "rtl" ? -scrollLeft : scrollLeft);
 }
 
-/** Convert physical viewport geometry to the scroll offset that aligns a card.
- * Geometry stays physical, so variable widths and RTL need no offsetLeft math.
+/**
+ * Convert physical viewport geometry into the scroll offset that aligns an
+ * item. Geometry stays physical, so variable widths and RTL need no
+ * offsetLeft math.
  */
 export function scrollOffsetForItem(
   track: { left: number; right: number; width: number },

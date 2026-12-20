@@ -1,14 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import {
-  Button as AriaButton,
-  Dialog,
-  DialogTrigger,
-  Popover,
-  RangeCalendar,
-  useLocale,
-} from "react-aria-components";
+import { useMemo, useState } from "react";
+import { RangeCalendar, useLocale } from "react-aria-components";
 import {
   CalendarDate,
   endOfMonth,
@@ -22,7 +15,7 @@ import {
 import { RiCalendarLine } from "@remixicon/react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@workspace/ui/components/base/buttons/button";
-import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
+import { Popover, PopoverTrigger } from "@workspace/ui/components/base/popover/popover";
 import {
   DateChipInput,
   MonthPanel,
@@ -30,39 +23,14 @@ import {
   popoverClassName,
   triggerButtonClassName,
 } from "@workspace/ui/components/base/date-picker/shared";
+import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
 import { cx } from "@workspace/ui/utils/cx";
-import { useDismissOnOutsidePress, useTriggerToggle } from "@workspace/ui/utils/use-dismiss-on-outside-press";
 
 /**
- * Figma source: Board UI → "Calendar" (node 3871:5738).
- *
- * A dual-month date range picker: trigger button opens a popover with a
- * quick-select sidebar, two adjacent months (react-aria's
- * `visibleDuration={{ months: 2 }}`), and a footer with read-only date chips,
- * a "N days selected" pill, and Cancel/Apply.
- *
- * Two deliberate departures from the raw Figma frame:
- *  - The prev/next chevrons in Figma appear on *both* sides of *both* month
- *    headers (4 total), pre-rotated generic vector exports. A dual-month
- *    calendar only has one navigation state (the two months always stay
- *    adjacent), so only the outer two chevrons (prev on month 1, next on
- *    month 2) are wired up; the inner two slots are kept as invisible
- *    spacers rather than dead click targets, preserving Figma's header
- *    spacing without fake buttons.
- *  - The connecting range background (Figma: one hardcoded `bg-blue-100`
- *    rectangle sized for the one example range shown) is generalized into a
- *    per-cell layered background driven by react-aria's `isSelectionStart` /
- *    `isSelectionEnd` state, so any range length/position renders correctly.
- *
- * Colors/radii/spacing (semantic range-selection blues, blue-500/600,
- * radius/2lg/xl/2xl/3xl,
- * shadow-xs, background/secondary/default, background/tertiary/default,
- * border/button/default) are Tailwind v4 defaults or existing semantic
- * tokens — see styles/theme.css.
- *
- * Shared chrome (chevrons, day cell, month panel, editable date chip, trigger
- * + popover surfaces) lives in `./shared` — `DatePicker` (single-month,
- * non-range) reuses the same pieces.
+ * Range picker with a shortcut rail, two adjacent months and a footer that
+ * summarizes the pending range. Nothing is committed until Apply; Cancel (or
+ * dismissing the popover) drops the pending edits and returns to the value the
+ * caller already has.
  */
 
 export interface DateRangeValue {
@@ -83,35 +51,38 @@ export interface DateRangePickerProps {
   placeholder?: string;
 }
 
-function daysInRange(value: DateRangeValue) {
-  const tz = getLocalTimeZone();
-  const ms = value.end.toDate(tz).getTime() - value.start.toDate(tz).getTime();
-  return Math.round(ms / 86_400_000) + 1;
+const DAY_MS = 86_400_000;
+
+/** Inclusive day count, so a single-day range reads as 1. */
+function countDays(value: DateRangeValue) {
+  const zone = getLocalTimeZone();
+  const span = value.end.toDate(zone).getTime() - value.start.toDate(zone).getTime();
+  return Math.round(span / DAY_MS) + 1;
 }
 
-function useQuickSelectPresets() {
+function useShortcutRanges() {
   return useMemo(() => {
     const now = today(getLocalTimeZone());
-    const lastMonth = now.subtract({ months: 1 });
-    const lastYear = now.subtract({ years: 1 });
+    const previousMonth = now.subtract({ months: 1 });
+    const previousYear = now.subtract({ years: 1 });
     return [
       { label: "Today", range: { start: now, end: now } },
       { label: "Yesterday", range: { start: now.subtract({ days: 1 }), end: now.subtract({ days: 1 }) } },
       { label: "Last week", range: { start: now.subtract({ days: 7 }), end: now.subtract({ days: 1 }) } },
       { label: "This month", range: { start: startOfMonth(now), end: endOfMonth(now) } },
-      { label: "Last month", range: { start: startOfMonth(lastMonth), end: endOfMonth(lastMonth) } },
+      { label: "Last month", range: { start: startOfMonth(previousMonth), end: endOfMonth(previousMonth) } },
       { label: "This year", range: { start: startOfYear(now), end: endOfYear(now) } },
-      { label: "Last year", range: { start: startOfYear(lastYear), end: endOfYear(lastYear) } },
+      { label: "Last year", range: { start: startOfYear(previousYear), end: endOfYear(previousYear) } },
       { label: "All time", range: { start: now.subtract({ years: 10 }), end: now } },
     ];
   }, []);
 }
 
-function isPresetActive(value: DateRangeValue | null, range: DateRangeValue) {
+function matchesRange(value: DateRangeValue | null, range: DateRangeValue) {
   return !!value && isSameDay(value.start, range.start) && isSameDay(value.end, range.end);
 }
 
-function QuickSelect({
+function ShortcutRail({
   value,
   onSelect,
 }: {
@@ -119,30 +90,30 @@ function QuickSelect({
   onSelect: (range: DateRangeValue) => void;
 }) {
   const localize = useTemplateCopy();
-  const presets = useQuickSelectPresets();
+  const shortcuts = useShortcutRanges();
 
-  return localize((
+  return localize(
     <div className="flex w-[118px] shrink-0 flex-col gap-1.5">
-      {presets.map((preset) => (
+      {shortcuts.map((shortcut) => (
         <button
-          key={preset.label}
+          key={shortcut.label}
           type="button"
-          onClick={() => onSelect(preset.range)}
+          onClick={() => onSelect(shortcut.range)}
           className={cx(
             "w-full cursor-pointer rounded-2lg px-2 py-1.5 text-start text-body-medium text-text-primary transition-colors duration-150 ease",
-            isPresetActive(value, preset.range)
+            matchesRange(value, shortcut.range)
               ? "bg-background-tertiary-default"
               : "hover:bg-background-secondary-hover",
           )}
         >
-          {preset.label}
+          {shortcut.label}
         </button>
       ))}
-    </div>
-  ));
+    </div>,
+  );
 }
 
-function Footer({
+function RangeFooter({
   value,
   onChange,
   onCancel,
@@ -154,7 +125,9 @@ function Footer({
   onApply: () => void;
 }) {
   const localize = useTemplateCopy();
-  return localize((
+  const dayCount = value ? countDays(value) : 0;
+
+  return localize(
     <div className="flex items-center justify-between pt-3 pe-4">
       <div className="flex items-center gap-2.5">
         <AnimatePresence>
@@ -185,7 +158,7 @@ function Footer({
                 />
               </div>
               <span className="rounded-xl bg-background-tertiary-default px-2 py-2 text-body-medium text-text-secondary">
-                {`${daysInRange(value)} day${daysInRange(value) === 1 ? "" : "s"} selected`}
+                {`${dayCount} day${dayCount === 1 ? "" : "s"} selected`}
               </span>
             </motion.div>
           )}
@@ -199,8 +172,8 @@ function Footer({
           Apply
         </Button>
       </div>
-    </div>
-  ));
+    </div>,
+  );
 }
 
 export function DateRangePicker({
@@ -218,7 +191,6 @@ export function DateRangePicker({
   const isControlled = value !== undefined;
   const [internalValue, setInternalValue] = useState<DateRangeValue | null>(defaultValue);
   const committedValue = isControlled ? (value ?? null) : internalValue;
-
   const [pendingValue, setPendingValue] = useState<DateRangeValue | null>(committedValue);
 
   const commit = (next: DateRangeValue | null) => {
@@ -226,67 +198,61 @@ export function DateRangePicker({
     onChange?.(next);
   };
 
-  const [isOpen, setIsOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLElement>(null);
-  useDismissOnOutsidePress(isOpen, () => setIsOpen(false), [triggerRef, popoverRef]);
-  // Pressing the trigger while open closes the popover instead of reopening
-  const allowOpenChange = useTriggerToggle(isOpen, triggerRef);
-
-  return localize((
-    <DialogTrigger
-      isOpen={isOpen}
+  return localize(
+    <PopoverTrigger
       onOpenChange={(open) => {
-        if (!allowOpenChange(open)) return;
+        // Start every session from the committed range, never a stale draft.
         if (open) setPendingValue(committedValue);
-        setIsOpen(open);
       }}
     >
-      <AriaButton ref={triggerRef} isDisabled={isDisabled} className={cx(triggerButtonClassName, className)}>
+      <button type="button" disabled={isDisabled} className={cx(triggerButtonClassName, className)}>
         <RiCalendarLine className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />
-        <span className="flex items-center justify-center whitespace-nowrap px-1 text-body-medium text-text-primary">
-          {committedValue ? `${formatTriggerDate(committedValue.start, locale)} - ${formatTriggerDate(committedValue.end, locale)}` : placeholder}
+        <span className="whitespace-nowrap px-1 text-body-medium text-text-primary">
+          {committedValue
+            ? `${formatTriggerDate(committedValue.start, locale)} - ${formatTriggerDate(committedValue.end, locale)}`
+            : placeholder}
         </span>
-      </AriaButton>
-      <Popover ref={popoverRef} offset={4} placement="bottom end" isNonModal className={cx(popoverClassName, calendarClassName)}>
-        <Dialog aria-label={ariaLabel} className="outline-none">
-          {({ close }) => (
-            <RangeCalendar
-              aria-label={ariaLabel}
-              visibleDuration={{ months: 2 }}
-              value={pendingValue}
-              onChange={setPendingValue}
-            >
-              <div className="flex gap-3">
-                <div className="pt-4 ps-4">
-                  <QuickSelect
-                    value={pendingValue}
-                    onSelect={(range) => setPendingValue(range)}
-                  />
-                </div>
-                <div className="flex flex-col pt-2 pe-2 pb-3">
-                  <div className="flex gap-2">
-                    <MonthPanel offset={0} showPrev />
-                    <MonthPanel offset={1} showNext />
-                  </div>
-                  <Footer
-                    value={pendingValue}
-                    onChange={setPendingValue}
-                    onCancel={() => {
-                      setPendingValue(committedValue);
-                      close();
-                    }}
-                    onApply={() => {
-                      commit(pendingValue);
-                      close();
-                    }}
-                  />
-                </div>
+      </button>
+      <Popover
+        aria-label={ariaLabel}
+        placement="bottom end"
+        offset={4}
+        className={cx(popoverClassName, "w-auto", calendarClassName)}
+        dialogClassName="overflow-x-auto p-0"
+      >
+        {({ close }) => (
+          <RangeCalendar
+            aria-label={ariaLabel}
+            visibleDuration={{ months: 2 }}
+            value={pendingValue}
+            onChange={setPendingValue}
+          >
+            <div className="flex gap-3">
+              <div className="pt-4 ps-4">
+                <ShortcutRail value={pendingValue} onSelect={setPendingValue} />
               </div>
-            </RangeCalendar>
-          )}
-        </Dialog>
+              <div className="flex flex-col pt-2 pe-2 pb-3">
+                <div className="flex gap-2">
+                  <MonthPanel offset={0} showPrev />
+                  <MonthPanel offset={1} showNext />
+                </div>
+                <RangeFooter
+                  value={pendingValue}
+                  onChange={setPendingValue}
+                  onCancel={() => {
+                    setPendingValue(committedValue);
+                    close();
+                  }}
+                  onApply={() => {
+                    commit(pendingValue);
+                    close();
+                  }}
+                />
+              </div>
+            </div>
+          </RangeCalendar>
+        )}
       </Popover>
-    </DialogTrigger>
-  ));
+    </PopoverTrigger>,
+  );
 }

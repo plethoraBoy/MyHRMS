@@ -16,11 +16,7 @@ export function ChartLegend({ items, onToggle, hidden, className }: ChartLegendP
         const isHidden = hidden?.has(item.key) ?? false;
         const content = (
           <>
-            <span
-              className="size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: item.color }}
-              aria-hidden
-            />
+            <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} aria-hidden />
             <span className="truncate">{item.label}</span>
             {item.value !== undefined && (
               <span className="text-text-tertiary tabular-nums">{item.value}</span>

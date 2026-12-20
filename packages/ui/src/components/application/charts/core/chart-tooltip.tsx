@@ -45,7 +45,7 @@ export function ChartTooltipRow({
 
 /**
  * Shared tooltip surface for Recharts. Charts pass it as `content`, so every
- * hover card in the system has the same spacing, type scale and color dots.
+ * hover card in the system keeps the same spacing, type scale and color dots.
  */
 export function ChartTooltip({
   active,

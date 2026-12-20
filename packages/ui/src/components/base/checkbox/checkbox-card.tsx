@@ -7,42 +7,25 @@ import { cx } from "@workspace/ui/utils/cx";
 import { CheckboxGlyph } from "./checkbox-glyph";
 
 /**
- * Figma source: Board UI → Checkbox items (node 3793:2966).
- *
- * Selectable card: title + description on the left, checkbox on the right.
- *   card    radius/2lg (10px), 1px border/button/default, pl 16 pr 20 py 12
- *   hover   bg background/primary/hover (#f7f7f7)
- *   title   Body 1/Medium, text/primary
- *   desc    Body 1/Regular, text/secondary
- *
- * The whole card toggles the checkbox (react-aria Checkbox renders the label),
- * so a click anywhere flips the state.
+ * Selectable card: title + description on one side, checkbox on the other.
+ * The whole card is the checkbox's label, so a click anywhere toggles it.
  */
-
 export interface CheckboxCardProps extends Omit<AriaCheckboxProps, "children"> {
   title: ReactNode;
   description?: ReactNode;
   ref?: Ref<HTMLLabelElement>;
 }
 
-export function CheckboxCard({
-  className,
-  title,
-  description,
-  ref,
-  ...props
-}: CheckboxCardProps) {
+export function CheckboxCard({ className, title, description, ref, ...props }: CheckboxCardProps) {
   return (
     <AriaCheckbox
       ref={ref}
       {...props}
       className={(state) =>
         cx(
-          "group flex w-full items-center justify-between gap-3 rounded-2lg border border-border-button-default py-3 pe-5 ps-4 select-none",
+          "group flex w-full select-none items-center justify-between gap-3 rounded-2lg border border-border-button-default py-3 pe-5 ps-4",
           "transition-colors duration-150 ease",
-          state.isHovered && !state.isDisabled
-            ? "bg-background-primary-hover"
-            : "bg-background-primary-default",
+          state.isHovered && !state.isDisabled ? "bg-background-primary-hover" : "bg-background-primary-default",
           state.isDisabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
           typeof className === "function" ? className(state) : className,
         )

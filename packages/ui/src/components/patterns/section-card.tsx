@@ -2,6 +2,10 @@ import type { ReactNode } from "react";
 
 import { cx } from "@workspace/ui/utils/cx";
 
+/**
+ * The standard bordered surface for a titled block of content: header with
+ * optional action, free-form body, optional footer rail.
+ */
 export interface SectionCardProps {
   title?: ReactNode;
   description?: ReactNode;
@@ -12,7 +16,6 @@ export interface SectionCardProps {
   bodyClassName?: string;
 }
 
-/** The standard bordered surface for a titled block of content. */
 export function SectionCard({
   title,
   description,
@@ -25,7 +28,7 @@ export function SectionCard({
   return (
     <section
       className={cx(
-        "overflow-hidden rounded-[28px] border border-border-button-default bg-background-primary-default",
+        "overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default",
         className,
       )}
     >
@@ -33,9 +36,7 @@ export function SectionCard({
         <header className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
           <div className="min-w-0">
             {title && <h2 className="text-title-3-semibold text-text-primary">{title}</h2>}
-            {description && (
-              <p className="mt-1 text-body-2-regular text-text-secondary">{description}</p>
-            )}
+            {description && <p className="mt-1 text-body-2-regular text-text-secondary">{description}</p>}
           </div>
           {action}
         </header>

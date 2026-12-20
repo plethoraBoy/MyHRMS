@@ -13,20 +13,17 @@ import type { TableProps as AriaTableProps } from "react-aria-components";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Table primitive — built on react-aria-components `Table` for semantic markup,
- * keyboard navigation, row selection and sortable columns.
+ * Table primitive on React Aria: semantic markup, keyboard navigation, row
+ * selection and sortable columns for free.
  *
- * React Aria's `Column`, `Row`, `Cell`, `TableHeader` and `TableBody` are
- * *collection* components: React Aria introspects them at build time, so they
- * can't be wrapped in custom components without losing that behaviour. We
- * therefore re-export them as-is and apply BoardUI styling through scoped CSS
- * keyed on `.bui-table` (see styles/globals.css). Only the root `<Table>` is
- * wrapped — to add the scroll container and the size flag.
+ * React Aria reads its collection components (Header/Body/Column/Row/Cell) at
+ * build time, so wrapping them would break the collection. They are therefore
+ * re-exported untouched and styled through the scoped `.data-table` recipe in
+ * styles/globals.css. Only the root is wrapped, to add the horizontal scroll
+ * container and the size flag.
  *
- * Sizes: `md` (h-16 rows) and `sm` (h-12 rows), set once via `data-size`.
- *
- * Pair with @tanstack/react-table when you need sorting / filtering /
- * pagination logic (see the advanced Data Table example).
+ * `md` rows are comfortable for detail pages; `sm` rows suit dense admin
+ * tables. Pair with TanStack Table when a screen needs sorting/filtering logic.
  */
 
 export type TableSize = "sm" | "md";
@@ -45,7 +42,7 @@ export function Table({ size = "md", className, containerClassName, ref, ...prop
       <AriaTable
         ref={ref}
         {...props}
-        className={cx("bui-table", size === "sm" && "bui-table-sm", className)}
+        className={cx("data-table", size === "sm" && "data-table-sm", className)}
       />
     </div>
   );

@@ -29,14 +29,12 @@ import { RiArrowRightSLine, RiCheckLine } from "@remixicon/react";
 import { MENU_ITEM, MENU_ITEM_ACTIVE } from "@workspace/ui/components/base/dropdown/menu-styles";
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
 import { ScrollFade, useScrollFade } from "@workspace/ui/components/foundations/scroll-fade/scroll-fade";
-import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Context menu — the actions for whatever is under the pointer: a file, a
- * row, a message, a spot on a canvas. It opens on right-click, on a long
- * press with touch, and on Shift+F10 or the Menu key while the target has
- * focus.
+ * The actions for whatever is under the pointer: a file, a row, a message, a
+ * canvas spot. Opens on right-click, on touch long-press, and on Shift+F10 or
+ * the Menu key while the target has focus.
  *
  *   <ContextMenuTrigger>
  *     <FileCard … />
@@ -48,38 +46,31 @@ import { cx } from "@workspace/ui/utils/cx";
  *     </ContextMenu>
  *   </ContextMenuTrigger>
  *
- * Promoted from Multi-agent Chat's chat menu, with its compact look: a
- * 14px-radius panel with 4px padding, 32px rows with 20px icons, and the
- * shared menu motion (150ms fade, scale 0.95, 2px blur) grown from the
- * pointer. The menu's corner sits at the pointer, towards the reading
- * direction, and flips or shifts to stay on screen.
- *
- * Built on React Aria's Menu in a non-modal popover, so arrows, typeahead,
- * submenus (Right and Left, mirrored in RTL), Escape and focus return come
- * from React Aria. Like the browser's own menu, it closes on a press outside
- * or when the page scrolls. With nested triggers the innermost one wins, and
- * `isDisabled` lets the browser's menu through.
+ * A compact panel grown from the pointer, anchored at it and allowed to flip
+ * or shift to stay on screen. React Aria's Menu provides arrows, typeahead,
+ * submenus (mirrored in RTL), Escape and focus return. Like the browser's own
+ * menu it closes on an outside press or a scroll. Nested triggers: the
+ * innermost wins, and `isDisabled` lets the browser menu through.
  */
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
 
-/** How long a touch rests before the menu opens, and how far it may drift. */
+/** Touch rest time before opening, and how far it may drift. */
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 10;
 
 const PANEL = [
   "z-110 flex min-w-52 max-w-[calc(100vw-32px)] flex-col overflow-hidden outline-none",
   "rounded-[14px] border border-border-button-default bg-background-primary-default shadow-dropdown",
-  "origin-(--trigger-anchor-point) transition-[opacity,scale,filter] duration-150 ease-out",
+  "origin-(--trigger-anchor-point) transition-[opacity,scale] duration-150 ease-out",
   "data-[entering]:opacity-0 data-[exiting]:opacity-0",
-  "motion-safe:data-[entering]:scale-95 motion-safe:data-[entering]:blur-[2px]",
-  "motion-safe:data-[exiting]:scale-95 motion-safe:data-[exiting]:blur-[2px]",
+  "motion-safe:data-[entering]:scale-95 motion-safe:data-[exiting]:scale-95",
 ].join(" ");
 
 interface TriggerState {
   id: string;
   isOpen: boolean;
-  /** Bumped on every opening, so each menu mounts fresh at its own point. */
+  /** Bumped on each opening so the menu mounts fresh at its own point. */
   openCount: number;
   anchorRef: RefObject<HTMLDivElement | null>;
   autoFocus: "first" | true;
@@ -88,27 +79,26 @@ interface TriggerState {
 
 const TriggerContext = createContext<TriggerState | null>(null);
 
-/**
- * The root menu's id, action handler and close, for the menus in its submenus.
- * `onAction` is written as a method so it accepts react-aria-components' `(key)`
- * handler and the `(key, value)` one newer 1.x releases pass.
- */
-const RootMenuContext = createContext<{ id: string; onAction?(key: Key, value?: unknown): void; close: () => void } | null>(null);
+const RootMenuContext = createContext<{
+  id: string;
+  onAction?(key: Key, value?: unknown): void;
+  close: () => void;
+} | null>(null);
 
-/** The popover (root or submenu) an element sits in, by its trigger's id. */
+/** The popover (root or submenu) an element sits in, by its trigger id. */
 function menuOf(target: EventTarget | null) {
-  return target instanceof Element ? target.closest("[data-context-menu]")?.getAttribute("data-context-menu") : undefined;
+  return target instanceof Element
+    ? target.closest("[data-context-menu]")?.getAttribute("data-context-menu")
+    : undefined;
 }
 
-/* ---------------------------------------------------------------- trigger */
-
 export interface ContextMenuTriggerProps {
-  /** The target, then its ContextMenu. A function receives whether the menu is open, to highlight the target. */
+  /** The target, then its ContextMenu. A function receives the open state. */
   children: ReactNode | ((state: { isOpen: boolean }) => ReactNode);
   /** Leave the browser's own menu in place. */
   isDisabled?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
-  /** The wrapper is `display: contents`, so it adds no box; a class here can give it one. */
+  /** The wrapper is display: contents; a class here can give it a box. */
   className?: string;
 }
 
@@ -134,8 +124,8 @@ export function ContextMenuTrigger({ children, isDisabled = false, onOpenChange,
   );
   const close = useCallback(() => setOpen(false), [setOpen]);
 
-  // A pointer opening focuses the menu itself, as the browser's menu does;
-  // a keyboard opening lands on the first item.
+  // A pointer opening focuses the menu itself, like the browser's menu; a
+  // keyboard opening lands on the first item.
   const openAt = (x: number, y: number, focus: "first" | true) => {
     setPoint({ x, y });
     setAutoFocus(focus);
@@ -143,7 +133,6 @@ export function ContextMenuTrigger({ children, isDisabled = false, onOpenChange,
     setOpen(true);
   };
 
-  /** Keyboard openings have no pointer: open just inside the focused element's start edge. */
   const openFrom = (element: Element) => {
     const rect = element.getBoundingClientRect();
     const inset = Math.min(24, rect.width / 2);
@@ -156,12 +145,15 @@ export function ContextMenuTrigger({ children, isDisabled = false, onOpenChange,
     press.current = null;
   };
 
-  useEffect(() => () => {
-    if (press.current) window.clearTimeout(press.current.timer);
-  }, []);
+  useEffect(
+    () => () => {
+      if (press.current) window.clearTimeout(press.current.timer);
+    },
+    [],
+  );
 
-  // React Aria leaves non-modal popovers open on outside presses, and the
-  // anchor is fixed, so close on a press or a scroll outside this menu tree.
+  // Non-modal popovers stay open on outside presses and the anchor is fixed,
+  // so close explicitly on a press or scroll outside this menu tree.
   useEffect(() => {
     if (!isOpen) return;
     const onOutside = (event: Event) => {
@@ -176,8 +168,8 @@ export function ContextMenuTrigger({ children, isDisabled = false, onOpenChange,
   }, [isOpen, id, close]);
 
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
-    // Events from the open menu bubble here through its portal; never show
-    // the browser's menu on top of it.
+    // Events from the open menu bubble through its portal; never stack the
+    // browser menu on top of it.
     if (menuOf(event.target) === id) {
       event.preventDefault();
       return;
@@ -248,9 +240,7 @@ export function ContextMenuTrigger({ children, isDisabled = false, onOpenChange,
   );
 }
 
-/* ------------------------------------------------------------------- menu */
-
-/** A menu's scrolling list, with the shared progressive top blur. */
+/** A menu's scrolling list with the shared progressive top fade. */
 function MenuList<T extends object>({ children, ...props }: Omit<AriaMenuProps<T>, "className">) {
   const fade = useScrollFade();
   return (
@@ -270,7 +260,6 @@ function MenuList<T extends object>({ children, ...props }: Omit<AriaMenuProps<T
 export interface ContextMenuProps<T extends object> extends Omit<AriaMenuProps<T>, "className" | "autoFocus" | "onClose"> {
   /** Names the menu for screen readers. Default "Actions". */
   "aria-label"?: string;
-  /** Classes on the panel, e.g. a width. */
   className?: string;
 }
 
@@ -282,7 +271,6 @@ export function ContextMenu<T extends object>({
 }: ContextMenuProps<T>) {
   const trigger = useContext(TriggerContext);
   const direction = useDirection();
-  const localize = useTemplateCopy();
   if (!trigger) throw new Error("ContextMenu must be inside a ContextMenuTrigger.");
   const { id, isOpen, openCount, anchorRef, autoFocus, close } = trigger;
 
@@ -302,20 +290,17 @@ export function ContextMenu<T extends object>({
         data-context-menu={id}
         className={cx(PANEL, className)}
       >
-        <MenuList {...props} aria-label={localize(ariaLabel)} autoFocus={autoFocus} onAction={onAction} onClose={close} />
+        <MenuList {...props} aria-label={ariaLabel} autoFocus={autoFocus} onAction={onAction} onClose={close} />
       </AriaPopover>
     </RootMenuContext.Provider>
   );
 }
 
-/* ---------------------------------------------------------------- content */
-
 export interface ContextMenuItemProps extends Omit<AriaMenuItemProps, "children" | "className"> {
-  /** Remix Icon before the label. */
   icon?: IconComponent;
   /** Keyboard shortcut at the end of the row, e.g. "⌘C". */
   shortcut?: string;
-  /** `danger` for destructive actions such as Delete. */
+  /** `danger` for destructive actions. */
   variant?: "default" | "danger";
   className?: string;
   children: ReactNode;
@@ -323,9 +308,16 @@ export interface ContextMenuItemProps extends Omit<AriaMenuItemProps, "children"
 
 /**
  * A row: icon, label, then a check when selected, the shortcut, or a chevron
- * when it opens a submenu. The row stays highlighted while its submenu is open.
+ * for a submenu. Stays highlighted while its submenu is open.
  */
-export function ContextMenuItem({ icon: Icon, shortcut, variant = "default", className, children, ...props }: ContextMenuItemProps) {
+export function ContextMenuItem({
+  icon: Icon,
+  shortcut,
+  variant = "default",
+  className,
+  children,
+  ...props
+}: ContextMenuItemProps) {
   return (
     <AriaMenuItem
       {...props}
@@ -346,12 +338,17 @@ export function ContextMenuItem({ icon: Icon, shortcut, variant = "default", cla
           {Icon ? (
             <Icon
               aria-hidden
-              className={cx("size-5 shrink-0", variant === "danger" || isDisabled ? "text-current" : "text-foreground-icon-secondary")}
+              className={cx(
+                "size-5 shrink-0",
+                variant === "danger" || isDisabled ? "text-current" : "text-foreground-icon-secondary",
+              )}
             />
           ) : null}
           <span className="min-w-0 flex-1 truncate">{children}</span>
           {isSelected ? <RiCheckLine aria-hidden className="size-4 shrink-0 text-accent-500" /> : null}
-          {shortcut ? <kbd className="shrink-0 ps-3 font-sans text-body-regular text-text-tertiary">{shortcut}</kbd> : null}
+          {shortcut ? (
+            <kbd className="shrink-0 ps-3 font-sans text-body-regular text-text-tertiary">{shortcut}</kbd>
+          ) : null}
           {hasSubmenu ? (
             <RiArrowRightSLine aria-hidden className="-me-1 size-5 shrink-0 text-foreground-icon-secondary rtl:-scale-x-100" />
           ) : null}
@@ -370,7 +367,7 @@ export interface ContextMenuSubmenuProps {
   isDisabled?: boolean;
   /** Classes on the submenu panel. */
   className?: string;
-  /** The submenu's items. Their ids reach the root ContextMenu's `onAction`. */
+  /** The submenu's items. Their ids reach the root ContextMenu's onAction. */
   children: ReactNode;
 }
 
@@ -394,13 +391,13 @@ export function ContextMenuSubmenu({ label, icon, textValue, isDisabled, classNa
 }
 
 export interface ContextMenuSectionProps extends Omit<AriaMenuSectionProps<object>, "children" | "className"> {
-  /** Muted heading above the section's rows. */
+  /** Muted heading above the rows. */
   title?: ReactNode;
   className?: string;
   children: ReactNode;
 }
 
-/** A group of rows, optionally titled. Give it `selectionMode` for a set of checkable rows. */
+/** A group of rows, optionally titled. Give it a selectionMode for checkable rows. */
 export function ContextMenuSection({ title, className, children, ...props }: ContextMenuSectionProps) {
   return (
     <AriaMenuSection {...props} className={cx("flex flex-col gap-1", className)}>
@@ -410,7 +407,7 @@ export function ContextMenuSection({ title, className, children, ...props }: Con
   );
 }
 
-/** A full-width rule between groups of rows. */
+/** A full-width rule between groups. */
 export function ContextMenuSeparator({ className }: { className?: string }) {
   return <AriaSeparator className={cx("-mx-1 my-0.5 h-px shrink-0 bg-border-button-default", className)} />;
 }

@@ -1,37 +1,26 @@
 "use client";
 
-import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
-
 import { useEffect, useRef, useState } from "react";
 import { RiArrowLeftLine, RiArrowRightLine } from "@remixicon/react";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Pagination — designed to match the Board UI dashboard style (no dedicated
- * Figma frame yet, so it reuses shipped tokens/components):
- *   - Previous / Next use the secondary small `Button` (same as the Recent
- *     hires card pager) with arrow icons.
- *   - Page numbers are 32×32 (radius/lg) cells. Active cell borrows the
- *     secondary-button surface (white + border/button/default + shadow/xs);
- *     inactive cells are ghost with a secondary-hover background on hover.
- *   - Overflow collapses to leading/trailing dots around a sibling window.
+ * Controlled pager: page numbers with a sibling window and collapsing dots,
+ * plus labelled Previous / Next buttons.
  *
- * Below `COMPACT_WIDTH`, a `ResizeObserver` on the nav switches to a compact
- * layout — icon-only Previous/Next and `siblingCount` clamped to 0 — so the
- * row never overflows a narrow container instead of clipping mid-label.
- *
- * Controlled: pass `page`, `totalPages`, and `onChange`.
+ * Below COMPACT_WIDTH the row switches to icon-only arrows and a zero-sibling
+ * window (via ResizeObserver), so it degrades instead of clipping in narrow
+ * containers.
  */
 
 export interface PaginationProps {
   page: number;
   totalPages: number;
   onChange: (page: number) => void;
-  /** Page numbers shown on each side of the current page. Default 1. */
+  /** Page numbers on each side of the current page. Default 1. */
   siblingCount?: number;
   className?: string;
-  /** Visible and accessible navigation labels for the application's locale. */
   previousLabel?: string;
   nextLabel?: string;
   "aria-label"?: string;
@@ -40,51 +29,38 @@ export interface PaginationProps {
 const DOTS = "dots";
 
 function range(start: number, end: number): number[] {
-  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+  return Array.from({ length: end - start + 1 }, (_, index) => start + index);
 }
 
-function paginationRange(
-  current: number,
-  total: number,
-  sibling: number,
-): (number | typeof DOTS)[] {
-  // first + last + current + 2*sibling + 2 dots
-  const totalPageNumbers = sibling * 2 + 5;
-  if (totalPageNumbers >= total) return range(1, total);
+/** first + last + current + 2·sibling + 2 dots */
+function paginationRange(current: number, total: number, sibling: number): (number | typeof DOTS)[] {
+  if (sibling * 2 + 5 >= total) return range(1, total);
 
   const leftSibling = Math.max(current - sibling, 1);
   const rightSibling = Math.min(current + sibling, total);
   const showLeftDots = leftSibling > 2;
   const showRightDots = rightSibling < total - 2;
 
-  if (!showLeftDots && showRightDots) {
-    return [...range(1, 3 + 2 * sibling), DOTS, total];
-  }
-  if (showLeftDots && !showRightDots) {
-    return [1, DOTS, ...range(total - (2 + 2 * sibling), total)];
-  }
+  if (!showLeftDots && showRightDots) return [...range(1, 3 + 2 * sibling), DOTS, total];
+  if (showLeftDots && !showRightDots) return [1, DOTS, ...range(total - (2 + 2 * sibling), total)];
   return [1, DOTS, ...range(leftSibling, rightSibling), DOTS, total];
 }
 
-// No transition on the cells: animating background/shadow/color makes the
-// previously-active number visibly fade out ("flicker") on every page change.
+// No transition on the cells: fading background/shadow/colour makes the
+// previously active number flicker on every page change.
 const cell = "flex size-8 shrink-0 items-center justify-center rounded-lg text-body-medium";
 
-/** Below this nav width, Previous/Next drop their labels and siblingCount
- *  clamps to 0 — the full-label, full-sibling layout starts clipping
- *  somewhere around 380–420px depending on totalPages' digit count. */
+/** Full labels and siblings start clipping around 380-420px. */
 const COMPACT_WIDTH = 420;
 
-function useIsCompact() {
+function useCompactPager() {
   const ref = useRef<HTMLElement>(null);
   const [isCompact, setIsCompact] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const observer = new ResizeObserver(([entry]) => {
-      setIsCompact(entry.contentRect.width < COMPACT_WIDTH);
-    });
+    const observer = new ResizeObserver(([entry]) => setIsCompact(entry.contentRect.width < COMPACT_WIDTH));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -102,12 +78,11 @@ export function Pagination({
   nextLabel = "Next",
   "aria-label": ariaLabel = "Pagination",
 }: PaginationProps) {
-  const localize = useTemplateCopy();
-  const [navRef, isCompact] = useIsCompact();
+  const [navRef, isCompact] = useCompactPager();
   if (totalPages <= 1) return null;
   const pages = paginationRange(page, totalPages, isCompact ? 0 : siblingCount);
 
-  return localize((
+  return (
     <nav
       ref={navRef}
       aria-label={ariaLabel}
@@ -126,13 +101,9 @@ export function Pagination({
       </Button>
 
       <ul className="flex min-w-0 items-center gap-0.5">
-        {pages.map((item, i) =>
+        {pages.map((item, index) =>
           item === DOTS ? (
-            <li
-              key={`dots-${i}`}
-              aria-hidden
-              className={cx(cell, "text-text-tertiary")}
-            >
+            <li key={`dots-${index}`} aria-hidden className={cx(cell, "text-text-tertiary")}>
               …
             </li>
           ) : (
@@ -170,5 +141,5 @@ export function Pagination({
         {isCompact ? undefined : nextLabel}
       </Button>
     </nav>
-  ));
+  );
 }

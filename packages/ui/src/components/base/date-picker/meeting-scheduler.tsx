@@ -1,40 +1,34 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import Image from "next/image";
-import { Calendar, Dialog, Popover } from "react-aria-components";
+import { Calendar } from "react-aria-components";
 import { CalendarDate, getLocalTimeZone, today } from "@internationalized/date";
 import { RiCalendarLine, RiFlagLine, RiGlobalLine } from "@remixicon/react";
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
 import { Button } from "@workspace/ui/components/base/buttons/button";
+import { Popover, PopoverTrigger } from "@workspace/ui/components/base/popover/popover";
 import { ChevronDownSmall } from "@workspace/ui/components/foundations/icons/chevrons";
-import { MonthPanel, popoverClassName, triggerButtonClassName } from "@workspace/ui/components/base/date-picker/shared";
+import {
+  MonthPanel,
+  popoverClassName,
+  triggerButtonClassName,
+} from "@workspace/ui/components/base/date-picker/shared";
+import {
+  ScrollFade,
+  useScrollFade,
+} from "@workspace/ui/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@workspace/ui/utils/cx";
-import { useDismissOnOutsidePress } from "@workspace/ui/utils/use-dismiss-on-outside-press";
 
 /**
- * Figma source: Board UI → "Meeting" (node 3881:7618).
+ * Booking panel for a meeting: host and meeting summary on the left, a
+ * one-month calendar in the middle, and timezone, hour format and time slots
+ * on the right.
  *
- * A Calendly/Cal.com-style booking panel: host card + meeting summary on the
- * left, a single-month calendar in the middle (reusing `MonthPanel` from
- * `./shared`), and a timezone / hour-format / time-slot sidebar on the
- * right. Like the other two pickers, the panel is a real react-aria
- * `Popover` — but since there's no `DialogTrigger` here (the trigger is a
- * plain button, not a `Dialog`), it's wired up via `triggerRef` + controlled
- * `isOpen` instead. That keeps the panel a portaled overlay that never
- * affects layout, so the trigger (Figma's own top-right chip, repurposed
- * from a static readout into the open/close control) can sit compactly
- * next to other trigger buttons instead of dragging a whole row wide.
- *
- * Two deliberate departures from the raw Figma frame:
- *  - The time-slot list (Figma: a static "14:00"..."18:30" mock that then
- *    repeats "14:00" a 14th time — clearly a copy/paste artifact, not real
- *    data) is generated as a real fixed 09:00–18:30 half-hour range instead.
- *  - The timezone row and the duration/language/conferencing rows are
- *    Figma "Dropdown" layers, but only the timezone row actually has a
- *    chevron — the other three are read-only summary rows here, matching
- *    what's visually present rather than the layer name.
+ * The trigger is a plain button, so the panel is a controlled React Aria
+ * popover anchored to it rather than a DialogTrigger. The value is committed
+ * only by "Send meeting"; closing the panel keeps the previous value.
  */
 
 export interface MeetingSchedulerHost {
@@ -86,34 +80,30 @@ const DEFAULT_MEETING: MeetingSchedulerDetails = {
   conferencing: "Google meet",
 };
 
-function useTimeSlots() {
-  return useMemo(() => {
-    const slots: string[] = [];
-    for (let minutes = 9 * 60; minutes <= 18 * 60 + 30; minutes += 30) {
-      const h = Math.floor(minutes / 60);
-      const m = minutes % 60;
-      slots.push(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
-    }
-    return slots;
-  }, []);
-}
+/** Half-hour slots from 09:00 through 18:30. */
+const TIME_SLOTS = Array.from({ length: 20 }, (_, index) => {
+  const minutes = 9 * 60 + index * 30;
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+});
 
 function formatTime(time: string, use24h: boolean) {
-  const [h, m] = time.split(":").map(Number);
   if (use24h) return time;
-  const period = h >= 12 ? "PM" : "AM";
-  const hour12 = h % 12 === 0 ? 12 : h % 12;
-  return `${hour12}:${String(m).padStart(2, "0")} ${period}`;
+  const [hour, minute] = time.split(":").map(Number);
+  const period = hour >= 12 ? "PM" : "AM";
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${hour12}:${String(minute).padStart(2, "0")} ${period}`;
 }
 
-function formatChipDateTime(value: MeetingSchedulerValue) {
+function formatSelection(value: MeetingSchedulerValue) {
   const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(
     value.date.toDate(getLocalTimeZone()),
   );
   return { date, time: value.time ?? "Select a time" };
 }
 
-function InfoRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+function DetailRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-center gap-[5px] text-body-medium text-text-primary">
       {icon}
@@ -122,28 +112,29 @@ function InfoRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   );
 }
 
-function GlyphIcon({ icon: Icon }: { icon: typeof RiGlobalLine }) {
+function Glyph({ icon: Icon }: { icon: typeof RiGlobalLine }) {
   return <Icon className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />;
 }
 
-/** Figma's exact Google Meet mark, 20×20 (`public/brand/google_meet.png`). */
-function GoogleMeetIcon() {
+function GoogleMeetMark() {
   return <Image src="/brand/google_meet.png" alt="" width={20} height={20} className="size-5 shrink-0" />;
 }
 
 function HourFormatToggle({ use24h, onChange }: { use24h: boolean; onChange: (use24h: boolean) => void }) {
   return (
     <div className="flex shrink-0 items-start gap-0.5 rounded-2lg">
-      {(["12h", "24h"] as const).map((label, i) => {
-        const selected = i === 1 ? use24h : !use24h;
+      {(["12h", "24h"] as const).map((label, index) => {
+        const selected = index === 1 ? use24h : !use24h;
         return (
           <button
             key={label}
             type="button"
-            onClick={() => onChange(i === 1)}
+            onClick={() => onChange(index === 1)}
             className={cx(
               "cursor-pointer rounded-md px-2.5 py-1 text-body-medium transition-colors duration-150 ease",
-              selected ? "bg-background-primary-default text-text-primary shadow-2xs" : "text-text-secondary hover:text-text-primary",
+              selected
+                ? "bg-background-primary-default text-text-primary shadow-2xs"
+                : "text-text-secondary hover:text-text-primary",
             )}
           >
             {label}
@@ -166,9 +157,6 @@ export function MeetingScheduler({
   "aria-label": ariaLabel = "Schedule meeting",
   triggerLabel = "Schedule a meeting",
 }: MeetingSchedulerProps) {
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLElement>(null);
-  const timeSlots = useTimeSlots();
   const isControlled = value !== undefined;
   const [internalValue, setInternalValue] = useState<MeetingSchedulerValue | null>(
     defaultValue ?? { date: today(getLocalTimeZone()), time: null },
@@ -177,12 +165,12 @@ export function MeetingScheduler({
 
   const [pendingValue, setPendingValue] = useState<MeetingSchedulerValue | null>(committedValue);
   const [use24h, setUse24h] = useState(true);
-  // Never honor `defaultOpen` on the initial render: the ~700px-wide panel
-  // being in the very first paint makes mobile Safari compute its layout
-  // viewport from that width, permanently zooming the whole page out even
-  // after the panel closes. Open it post-mount instead, and only on
-  // viewports wide enough to show the panel without overflowing.
   const [isOpen, setIsOpen] = useState(false);
+  const fade = useScrollFade();
+
+  // Opening on mount would put the wide panel into the first paint; on narrow
+  // viewports that can make the browser lay the page out at the panel's width
+  // and zoom everything out. Open after mount, and only where it fits.
   useEffect(() => {
     if (!defaultOpen) return;
     if (window.matchMedia("(min-width: 640px)").matches) {
@@ -196,128 +184,117 @@ export function MeetingScheduler({
     setIsOpen(false);
   };
 
-  useDismissOnOutsidePress(isOpen, () => setIsOpen(false), [triggerRef, popoverRef]);
-
-  const chip = pendingValue ? formatChipDateTime(pendingValue) : null;
+  const selection = pendingValue ? formatSelection(pendingValue) : null;
   const dayChip = pendingValue
     ? {
-        weekday: new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(pendingValue.date.toDate(getLocalTimeZone())).slice(0, 2),
+        weekday: new Intl.DateTimeFormat(undefined, { weekday: "short" })
+          .format(pendingValue.date.toDate(getLocalTimeZone()))
+          .slice(0, 2),
         day: pendingValue.date.day,
       }
     : null;
 
   return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => {
-          if (!isOpen) setPendingValue(committedValue);
-          setIsOpen((open) => !open);
-        }}
-        className={cx(triggerButtonClassName, className)}
-      >
+    <PopoverTrigger
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (open) setPendingValue(committedValue);
+        setIsOpen(open);
+      }}
+    >
+      <button type="button" className={cx(triggerButtonClassName, className)}>
         <RiCalendarLine className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />
-        <span className="flex items-center justify-center whitespace-nowrap px-1 text-body-medium text-text-primary">
-          {triggerLabel}
-        </span>
+        <span className="whitespace-nowrap px-1 text-body-medium text-text-primary">{triggerLabel}</span>
         <ChevronDownSmall
-          className={cx("size-4 shrink-0 text-text-secondary transition-transform duration-200 ease", isOpen && "rotate-180")}
+          className={cx(
+            "size-4 shrink-0 text-text-secondary transition-transform duration-200 ease",
+            isOpen && "rotate-180",
+          )}
         />
       </button>
       <Popover
-        ref={popoverRef}
-        triggerRef={triggerRef}
-        isOpen={isOpen}
-        onOpenChange={setIsOpen}
+        aria-label={ariaLabel}
         placement="bottom end"
         offset={8}
-        isNonModal
-        className={popoverClassName}
+        className={cx(popoverClassName, "w-auto")}
+        dialogClassName="overflow-x-auto p-0"
       >
-        <Dialog aria-label={ariaLabel} className="outline-none">
-          <Calendar
-            aria-label={ariaLabel}
-            value={pendingValue?.date ?? null}
-            onChange={(date) => setPendingValue((prev) => ({ date, time: prev?.time ?? null }))}
-          >
-            <div className="flex h-[429px] gap-4">
-              {/* Host + meeting summary */}
-              <div className="flex w-[207px] shrink-0 flex-col gap-4 py-4 ps-4">
-                <div className="flex flex-col items-start gap-2">
-                  <Avatar size="md" color="blue" initials={host.avatarInitial} />
-                  <div className="flex flex-col text-body-medium">
-                    <span className="text-text-primary">{host.name}</span>
-                    <span className="text-text-secondary">{host.email}</span>
-                  </div>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <p className="text-title-3-medium text-text-primary">{meeting.title}</p>
-                  {meeting.description && (
-                    <p className="text-body-2-medium text-text-secondary">{meeting.description}</p>
-                  )}
-                </div>
-                <div className="mt-auto flex flex-col gap-3">
-                  <InfoRow icon={<GlyphIcon icon={RiGlobalLine} />}>{meeting.durationMinutes} minutes</InfoRow>
-                  {meeting.language && <InfoRow icon={<GlyphIcon icon={RiFlagLine} />}>{meeting.language}</InfoRow>}
-                  {meeting.conferencing && <InfoRow icon={<GoogleMeetIcon />}>{meeting.conferencing}</InfoRow>}
+        <Calendar
+          aria-label={ariaLabel}
+          value={pendingValue?.date ?? null}
+          onChange={(date) => setPendingValue((previous) => ({ date, time: previous?.time ?? null }))}
+        >
+          <div className="flex h-[429px] gap-4">
+            <div className="flex w-[207px] shrink-0 flex-col gap-4 py-4 ps-4">
+              <div className="flex flex-col items-start gap-2">
+                <Avatar size="md" color="blue" initials={host.avatarInitial} />
+                <div className="flex flex-col text-body-medium">
+                  <span className="text-text-primary">{host.name}</span>
+                  <span className="text-text-secondary">{host.email}</span>
                 </div>
               </div>
+              <div className="flex flex-col gap-1">
+                <p className="text-title-3-medium text-text-primary">{meeting.title}</p>
+                {meeting.description && (
+                  <p className="text-body-2-medium text-text-secondary">{meeting.description}</p>
+                )}
+              </div>
+              <div className="mt-auto flex flex-col gap-3">
+                <DetailRow icon={<Glyph icon={RiGlobalLine} />}>{meeting.durationMinutes} minutes</DetailRow>
+                {meeting.language && <DetailRow icon={<Glyph icon={RiFlagLine} />}>{meeting.language}</DetailRow>}
+                {meeting.conferencing && (
+                  <DetailRow icon={<GoogleMeetMark />}>{meeting.conferencing}</DetailRow>
+                )}
+              </div>
+            </div>
 
-              {/* Calendar + footer */}
-              <div className="flex flex-col gap-3 pt-2 pb-3">
-                <MonthPanel offset={0} showPrev showNext />
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 rounded-2lg border border-border-button-default bg-background-primary-default px-2 py-2 text-body-medium text-text-primary shadow-xs">
-                    {chip && (
-                      <>
-                        <span>{chip.date}</span>
-                        <span className="text-text-secondary">{chip.time}</span>
-                      </>
-                    )}
+            <div className="flex flex-col gap-3 pt-2 pb-3">
+              <MonthPanel offset={0} showPrev showNext />
+              <div className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-1.5 rounded-2lg border border-border-button-default bg-background-primary-default px-2 py-2 text-body-medium text-text-primary shadow-xs">
+                  {selection && (
+                    <>
+                      <span>{selection.date}</span>
+                      <span className="text-text-secondary">{selection.time}</span>
+                    </>
+                  )}
+                </span>
+                <Button onClick={() => commit(pendingValue)} disabled={!pendingValue?.time}>
+                  Send meeting
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex h-full w-[170px] shrink-0 flex-col gap-3 overflow-hidden pt-4 pe-4">
+              <button type="button" className="flex cursor-pointer items-center justify-between rounded-2lg outline-none">
+                <span className="flex items-center gap-[5px] text-body-medium text-text-primary">
+                  <RiGlobalLine className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />
+                  {timezone}
+                </span>
+                <ChevronDownSmall className="size-4 shrink-0 text-text-secondary" />
+              </button>
+
+              <div className="flex items-center justify-between">
+                {dayChip && (
+                  <span className="inline-flex items-center gap-[3px] rounded-2lg bg-background-tertiary-default px-2 py-1 text-body-medium">
+                    <span className="text-text-primary">{dayChip.weekday}</span>
+                    <span className="text-text-secondary">{dayChip.day}</span>
                   </span>
-                  <Button onClick={() => commit(pendingValue)} disabled={!pendingValue?.time}>
-                    Send meeting
-                  </Button>
-                </div>
+                )}
+                <HourFormatToggle use24h={use24h} onChange={setUse24h} />
               </div>
 
-              {/* Timezone + hour format + time slots */}
-              <div className="flex h-full w-[170px] shrink-0 flex-col gap-3 overflow-hidden pt-4 pe-4">
-                <button
-                  type="button"
-                  className="flex cursor-pointer items-center justify-between rounded-2lg outline-none"
-                >
-                  <span className="flex items-center gap-[5px] text-body-medium text-text-primary">
-                    <RiGlobalLine className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />
-                    {timezone}
-                  </span>
-                  <ChevronDownSmall className="size-4 shrink-0 text-text-secondary" />
-                </button>
-
-                <div className="flex items-center justify-between">
-                  {dayChip && (
-                    <span className="inline-flex items-center gap-[3px] rounded-2lg bg-background-tertiary-default px-2 py-1 text-body-medium">
-                      <span className="text-text-primary">{dayChip.weekday}</span>
-                      <span className="text-text-secondary">{dayChip.day}</span>
-                    </span>
-                  )}
-                  <HourFormatToggle use24h={use24h} onChange={setUse24h} />
-                </div>
-
-                <div
-                  className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-3"
-                  style={{
-                    maskImage: "linear-gradient(to bottom, transparent, black 16px, black 100%)",
-                    WebkitMaskImage: "linear-gradient(to bottom, transparent, black 16px, black 100%)",
-                  }}
-                >
-                  {timeSlots.map((slot) => (
+              <div className="relative min-h-0 flex-1">
+                <div onScroll={fade.onScroll} className="flex h-full flex-col gap-2 overflow-y-auto pb-3">
+                  {TIME_SLOTS.map((slot) => (
                     <button
                       key={slot}
                       type="button"
                       onClick={() =>
-                        setPendingValue((prev) => ({ date: prev?.date ?? today(getLocalTimeZone()), time: slot }))
+                        setPendingValue((previous) => ({
+                          date: previous?.date ?? today(getLocalTimeZone()),
+                          time: slot,
+                        }))
                       }
                       className={cx(
                         "w-full shrink-0 cursor-pointer rounded-2lg px-2 py-1.5 text-center text-body-medium text-text-primary transition-colors duration-150 ease",
@@ -330,11 +307,12 @@ export function MeetingScheduler({
                     </button>
                   ))}
                 </div>
+                <ScrollFade progress={fade.progress} surfaceClassName="from-background-secondary-default" />
               </div>
             </div>
-          </Calendar>
-        </Dialog>
+          </div>
+        </Calendar>
       </Popover>
-    </>
+    </PopoverTrigger>
   );
 }

@@ -31,8 +31,8 @@ import {
   clamp,
   formatCompactNumber,
   formatPercent,
-  linearRegression,
   layoutFlow,
+  linearRegression,
   percent,
   sum,
   tint,
@@ -188,7 +188,7 @@ export function FunnelChart({
     >
       <ol className="flex flex-col gap-2">
         {data.map((stage, index) => {
-          const share = clamp((stage.value / max) * 100, 4, 100);
+          const width = clamp((stage.value / max) * 100, 4, 100);
           const next = data[index + 1];
           const conversion = next ? percent(next.value, stage.value) : null;
           const dropped = next ? stage.value - next.value : 0;
@@ -210,7 +210,7 @@ export function FunnelChart({
                 <span
                   className="h-7 transition-[width] duration-500 ease-out motion-reduce:transition-none"
                   style={{
-                    width: `${share}%`,
+                    width: `${width}%`,
                     backgroundColor: chartColor(index),
                     clipPath: "polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%)",
                   }}
@@ -346,7 +346,8 @@ export function RadarChart({
   maxValue,
   ariaLabel = "Radar chart",
 }: RadarChartProps) {
-  const max = maxValue ?? Math.max(...data.flatMap((row) => series.map((item) => Number(row[item.key] ?? 0))), 1);
+  const max =
+    maxValue ?? Math.max(...data.flatMap((row) => series.map((item) => Number(row[item.key] ?? 0))), 1);
 
   return (
     <ChartCard
@@ -617,7 +618,7 @@ export function ScatterChart({
                 <ChartTooltip
                   {...(props as unknown as ChartTooltipProps)}
                   labelFormatter={() => `${xLabel} / ${yLabel}`}
-                  formatter={(value, name) => formatCompactNumber(value, { locale })}
+                  formatter={(value) => formatCompactNumber(value, { locale })}
                 />
               )}
             />
@@ -704,16 +705,16 @@ export function SankeyChart({
       totals.set(node, Math.max(incoming, outgoing));
     }
 
-    const columnTotals = columns.map((column) =>
-      sum(column.map((node) => totals.get(node) ?? 0)),
-    );
+    const columnTotals = columns.map((column) => sum(column.map((node) => totals.get(node) ?? 0)));
     const maxColumnTotal = Math.max(...columnTotals, 1);
-    const usableHeight = height - PAD * 2 - Math.max(...columns.map((column) => Math.max(column.length - 1, 0))) * NODE_GAP;
+    const tallestColumn = Math.max(...columns.map((column) => Math.max(column.length - 1, 0)));
+    const usableHeight = height - PAD * 2 - tallestColumn * NODE_GAP;
     const scale = usableHeight / maxColumnTotal;
 
     const positions = new Map<string, { x: number; y: number; height: number; value: number }>();
     columns.forEach((column, columnIndex) => {
-      const columnHeight = sum(column.map((node) => (totals.get(node) ?? 0) * scale)) +
+      const columnHeight =
+        sum(column.map((node) => (totals.get(node) ?? 0) * scale)) +
         Math.max(column.length - 1, 0) * NODE_GAP;
       let y = PAD + (height - PAD * 2 - columnHeight) / 2;
       for (const node of column) {
@@ -730,29 +731,31 @@ export function SankeyChart({
 
     const sourceOffsets = new Map<string, number>();
     const targetOffsets = new Map<string, number>();
-    const ribbons = links.map((link, index) => {
-      const source = positions.get(link.source);
-      const target = positions.get(link.target);
-      if (!source || !target) return null;
-      const thickness = Math.max(link.value * scale, 1);
-      const sourceY = source.y + (sourceOffsets.get(link.source) ?? 0);
-      const targetY = target.y + (targetOffsets.get(link.target) ?? 0);
-      sourceOffsets.set(link.source, (sourceOffsets.get(link.source) ?? 0) + thickness);
-      targetOffsets.set(link.target, (targetOffsets.get(link.target) ?? 0) + thickness);
-      const x0 = source.x + NODE_WIDTH;
-      const x1 = target.x;
-      const mid = (x0 + x1) / 2;
-      const path = [
-        `M ${x0} ${sourceY}`,
-        `C ${mid} ${sourceY}, ${mid} ${targetY}, ${x1} ${targetY}`,
-        `L ${x1} ${targetY + thickness}`,
-        `C ${mid} ${targetY + thickness}, ${mid} ${sourceY + thickness}, ${x0} ${sourceY + thickness}`,
-        "Z",
-      ].join(" ");
-      return { ...link, path, color: chartColor(index), id: `${link.source}-${link.target}-${index}` };
-    });
+    const ribbons = links
+      .map((link, index) => {
+        const source = positions.get(link.source);
+        const target = positions.get(link.target);
+        if (!source || !target) return null;
+        const thickness = Math.max(link.value * scale, 1);
+        const sourceY = source.y + (sourceOffsets.get(link.source) ?? 0);
+        const targetY = target.y + (targetOffsets.get(link.target) ?? 0);
+        sourceOffsets.set(link.source, (sourceOffsets.get(link.source) ?? 0) + thickness);
+        targetOffsets.set(link.target, (targetOffsets.get(link.target) ?? 0) + thickness);
+        const x0 = source.x + NODE_WIDTH;
+        const x1 = target.x;
+        const mid = (x0 + x1) / 2;
+        const path = [
+          `M ${x0} ${sourceY}`,
+          `C ${mid} ${sourceY}, ${mid} ${targetY}, ${x1} ${targetY}`,
+          `L ${x1} ${targetY + thickness}`,
+          `C ${mid} ${targetY + thickness}, ${mid} ${sourceY + thickness}, ${x0} ${sourceY + thickness}`,
+          "Z",
+        ].join(" ");
+        return { ...link, path, color: chartColor(index), id: `${link.source}-${link.target}-${index}` };
+      })
+      .filter((ribbon) => ribbon !== null);
 
-    return { positions, ribbons: ribbons.filter((ribbon) => ribbon !== null) };
+    return { positions, ribbons };
   }, [nodes, links, width, height]);
 
   const nodeLabel = (id: string) => nodes.find((node) => node.id === id)?.label ?? id;

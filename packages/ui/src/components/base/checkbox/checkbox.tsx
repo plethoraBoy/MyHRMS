@@ -8,26 +8,11 @@ import { CheckboxGlyph, checkboxSizes } from "./checkbox-glyph";
 import type { CheckboxSize } from "./checkbox-glyph";
 
 /**
- * Figma source: Board UI → Checkbox (node 3699:2557 family; used in
- * dashboard 1 table, nodes 3731:3258 etc.).
+ * Checkbox on React Aria: keyboard toggling, `aria-checked="mixed"` for
+ * indeterminate, and label association when children are passed.
  *
- * radius/sm (4px). Two sizes:
- *   md  16×16, label Body 1/Medium (14)
- *   sm  14×14, label Body 2/Medium (13)
- *
- * States (per Figma):
- *   default        bg background/primary/default, 1px border/checkbox/default,
- *                  shadow/xs
- *   hover          border darkens to neutral/400
- *   checked /      Button/Primary gradient (blue/500 → blue/600) with the
- *   indeterminate  checkbox inner highlight (see --shadow-checkbox-selected),
- *                  white 2px rounded stroke glyph; on hover the gradient
- *                  lightens to blue/400 → blue/500
- *
- * Built on react-aria Checkbox: keyboard toggling, aria-checked="mixed" for
- * indeterminate, label association when `children` is passed.
+ * Two sizes: md (16px box, body label) and sm (14px box, body-2 label).
  */
-
 export interface CheckboxProps extends Omit<AriaCheckboxProps, "children"> {
   children?: ReactNode;
   size?: CheckboxSize;
@@ -43,7 +28,7 @@ export function Checkbox({ className, children, size = "md", ref, ...props }: Ch
       {...props}
       className={(state) =>
         cx(
-          "group inline-flex items-center select-none",
+          "group inline-flex select-none items-center",
           s.gap,
           state.isDisabled ? "cursor-not-allowed" : "cursor-pointer",
           typeof className === "function" ? className(state) : className,

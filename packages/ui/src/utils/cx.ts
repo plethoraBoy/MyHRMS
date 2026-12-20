@@ -1,15 +1,13 @@
 import { extendTailwindMerge } from "tailwind-merge";
 
 /**
- * Text-style classes from styles/typography.css.
+ * Composite text styles from styles/typography.css.
  *
- * IMPORTANT: every text-* utility we define via @theme (e.g. `text-body-medium`,
- * `text-title-1-semibold`) must be listed here. Otherwise tailwind-merge — which
- * has no view of our Tailwind theme — treats them as text-color utilities and
- * silently drops them when they appear in the same className as a real color
- * (`text-foreground-full`, `text-text-primary`, etc).
+ * tailwind-merge has no view of our Tailwind theme, so without this list it
+ * would file `text-body-medium` under text-color and silently drop it whenever
+ * a real color (`text-text-primary`, …) appears in the same className.
  *
- * If you add or rename a text style in typography.css, mirror the change here.
+ * Keep in sync with the families and weights declared in typography.css.
  */
 const TEXT_FAMILIES = [
   "large-title",
@@ -42,14 +40,14 @@ const twMerge = extendTailwindMerge({
 });
 
 /**
- * Merge Tailwind classes safely. Last-write-wins on conflicting utilities.
+ * Merge Tailwind classes safely: last write wins on conflicting utilities.
  */
 export const cx = twMerge;
 
 /**
  * Identity helper that gives the Tailwind IntelliSense extension a hook for
- * sorting classes inside style objects (the extension doesn't sort inside
- * plain object literals otherwise).
+ * sorting classes inside style objects (it doesn't sort plain object literals
+ * otherwise).
  */
 export function sortCx<
   T extends Record<

@@ -40,22 +40,21 @@ export function ChartPeriodSelector({
   ariaLabel = "Chart period",
 }: ChartPeriodSelectorProps) {
   return (
-    <div
-      role="group"
-      aria-label={ariaLabel}
-      className={cx("flex flex-wrap items-center gap-0.5", className)}
-    >
-      {options.map((option) => (
-        <Button
-          key={option.value}
-          size="xs"
-          variant={value === option.value ? "secondary" : "ghost"}
-          aria-pressed={value === option.value}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-        </Button>
-      ))}
+    <div role="group" aria-label={ariaLabel} className={cx("flex flex-wrap items-center gap-0.5", className)}>
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <Button
+            key={option.value}
+            size="xs"
+            variant={selected ? "secondary" : "ghost"}
+            aria-pressed={selected}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </Button>
+        );
+      })}
     </div>
   );
 }
@@ -97,20 +96,23 @@ export function ChartFilter<T extends string = string>({
       >
         {allLabel}
       </Button>
-      {options.map((option) => (
-        <Button
-          key={option.value}
-          size="xs"
-          variant={value === option.value ? "secondary" : "ghost"}
-          aria-pressed={value === option.value}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-          {option.count !== undefined && (
-            <span className="text-text-tertiary tabular-nums">{option.count}</span>
-          )}
-        </Button>
-      ))}
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <Button
+            key={option.value}
+            size="xs"
+            variant={selected ? "secondary" : "ghost"}
+            aria-pressed={selected}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+            {option.count !== undefined && (
+              <span className="text-text-tertiary tabular-nums">{option.count}</span>
+            )}
+          </Button>
+        );
+      })}
       {trailing}
     </div>
   );

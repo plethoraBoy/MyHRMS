@@ -14,42 +14,34 @@ import { SOCIAL_PROVIDERS, type SocialProvider } from "@workspace/ui/components/
 import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
 import { cx } from "@workspace/ui/utils/cx";
 
-// Re-exported so `media` has a batteries-included option and the registry
-// installs it alongside the card. Nothing here imports it otherwise.
+// The carousel lives beside the card but is only pulled in through the
+// `media` slot, so re-export it here: a caller that wants the split layout
+// gets the artwork component from the same import.
 export {
   AuthMediaCarousel,
   type AuthMediaSlide,
 } from "@workspace/ui/components/application/auth/auth-media-carousel";
 
 /**
- * Sign-in and sign-up cards built on the social buttons.
+ * The account-entry card: sign in, sign up, or the one-time-code step that
+ * follows either.
  *
- * The providers render one of three ways, because each is right somewhere:
+ * Provider buttons can be arranged three ways from one `providers` list:
+ * `stacked` names each provider on a full-width row, `inline` keeps icon-only
+ * squares side by side for tight panels, and `grid` spreads icon-only buttons
+ * over equal columns. They always sit below the email form, never above it.
  *
- *   layout="stacked"  full-width buttons with labels, one per row. Names each
- *                     provider, so it suits a dedicated sign-in page with the
- *                     room to spell them out.
- *   layout="inline"   icon-only squares side by side. Compact enough for a
- *                     modal or a narrow panel, and carries more providers in
- *                     the same space.
- *   layout="grid"     icon-only across equal columns, so a small set reads as
- *                     one row of controls rather than loose squares.
+ * Passing `media` turns the card into a two-column split with artwork on the
+ * right; it collapses to the form alone below `md` instead of stacking a tall
+ * image on top of the fields. `logo` puts a mark above the title.
  *
- * All three sit below the email form, never above it, and all three take the
- * same `providers` array, so switching is one prop and the set never has to
- * be written twice.
+ * `mode="verify"` replaces the email and password fields with OTP boxes,
+ * swaps the footer link for a resend action, and hides the providers: the
+ * visitor has already chosen how they sign in.
  *
- * `media` turns the whole thing into a two-column split with artwork beside
- * the form — pass `AuthMediaCarousel` for a set of images that cycles on its
- * own — and `logo` puts a mark above the title.
- *
- * `mode="verify"` is the step after either one: OTP boxes instead of email
- * and password, a resend action instead of a link to the other mode, and no
- * providers at all, since the visitor has already chosen how they sign in.
- *
- * The form is deliberately uncontrolled and `onSubmit`-based: an auth card is
- * the shell around whatever the host app's auth library does, not an opinion
- * about it. Pass `onSubmit` and `onProvider`, or swap the CTA for your own.
+ * The form is uncontrolled and `onSubmit`-based on purpose. This card is the
+ * shell around whatever auth library the host app uses, not an opinion about
+ * it; pass `onSubmit` and `onProvider`, or replace the CTA with your own.
  */
 
 export type AuthLayout = "stacked" | "inline" | "grid";
@@ -91,9 +83,9 @@ export interface AuthCardProps {
    */
   media?: ReactNode;
   /**
-   * Mark above the title — a wordmark, an app icon, anything. Deliberately a
+   * Mark above the title - a wordmark, an app icon, anything. Deliberately a
    * node rather than a src, so the card stays brand-agnostic and an installed
-   * copy pulls none of BoardUI's own artwork with it.
+   * copy carries no artwork of its own.
    */
   logo?: ReactNode;
   /** Centre the heading, as the split layout usually wants. */
@@ -160,7 +152,7 @@ export interface AuthCardProps {
   /**
    * Heading level for the card title. Defaults to `1`, because on a real
    * sign-in screen the card *is* the page. Drop it to `2`+ wherever the card
-   * is embedded as a preview inside a page that already has an `<h1>` — two
+   * is embedded as a preview inside a page that already has an `<h1>` - two
    * `<h1>`s in one document flattens the outline for screen readers and for
    * anything reading the page as a document.
    */
@@ -168,7 +160,7 @@ export interface AuthCardProps {
   className?: string;
 }
 
-const COPY = {
+const MODE_COPY = {
   signin: {
     title: "Welcome back",
     description: "Sign in to pick up where you left off.",
@@ -178,7 +170,7 @@ const COPY = {
   },
   signup: {
     title: "Create your account",
-    description: "Start building with BoardUI in a couple of minutes.",
+    description: "Set up your workspace in a couple of minutes.",
     cta: "Create account",
     switchLead: "Already have an account?",
     switchAction: "Sign in",
@@ -191,6 +183,53 @@ const COPY = {
     switchAction: "Send a new one",
   },
 } as const;
+
+const DEFAULT_TERMS = "By creating an account you agree to our Terms of Service and Privacy Policy.";
+
+interface ProviderRowProps {
+  layout: AuthLayout;
+  providers: SocialProvider[];
+  onProvider?: (provider: SocialProvider) => void;
+}
+
+/** One provider list, three arrangements; icon-only rows get their name back
+ *  through `aria-label`, since the visible label is gone. */
+function ProviderRow({ layout, providers, onProvider }: ProviderRowProps) {
+  return (
+    <div
+      className={cx(
+        layout === "stacked" && "flex flex-col gap-2.5",
+        // Wraps instead of scrolling: a long provider list on a narrow card
+        // should fall to a second row rather than clip.
+        layout === "inline" && "flex flex-wrap justify-center gap-2",
+        // Equal columns sharing the full width, so a small set reads as one
+        // row of controls rather than loose squares.
+        layout === "grid" && "grid grid-flow-col auto-cols-fr gap-2.5",
+      )}
+    >
+      {providers.map((provider) => {
+        const label = SOCIAL_PROVIDERS[provider].label;
+        const iconOnly = layout !== "stacked";
+        return (
+          <SocialButton
+            key={provider}
+            brand={provider}
+            appearance="white"
+            iconOnly={iconOnly}
+            fullWidth={layout === "stacked"}
+            // `iconOnly` fixes a square width; the grid needs it to stretch,
+            // and `className` is last into `cx` so it wins.
+            className={layout === "grid" ? "w-full" : undefined}
+            aria-label={iconOnly ? `Continue with ${label}` : undefined}
+            onClick={() => onProvider?.(provider)}
+          >
+            {`Continue with ${label}`}
+          </SocialButton>
+        );
+      })}
+    </div>
+  );
+}
 
 export function AuthCard({
   mode = "signin",
@@ -227,7 +266,7 @@ export function AuthCard({
   className,
 }: AuthCardProps) {
   const localize = useTemplateCopy();
-  const TitleHeading = `h${headingLevel}` as const;
+  const Heading = `h${headingLevel}` as const;
   const [remember, setRemember] = useState(true);
   const [ownCode, setOwnCode] = useState("");
   const code = codeProp ?? ownCode;
@@ -235,77 +274,42 @@ export function AuthCard({
     if (codeProp === undefined) setOwnCode(next);
     onCodeChange?.(next);
   };
-  const copy = COPY[mode];
-  const signup = mode === "signup";
-  const verify = mode === "verify";
+
+  const copy = MODE_COPY[mode];
+  const isSignup = mode === "signup";
+  const isVerify = mode === "verify";
+  const centerContent = centered;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onSubmit?.(new FormData(event.currentTarget));
   };
 
-  const social = (
-    <div
-      className={cx(
-        layout === "stacked" && "flex flex-col gap-2.5",
-        // Wraps rather than scrolls: six providers on a narrow card should
-        // fall to a second row, not clip.
-        layout === "inline" && "flex flex-wrap justify-center gap-2",
-        // Equal columns that share the full width, so three providers read as
-        // one row of controls rather than three loose squares.
-        layout === "grid" && "grid grid-flow-col auto-cols-fr gap-2.5",
-      )}
-    >
-      {providers.map((provider) => (
-        <SocialButton
-          key={provider}
-          brand={provider}
-          appearance="white"
-          iconOnly={layout !== "stacked"}
-          fullWidth={layout === "stacked"}
-          // `iconOnly` fixes a square width; the grid needs it to stretch,
-          // and `className` is last into `cx` so it wins.
-          className={layout === "grid" ? "w-full" : undefined}
-          aria-label={layout !== "stacked" ? `Continue with ${SOCIAL_PROVIDERS[provider].label}` : undefined}
-          onClick={() => onProvider?.(provider)}
-        >
-          {`Continue with ${SOCIAL_PROVIDERS[provider].label}`}
-        </SocialButton>
-      ))}
-    </div>
-  );
-
-  // The code step centres itself and carries a mark by default: it is a
-  // single-purpose screen, and the icon is what says at a glance which one.
-  // Left-aligned like the other two modes: a centred column with a hairline
-  // was the reference's shape, and this one should read as the same family
-  // as the sign-in card it follows, not as a different screen.
-  const centerContent = centered;
+  // The code step carries a mark by default: a single-purpose screen needs
+  // one thing that says at a glance which step it is. It stays left-aligned
+  // like the other modes so it reads as the same family as the sign-in card
+  // that preceded it, not as a different screen.
   const mark =
     logo ??
-    (verify ? (
-      <RiMailCheckLine className="size-8 text-foreground-icon-primary" aria-hidden />
-    ) : null);
+    (isVerify ? <RiMailCheckLine className="size-8 text-foreground-icon-primary" aria-hidden /> : null);
 
   const body = (
     <>
       {mark ? (
-        <div className={cx("mb-5 flex", centerContent ? "justify-center" : "justify-start")}>
-          {mark}
-        </div>
+        <div className={cx("mb-5 flex", centerContent ? "justify-center" : "justify-start")}>{mark}</div>
       ) : null}
 
       <div className={cx("flex flex-col gap-1.5", centerContent && "text-center")}>
-        <TitleHeading className="text-title-2-medium text-text-primary">
-          {title ?? copy.title}
-        </TitleHeading>
+        <Heading className="text-title-2-medium text-text-primary">{title ?? copy.title}</Heading>
         <p className="text-body-regular text-text-secondary">
           {description ??
-            (verify && email ? (
+            (isVerify && email ? (
               <>
                 Enter the code we sent to{" "}
-                {/* On its own line when it does not fit the rest of this one,
-                    rather than broken at a hyphen inside the address. */}
+                {/* `break-all` on an inline-block span keeps the address from
+                    pushing the sentence sideways; it wraps inside itself
+                    instead, and never breaks the rest of the line at a
+                    hyphen that is not there. */}
                 <span className="inline-block max-w-full break-all text-body-medium text-text-primary">{email}</span>{" "}
                 to finish signing in.
               </>
@@ -316,11 +320,9 @@ export function AuthCard({
       </div>
 
       <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
-        {verify ? (
+        {isVerify ? (
           <div className="flex flex-col gap-1.5">
-            <span className="text-body-medium text-text-secondary">
-              Verification code
-            </span>
+            <span className="text-body-medium text-text-secondary">Verification code</span>
             <InputOtp
               value={code}
               onChange={setCode}
@@ -335,27 +337,26 @@ export function AuthCard({
           </div>
         ) : null}
 
-        {signup && !confirmPassword && nameField ? (
+        {isSignup && !confirmPassword && nameField ? (
           <Input name="name" label="Full name" placeholder="Ada Lovelace" isRequired />
         ) : null}
 
-        {verify ? null : (
-        <Input
-          name="email"
-          type="email"
-          label="Email"
-          placeholder="you@company.com"
-          autoComplete="email"
-          hint={signup ? "We use this to contact you, and never share it." : undefined}
-          isRequired
-          {...emailProps}
-        />
+        {isVerify ? null : (
+          <Input
+            name="email"
+            type="email"
+            label="Email"
+            placeholder="you@company.com"
+            autoComplete="email"
+            hint={isSignup ? "We use this to contact you, and never share it." : undefined}
+            isRequired
+            {...emailProps}
+          />
         )}
 
-        {verify ? null : signup && confirmPassword ? (
-          // Stacked, full width: a password field pair is easier to fill at
-          // full width than in two half-width columns, and it keeps the whole
-          // form on one rhythm.
+        {isVerify ? null : isSignup && confirmPassword ? (
+          // Stacked and full width: a password pair is easier to fill that
+          // way than in two half-width columns, and it keeps one rhythm.
           <>
             <Input
               name="password"
@@ -380,15 +381,15 @@ export function AuthCard({
             name="password"
             type="password"
             label="Password"
-            placeholder={signup ? "At least 8 characters" : "Enter your password"}
-            autoComplete={signup ? "new-password" : "current-password"}
+            placeholder={isSignup ? "At least 8 characters" : "Enter your password"}
+            autoComplete={isSignup ? "new-password" : "current-password"}
             isRequired
             {...passwordProps}
           />
         )}
 
-        {signup || verify ? null : (
-          <div className="flex items-center justify-between">
+        {isSignup || isVerify ? null : (
+          <div className="flex items-center justify-between gap-3">
             <Checkbox size="sm" name={rememberName} isSelected={remember} onChange={setRemember}>
               Remember me
             </Checkbox>
@@ -400,10 +401,10 @@ export function AuthCard({
           </div>
         )}
 
-        {verify ? null : beforeSubmit}
+        {isVerify ? null : beforeSubmit}
 
         {status ? (
-          <div className="flex flex-col">
+          <div className="flex flex-col gap-2">
             <Button type="submit" className="w-full">
               {copy.cta}
             </Button>
@@ -417,57 +418,54 @@ export function AuthCard({
 
         {/* The split layout carries its terms line under the card instead,
             through `footnote`, so it does not crowd the CTA. */}
-        {signup && !footnote ? (
-          <p className="text-caption-1-regular text-text-tertiary">
-            {terms ?? "By creating an account you agree to our Terms of Service and Privacy Policy."}
-          </p>
+        {isSignup && !footnote ? (
+          <p className="text-caption-1-regular text-text-tertiary">{terms ?? DEFAULT_TERMS}</p>
         ) : null}
       </form>
 
       {/* Providers always follow the form, in every layout: the email fields
           are the path this card is built around, and a bank of provider
           buttons above them buries the thing people came to fill in. The
-          code step shows none — the visitor has already picked a method. */}
-      {!verify && providers.length > 0 ? (
+          code step shows none - the visitor has already picked a method. */}
+      {!isVerify && providers.length > 0 ? (
         <>
           <div className="my-5">
             <Divider>or continue with</Divider>
           </div>
-          {social}
+          <ProviderRow layout={layout} providers={providers} onProvider={onProvider} />
         </>
       ) : null}
 
-      {/* Resend is an action, not a destination, so on the code step the
-          footer is a button. `LinkButton` renders one when given no href. */}
-      {verify ? (
-        <p className="mt-6 text-center text-body-regular text-text-secondary">
-          {copy.switchLead}{" "}
+      {/* Resend is an action, not a destination, so the code step's footer is
+          a button: LinkButton renders one when it gets no href. */}
+      <p className="mt-6 text-center text-body-regular text-text-secondary">
+        {copy.switchLead}{" "}
+        {isVerify ? (
           <LinkButton onClick={onResend}>{copy.switchAction}</LinkButton>
-        </p>
-      ) : (
-        <p className="mt-6 text-center text-body-regular text-text-secondary">
-          {copy.switchLead} <LinkButton href={switchHref}>{copy.switchAction}</LinkButton>
-        </p>
-      )}
+        ) : (
+          <LinkButton href={switchHref}>{copy.switchAction}</LinkButton>
+        )}
+      </p>
     </>
   );
 
+  // Split layout: form left, artwork right. The media half is hidden rather
+  // than stacked below `md` - a tall image above the fields only pushes the
+  // form off a phone screen.
   const card = media ? (
     <div
       className={cx(
-        "grid w-full max-w-[880px] overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-xs md:grid-cols-2 dark:bg-background-secondary-default",
+        "grid w-full max-w-[880px] overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card md:grid-cols-2",
         className,
       )}
     >
       <div className="flex flex-col p-6 sm:p-8">{body}</div>
-      {/* Hidden rather than stacked below `md`: a tall image above the fields
-          pushes the form off a phone screen for no gain. */}
       <div className="relative hidden bg-background-secondary-default md:block">{media}</div>
     </div>
   ) : (
     <div
       className={cx(
-        "flex w-full max-w-[400px] flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs sm:p-8 dark:bg-background-secondary-default",
+        "flex w-full max-w-[400px] flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-card sm:p-8",
         className,
       )}
     >
@@ -480,9 +478,7 @@ export function AuthCard({
   return localize(
     <div className="flex w-full flex-col items-center gap-4">
       {card}
-      <p className="max-w-[520px] text-center text-caption-1-regular text-text-tertiary">
-        {footnote}
-      </p>
-    </div>
+      <p className="max-w-[520px] text-center text-caption-1-regular text-text-tertiary">{footnote}</p>
+    </div>,
   );
 }

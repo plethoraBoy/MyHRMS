@@ -4,10 +4,8 @@ import type { ValueFormatOptions } from "./chart-types";
 /* Formatting                                                          */
 /* ------------------------------------------------------------------ */
 
-const DEFAULT_LOCALE: string | undefined = undefined;
-
 export function formatCompactNumber(value: number, options: ValueFormatOptions = {}): string {
-  const { locale = DEFAULT_LOCALE, maximumFractionDigits = 1 } = options;
+  const { locale, maximumFractionDigits = 1 } = options;
   return new Intl.NumberFormat(locale, {
     notation: "compact",
     maximumFractionDigits,
@@ -15,7 +13,7 @@ export function formatCompactNumber(value: number, options: ValueFormatOptions =
 }
 
 export function formatNumber(value: number, options: ValueFormatOptions = {}): string {
-  const { locale = DEFAULT_LOCALE, maximumFractionDigits = 0 } = options;
+  const { locale, maximumFractionDigits = 0 } = options;
   return new Intl.NumberFormat(locale, { maximumFractionDigits }).format(value);
 }
 
@@ -23,7 +21,7 @@ export function formatCurrency(
   value: number,
   options: ValueFormatOptions & { compact?: boolean } = {},
 ): string {
-  const { locale = DEFAULT_LOCALE, currency = "INR", maximumFractionDigits = 0, compact = false } = options;
+  const { locale, currency = "INR", maximumFractionDigits = 0, compact = false } = options;
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
@@ -75,9 +73,9 @@ export function formatWeekday(value: string, locale?: string): string {
 /* ------------------------------------------------------------------ */
 
 /**
- * Semantic chart palette. Every entry is a CSS custom property from the
- * BoardUI theme, so charts follow light/dark and accent changes without
- * any JavaScript theme branch.
+ * Categorical palette, drawn from the theme's chart tokens. Because each
+ * entry is a CSS custom property, charts follow light/dark and accent
+ * changes without any JavaScript theme branch.
  */
 export const CHART_PALETTE = [
   "var(--color-chart-1-active)",
@@ -92,7 +90,8 @@ export const CHART_PALETTE = [
 ] as const;
 
 export function chartColor(index: number): string {
-  return CHART_PALETTE[((index % CHART_PALETTE.length) + CHART_PALETTE.length) % CHART_PALETTE.length];
+  const length = CHART_PALETTE.length;
+  return CHART_PALETTE[((index % length) + length) % length];
 }
 
 export const CHART_AXIS = "var(--color-text-tertiary)";
@@ -111,7 +110,7 @@ export function heatColor(intensity: number): string {
   return `color-mix(in oklab, var(--color-chart-1-active) ${Math.max(12, pct)}%, var(--color-background-tertiary-default))`;
 }
 
-/** A tinted translucent fill for area charts and sankey links. */
+/** A tinted translucent fill for area charts and flow links. */
 export function tint(color: string, opacity = 0.24): string {
   return `color-mix(in oklab, ${color} ${Math.round(opacity * 100)}%, transparent)`;
 }

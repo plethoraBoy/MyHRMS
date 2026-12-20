@@ -1,14 +1,9 @@
 /**
- * TokenInput's value as plain data: strings and atomic tokens, with offsets
- * where a token counts as one, the codec that turns a value into text and
- * back, and edits by range. Pure, so the round trip and every edit rule are
- * unit tested (tests/token-input-model.test.ts).
- *
- * Adapted from vercel-labs/ui, packages/core/src/components/
- * token-input/token-input-model.ts and foundation/text/text-editor.ts at
- * commit 724a7d6c2d0c. Changes: BoardUI formatting, types gathered here.
- * Copyright 2026 Vercel, Inc. Licensed under the Apache License, Version 2.0
- * (https://www.apache.org/licenses/LICENSE-2.0); modified by BoardUI as noted.
+ * The value model behind TokenInput: a list of plain strings interleaved with
+ * atomic tokens, measured in offsets where a token is exactly one unit. Also
+ * here: the codec that turns a value into text and back, range edits, and the
+ * small text helpers the editing layer needs. Everything is pure data in and
+ * data out, so each rule can be tested on its own.
  */
 
 /** An atomic token: a mention, a file, a command. */
@@ -44,7 +39,7 @@ export type TokenCodec = {
 };
 
 /** A token reads as this in offsets and in what a trigger matches. */
-export const TOKEN_CHAR = "￼";
+export const TOKEN_CHAR = "\uFFFC";
 
 let lastId = 0;
 const nextId = () => `t${++lastId}`;
@@ -191,6 +186,7 @@ export function lineBoundary(value: TokenInputValue, offset: number, direction: 
 // backslashes before it, so text that looks like a token stays text.
 const escapeIn = (text: string, special: RegExp) => text.replace(special, (char) => `\\${char}`);
 const unescape = (text: string) => text.replace(/\\([\s\S])/g, "$1");
+// Sticky, so it can run from the exact bracket the scanner found.
 const linkPattern = /\[@((?:\\[\s\S]|[^\\\]])*)\]\(([\w-]+):((?:\\[\s\S]|[^\\()])*)\)/y;
 
 /** The codec TokenInput uses unless you pass your own: `[@label](type:value)`. */

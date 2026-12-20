@@ -29,7 +29,7 @@ MyHRMSAdmin.
 | Tenant routing to one shared PostgreSQL server: separate logical database + dedicated least-privilege role per organisation (`shared_postgres`, the default), encrypted tenant credentials, provider abstraction for future dedicated servers | ✅ |
 | Attendance, payroll (NUMERIC money, one-way run lifecycle), recruitment, performance, learning, expenses, service desk, onboarding | ✅ |
 | Platform console: organizations, provisioning, migrations, billing, modules, support, audit, settings | ✅ |
-| Frontend workspace for every module, BoardUI design system, dark mode | ✅ |
+| Frontend workspace for every module, Daylight design system, dark mode | ✅ |
 
 ## Requirements
 
@@ -92,7 +92,7 @@ checks drift, `--write` regenerates `backend/services/*/openapi/` and
 
 ```
 apps/web                 Next.js 16 app (App Router)
-packages/ui              BoardUI design system (source-owned components)
+packages/ui              Daylight design system (source-owned components)
 packages/shared          domain types, permission codes, formatters
 packages/api-client      typed gateway client + TanStack Query hooks
 backend/shared           common errors/envelopes, database + tenancy, security

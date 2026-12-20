@@ -17,10 +17,10 @@ import { cx } from "@workspace/ui/utils/cx";
 import { useDismissOnOutsidePress, useTriggerToggle } from "@workspace/ui/utils/use-dismiss-on-outside-press";
 
 /**
- * Popover — free-form content anchored to a trigger: a share link, a short
- * form, an explanation behind an info icon. Built on React Aria's
- * DialogTrigger, Popover, and Dialog, so it positions and flips itself,
- * Escape closes it, and focus returns to the trigger.
+ * Free-form content anchored to a trigger: a share link, a short form, an
+ * explanation behind an info icon. Built on React Aria's DialogTrigger,
+ * Popover and Dialog, so it positions and flips itself, Escape closes it, and
+ * focus returns to the trigger.
  *
  *   <PopoverTrigger>
  *     <Button variant="secondary">Share</Button>
@@ -30,16 +30,9 @@ import { useDismissOnOutsidePress, useTriggerToggle } from "@workspace/ui/utils/
  *     </Popover>
  *   </PopoverTrigger>
  *
- * Like Select and Dropdown it is non-modal: React Aria's modal popovers lock
- * page scroll, and the reflow shunts sticky layout. Outside-press dismissal
- * is restored with useDismissOnOutsidePress, and pressing the trigger again
- * closes it.
- *
- * Surface: the composer permission popover's recipe, radius 20 with p-1.5,
- * 1px border/button/default, background/primary, shadow/dropdown. The
- * optional arrow is Tooltip's caret in the same colours. Motion is the menu
- * family's: 150ms fade, scale 0.95 and 2px blur in and out, grown from the
- * point nearest the trigger. Reduced motion keeps only the fade.
+ * Non-modal, like Select and Dropdown, because React Aria's modal popovers
+ * lock page scroll and shunt sticky layout. Outside-press dismissal is
+ * restored manually, and pressing the trigger again closes it.
  */
 
 interface PopoverContextValue {
@@ -52,14 +45,16 @@ export interface PopoverTriggerProps {
   isOpen?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
-  /**
-   * The trigger, then the Popover. The trigger can be any BoardUI button:
-   * anything that forwards its ref and spreads its props.
-   */
+  /** The trigger, then the Popover. */
   children: ReactNode;
 }
 
-export function PopoverTrigger({ isOpen: controlledOpen, defaultOpen = false, onOpenChange, children }: PopoverTriggerProps) {
+export function PopoverTrigger({
+  isOpen: controlledOpen,
+  defaultOpen = false,
+  onOpenChange,
+  children,
+}: PopoverTriggerProps) {
   const triggerRef = useRef<HTMLElement>(null);
   const popoverRef = useRef<HTMLElement>(null);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -70,7 +65,6 @@ export function PopoverTrigger({ isOpen: controlledOpen, defaultOpen = false, on
   };
 
   useDismissOnOutsidePress(isOpen, () => setOpen(false), [triggerRef, popoverRef]);
-  // Pressing the trigger while open closes the popover instead of reopening it.
   const allowOpenChange = useTriggerToggle(isOpen, triggerRef);
 
   const [trigger, ...rest] = Children.toArray(children);
@@ -89,7 +83,10 @@ export function PopoverTrigger({ isOpen: controlledOpen, defaultOpen = false, on
 }
 
 export interface PopoverProps
-  extends Pick<AriaPopoverProps, "placement" | "offset" | "crossOffset" | "shouldFlip" | "containerPadding" | "triggerRef" | "isOpen" | "onOpenChange"> {
+  extends Pick<
+    AriaPopoverProps,
+    "placement" | "offset" | "crossOffset" | "shouldFlip" | "containerPadding" | "triggerRef" | "isOpen" | "onOpenChange"
+  > {
   /** Draw a caret pointing at the trigger. */
   showArrow?: boolean;
   /** Accessible name when the content has no PopoverHeader title. */
@@ -119,18 +116,17 @@ export function Popover({
       {...props}
       ref={context?.popoverRef}
       dir={direction}
-      // Standalone (triggerRef + isOpen) popovers keep React Aria's own
-      // dismissal; inside PopoverTrigger the trigger restores it.
+      // Standalone popovers keep React Aria's dismissal; inside the trigger
+      // component the trigger restores it.
       isNonModal={context != null}
       placement={placement}
       offset={offset ?? (showArrow ? 10 : 8)}
       className={cx(
         "z-110 w-80 max-w-[calc(100vw-32px)]",
-        "rounded-[20px] border border-border-button-default bg-background-primary-default/70 backdrop-blur-xl p-1.5 shadow-dropdown",
-        "origin-(--trigger-anchor-point) transition-[opacity,scale,filter] duration-150 ease-out",
+        "rounded-[20px] border border-border-button-default bg-background-primary-default p-1.5 shadow-dropdown",
+        "origin-(--trigger-anchor-point) transition-[opacity,scale] duration-150 ease-out",
         "data-[entering]:opacity-0 data-[exiting]:opacity-0",
-        "motion-safe:data-[entering]:scale-95 motion-safe:data-[entering]:blur-[2px]",
-        "motion-safe:data-[exiting]:scale-95 motion-safe:data-[exiting]:blur-[2px]",
+        "motion-safe:data-[entering]:scale-95 motion-safe:data-[exiting]:scale-95",
         className,
       )}
     >

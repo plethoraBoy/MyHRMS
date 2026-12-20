@@ -12,7 +12,6 @@ import {
   TableHeader,
   TableRow,
 } from "@workspace/ui/components/base/table/table";
-
 import { cx } from "@workspace/ui/utils/cx";
 
 export interface DataTableColumn<T> {
@@ -23,6 +22,10 @@ export interface DataTableColumn<T> {
   className?: string;
 }
 
+/**
+ * Server-driven table. The caller owns fetching, filtering and pagination;
+ * this owns the consistent frame: loading, error, empty and row rendering.
+ */
 export interface DataTableProps<T> {
   "aria-label": string;
   columns: DataTableColumn<T>[];
@@ -35,27 +38,17 @@ export interface DataTableProps<T> {
   empty?: ReactNode;
   /** Filters/search above the table. */
   toolbar?: ReactNode;
-  /**
-   * When provided, a "Reset filters" button is rendered at the end of the
-   * toolbar row. The caller owns resetting its filter state to defaults.
-   */
+  /** When set, a "Reset filters" button joins the toolbar row. */
   onResetFilters?: () => void;
-  /** Set false when every filter is already at its default (button disabled). */
+  /** False disables the reset button (every filter already at its default). */
   filtersActive?: boolean;
   /** Pagination or summary below the table. */
   footer?: ReactNode;
   size?: "sm" | "md";
-  /**
-   * Drop the card chrome (border, radius, shadow). Use when the table already
-   * sits inside a SectionCard so cards don't nest and corners don't overlap.
-   */
+  /** Drop the card chrome when the table already lives inside a SectionCard. */
   flush?: boolean;
 }
 
-/**
- * Server-driven table: the caller owns fetching, filtering and pagination;
- * this owns consistent loading, error, empty and row rendering.
- */
 export function DataTable<T>({
   "aria-label": ariaLabel,
   columns,
@@ -110,9 +103,15 @@ export function DataTable<T>({
   }
 
   return (
-    <section className={flush ? undefined : "overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"}>
+    <section
+      className={
+        flush
+          ? undefined
+          : "overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"
+      }
+    >
       {(toolbar || onResetFilters) && (
-        <div className={cx("flex flex-wrap items-center gap-3 px-6 pt-5 pb-1")}>
+        <div className="flex flex-wrap items-center gap-3 px-6 pt-5 pb-1">
           {toolbar}
           {onResetFilters && (
             <span className="ms-auto">

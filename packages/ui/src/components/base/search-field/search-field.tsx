@@ -11,24 +11,20 @@ import { InputBase } from "@workspace/ui/components/base/input/input";
 import type { InputSize } from "@workspace/ui/components/base/input/input";
 import { Label } from "@workspace/ui/components/base/input/label";
 import { SpinnerGlyph } from "@workspace/ui/components/base/spinner/spinner";
-import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Search field — a text field for a query: filter a list, search a table,
- * look something up.
+ * Query field for filtering a list, searching a table, looking something up.
  *
- *   <SearchField aria-label="Search teammates" placeholder="Search" value={query} onChange={setQuery} />
+ *   <SearchField aria-label="Search teammates" placeholder="Search" value={q} onChange={setQ} />
  *
- * Input's field (surface, hover and focus rings, invalid and disabled states,
- * two sizes) with a search icon and a small clear button that fades in once
- * there is text. It is a pill by default, like the tables' and the docs
- * sidebar's search; `shape="rounded"` matches Input in a form. `isLoading`
- * turns the icon into Spinner's orbiting light while results load.
+ * It is Input's shell with a leading search icon and a clear button that fades
+ * in once there is text. Pill by default (tables, sidebars); `shape="rounded"`
+ * matches Input inside a form. `isLoading` swaps the icon for the spinner's
+ * light while results load.
  *
- * Built on React Aria's SearchField: Escape clears the text, Enter calls
- * `onSubmit`, and the clear button stays out of the tab order, since Escape
- * does its job from the keyboard.
+ * React Aria's SearchField gives Escape-to-clear and Enter-to-submit; the
+ * clear button is out of the tab order since Escape already does its job.
  */
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -37,15 +33,11 @@ export interface SearchFieldProps extends Omit<AriaSearchFieldProps, "className"
   label?: ReactNode;
   hint?: ReactNode;
   placeholder?: string;
-  /** 36px (default) or 32px. */
   size?: InputSize;
-  /** `pill` (default) or `rounded`, Input's corners. */
   shape?: "pill" | "rounded";
-  /** Show Spinner's light in place of the icon while results load. */
   isLoading?: boolean;
-  /** Replaces the search icon. */
   icon?: IconComponent;
-  /** Accessible name of the clear button. Default "Clear search". */
+  /** Accessible name of the clear button. */
   clearLabel?: string;
   className?: string;
   fieldClassName?: string;
@@ -69,7 +61,6 @@ export function SearchField({
   fieldClassName,
   ...props
 }: SearchFieldProps) {
-  const localize = useTemplateCopy();
   const inputRef = useRef<HTMLInputElement>(null);
   const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue);
   const value = controlledValue ?? uncontrolledValue;
@@ -108,7 +99,7 @@ export function SearchField({
             fieldClassName={cx(shape === "pill" && "rounded-full", fieldClassName)}
             className="[&::-webkit-search-cancel-button]:hidden"
             leadingAddon={
-              // The icon and the light share one 20px box and cross-fade.
+              // Icon and light share one 20px box and cross-fade.
               <span aria-hidden className="relative ms-1 size-5 shrink-0">
                 <Icon
                   className={cx(
@@ -119,7 +110,7 @@ export function SearchField({
                 <span
                   className={cx(
                     "absolute inset-0 flex items-center justify-center transition-[opacity,scale] duration-200 ease-out",
-                    // Hidden, the light stays mounted for the fade but stops turning.
+                    // Stay mounted for the fade, but stop turning while hidden.
                     !isLoading && "scale-75 opacity-0 [&_*]:[animation-play-state:paused]",
                   )}
                 >
@@ -130,7 +121,7 @@ export function SearchField({
             trailingAddon={
               <CloseButton
                 size="2xs"
-                aria-label={localize(clearLabel)}
+                aria-label={clearLabel}
                 aria-hidden={isEmpty || undefined}
                 tabIndex={-1}
                 disabled={isDisabled}

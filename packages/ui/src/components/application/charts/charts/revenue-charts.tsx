@@ -26,7 +26,6 @@ import {
   CHART_GRID,
   CHART_NEUTRAL,
   activePayload,
-  average,
   chartColor,
   formatCompactNumber,
   formatCurrency,
@@ -34,6 +33,10 @@ import {
   niceMax,
   sum,
 } from "../chart-utils";
+
+const AXIS_TICK = { fontSize: 12, fill: CHART_AXIS };
+const CHART_MARGIN = { top: 8, right: 8, bottom: 0, left: 0 };
+const GRID_STYLE = { vertical: false, stroke: CHART_GRID, strokeDasharray: "3 5" } as const;
 
 export interface RevenuePoint {
   label: string;
@@ -49,9 +52,9 @@ export interface RevenueChartProps extends BaseChartProps<RevenuePoint> {
 }
 
 /**
- * Revenue Chart: the current period as a smooth filled area with the
- * comparison period as a dashed line behind it. Currency formatting is
- * shared with payroll and every other money chart.
+ * Current period as a smooth filled area, with the comparison period drawn
+ * as a dashed line behind it. Currency formatting matches payroll and every
+ * other money chart.
  */
 export function RevenueChart({
   data,
@@ -124,7 +127,7 @@ export function RevenueChart({
             <ComposedChart
               data={data}
               accessibilityLayer
-              margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+              margin={CHART_MARGIN}
               onClick={(state) => {
                 const point = activePayload<RevenuePoint>(state);
                 if (point) onDataPointClick?.(point);
@@ -136,14 +139,14 @@ export function RevenueChart({
                   <stop offset="100%" stopColor={chartColor(1)} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid vertical={false} stroke={CHART_GRID} strokeDasharray="3 5" />
+              <CartesianGrid {...GRID_STYLE} />
               <XAxis
                 dataKey="label"
                 tickLine={false}
                 axisLine={false}
                 tickMargin={10}
                 interval="preserveStartEnd"
-                tick={{ fontSize: 12, fill: CHART_AXIS }}
+                tick={AXIS_TICK}
               />
               <YAxis
                 width={48}
@@ -152,7 +155,7 @@ export function RevenueChart({
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={(value: number) => formatCompactNumber(value)}
-                tick={{ fontSize: 12, fill: CHART_AXIS }}
+                tick={AXIS_TICK}
               />
               <Tooltip
                 cursor={{ stroke: CHART_CURSOR, strokeDasharray: "4 4" }}
@@ -214,7 +217,7 @@ export interface AreaChartProps extends BaseChartProps<AreaSeriesPoint> {
   locale?: string;
 }
 
-/** Area Chart: stacked, overlapping or 100% shares with toggleable series. */
+/** Stacked, overlapping or 100%-share areas with toggleable series. */
 export function AreaChart({
   data,
   series,
@@ -280,20 +283,20 @@ export function AreaChart({
           <ComposedChart
             data={normalized}
             accessibilityLayer
-            margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+            margin={CHART_MARGIN}
             onClick={(state) => {
               const point = activePayload<AreaSeriesPoint>(state);
               if (point) onDataPointClick?.(point);
             }}
           >
-            <CartesianGrid vertical={false} stroke={CHART_GRID} strokeDasharray="3 5" />
+            <CartesianGrid {...GRID_STYLE} />
             <XAxis
               dataKey="label"
               tickLine={false}
               axisLine={false}
               tickMargin={10}
               interval="preserveStartEnd"
-              tick={{ fontSize: 12, fill: CHART_AXIS }}
+              tick={AXIS_TICK}
             />
             <YAxis
               width={48}
@@ -303,7 +306,7 @@ export function AreaChart({
               tickFormatter={(value: number) =>
                 variant === "percent" ? `${Math.round(value)}%` : formatCompactNumber(value, { locale })
               }
-              tick={{ fontSize: 12, fill: CHART_AXIS }}
+              tick={AXIS_TICK}
             />
             <Tooltip
               cursor={{ stroke: CHART_CURSOR, strokeDasharray: "4 4" }}
@@ -316,23 +319,26 @@ export function AreaChart({
                 />
               )}
             />
-            {series.filter((item) => visibility.isVisible(item.key)).map((item) => {
-              const index = series.indexOf(item);
-              return (
-                <Area
-                  key={item.key}
-                  type="monotone"
-                  dataKey={item.key}
-                  name={item.label}
-                  stackId={variant === "overlap" ? undefined : "1"}
-                  stroke={item.color ?? chartColor(index)}
-                  strokeWidth={2}
-                  fill={item.color ?? chartColor(index)}
-                  fillOpacity={variant === "overlap" ? 0.18 : 0.32}
-                  animationDuration={450}
-                />
-              );
-            })}
+            {series
+              .filter((item) => visibility.isVisible(item.key))
+              .map((item) => {
+                const index = series.indexOf(item);
+                const color = item.color ?? chartColor(index);
+                return (
+                  <Area
+                    key={item.key}
+                    type="monotone"
+                    dataKey={item.key}
+                    name={item.label}
+                    stackId={variant === "overlap" ? undefined : "1"}
+                    stroke={color}
+                    strokeWidth={2}
+                    fill={color}
+                    fillOpacity={variant === "overlap" ? 0.18 : 0.32}
+                    animationDuration={450}
+                  />
+                );
+              })}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
@@ -358,7 +364,7 @@ export interface ComboChartProps extends BaseChartProps<ComboPoint> {
   locale?: string;
 }
 
-/** Combo Chart: bars and a line on independent Y axes and metric units. */
+/** Bars and a line on independent Y axes and metric units. */
 export function ComboChart({
   data,
   title = "Volume vs rate",
@@ -412,19 +418,19 @@ export function ComboChart({
           <ComposedChart
             data={data}
             accessibilityLayer
-            margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+            margin={CHART_MARGIN}
             onClick={(state) => {
               const point = activePayload<ComboPoint>(state);
               if (point) onDataPointClick?.(point);
             }}
           >
-            <CartesianGrid vertical={false} stroke={CHART_GRID} strokeDasharray="3 5" />
+            <CartesianGrid {...GRID_STYLE} />
             <XAxis
               dataKey="label"
               tickLine={false}
               axisLine={false}
               tickMargin={10}
-              tick={{ fontSize: 12, fill: CHART_AXIS }}
+              tick={AXIS_TICK}
             />
             <YAxis
               yAxisId="bar"
@@ -432,7 +438,7 @@ export function ComboChart({
               tickLine={false}
               axisLine={false}
               tickFormatter={(value: number) => formatCompactNumber(value, { locale })}
-              tick={{ fontSize: 12, fill: CHART_AXIS }}
+              tick={AXIS_TICK}
             />
             <YAxis
               yAxisId="line"
@@ -441,7 +447,7 @@ export function ComboChart({
               tickLine={false}
               axisLine={false}
               tickFormatter={(value: number) => formatCompactNumber(value, { locale })}
-              tick={{ fontSize: 12, fill: CHART_AXIS }}
+              tick={AXIS_TICK}
             />
             <Tooltip
               cursor={{ fill: "var(--color-background-secondary-hover)", opacity: 0.5 }}
@@ -497,7 +503,7 @@ export interface EarningsChartProps extends BaseChartProps<EarningsPoint> {
   grossLabel?: string;
 }
 
-/** Earnings Chart: period-switchable money totals with growth and compare. */
+/** Period-switchable earnings totals with growth and a comparison readout. */
 export function EarningsChart({
   data,
   title = "Earnings",
@@ -568,22 +574,22 @@ export function EarningsChart({
         />
         <div ref={containerRef} role="img" aria-label={ariaLabel ?? `${title} earnings chart`}>
           <ResponsiveContainer width="100%" height={height} debounce={120}>
-            <ComposedChart data={data} accessibilityLayer margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-              <CartesianGrid vertical={false} stroke={CHART_GRID} strokeDasharray="3 5" />
+            <ComposedChart data={data} accessibilityLayer margin={CHART_MARGIN}>
+              <CartesianGrid {...GRID_STYLE} />
               <XAxis
                 dataKey="label"
                 tickLine={false}
                 axisLine={false}
                 tickMargin={10}
                 interval="preserveStartEnd"
-                tick={{ fontSize: 12, fill: CHART_AXIS }}
+                tick={AXIS_TICK}
               />
               <YAxis
                 width={48}
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={(value: number) => formatCompactNumber(value, { locale })}
-                tick={{ fontSize: 12, fill: CHART_AXIS }}
+                tick={AXIS_TICK}
               />
               <Tooltip
                 cursor={{ fill: "var(--color-background-secondary-hover)", opacity: 0.5 }}
@@ -636,7 +642,7 @@ export interface LineChartProps extends BaseChartProps<LineSeriesPoint> {
   locale?: string;
 }
 
-/** Line Chart: multi-series, smooth or sharp, optional area fill. */
+/** Multi-series lines, smooth or sharp, with an optional area fill. */
 export function LineChart({
   data,
   series,
@@ -689,27 +695,27 @@ export function LineChart({
           <ComposedChart
             data={data}
             accessibilityLayer
-            margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+            margin={CHART_MARGIN}
             onClick={(state) => {
               const point = activePayload<LineSeriesPoint>(state);
               if (point) onDataPointClick?.(point);
             }}
           >
-            <CartesianGrid vertical={false} stroke={CHART_GRID} strokeDasharray="3 5" />
+            <CartesianGrid {...GRID_STYLE} />
             <XAxis
               dataKey="label"
               tickLine={false}
               axisLine={false}
               tickMargin={10}
               interval="preserveStartEnd"
-              tick={{ fontSize: 12, fill: CHART_AXIS }}
+              tick={AXIS_TICK}
             />
             <YAxis
               width={48}
               tickLine={false}
               axisLine={false}
               tickFormatter={(value: number) => formatCompactNumber(value, { locale })}
-              tick={{ fontSize: 12, fill: CHART_AXIS }}
+              tick={AXIS_TICK}
             />
             <Tooltip
               cursor={{ stroke: CHART_CURSOR, strokeDasharray: "4 4" }}
@@ -720,36 +726,40 @@ export function LineChart({
                 />
               )}
             />
-            {series.filter((item) => visibility.isVisible(item.key)).map((item) => {
-              const index = series.indexOf(item);
-              return showArea ? (
-                <Area
-                  key={item.key}
-                  type={curve === "smooth" ? "monotone" : "linear"}
-                  dataKey={item.key}
-                  name={item.label}
-                  stroke={item.color ?? chartColor(index)}
-                  strokeWidth={2.25}
-                  fill={item.color ?? chartColor(index)}
-                  fillOpacity={0.12}
-                  dot={false}
-                  activeDot={{ r: 4 }}
-                  animationDuration={450}
-                />
-              ) : (
-                <Line
-                  key={item.key}
-                  type={curve === "smooth" ? "monotone" : "linear"}
-                  dataKey={item.key}
-                  name={item.label}
-                  stroke={item.color ?? chartColor(index)}
-                  strokeWidth={2.25}
-                  dot={false}
-                  activeDot={{ r: 4 }}
-                  animationDuration={450}
-                />
-              );
-            })}
+            {series
+              .filter((item) => visibility.isVisible(item.key))
+              .map((item) => {
+                const index = series.indexOf(item);
+                const color = item.color ?? chartColor(index);
+                const curveType = curve === "smooth" ? "monotone" : "linear";
+                return showArea ? (
+                  <Area
+                    key={item.key}
+                    type={curveType}
+                    dataKey={item.key}
+                    name={item.label}
+                    stroke={color}
+                    strokeWidth={2.25}
+                    fill={color}
+                    fillOpacity={0.12}
+                    dot={false}
+                    activeDot={{ r: 4 }}
+                    animationDuration={450}
+                  />
+                ) : (
+                  <Line
+                    key={item.key}
+                    type={curveType}
+                    dataKey={item.key}
+                    name={item.label}
+                    stroke={color}
+                    strokeWidth={2.25}
+                    dot={false}
+                    activeDot={{ r: 4 }}
+                    animationDuration={450}
+                  />
+                );
+              })}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

@@ -1,35 +1,31 @@
 import type { HTMLAttributes, Ref } from "react";
-import { cx, sortCx } from "@workspace/ui/utils/cx";
+import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Figma source: Board UI → dashboard 1 "Chip" layers (status chips, delta
- * chips, price chips, role chips — e.g. nodes 3731:3273, 3731:3094, 3731:3280,
- * 3731:3055).
+ * Compact status / delta / role label.
  *
- * Colored label chip. Three emphasis levels, all rounded radius/md (6px),
- * px 6:
+ * Three emphasis levels share one colour map:
+ *   bold    the default: tight vertical padding for inline status text
+ *   subtle  roomier, for price and summary chips
+ *   caption caption-sized, for role tags
  *
- *   bold    py 2, Body 1/Medium   (14/20/500) — status + percentage deltas
- *   subtle  py 4, Body 1/Medium   (14/20/500) — price chips
- *   caption py 4, Caption 1/Medium (12/16/500, tracking .15) — role tags
- *
- * Status pairs are semantic so the same component follows both Figma modes:
- *   lime    light 200/800 · dark 950 @ 60% / 500
- *   rose    light 200/800 · dark 950 @ 60% / 500
- *   yellow  light 200/800 · dark 950 @ 60% / 500
- *   cyan    light 200/800 · dark 950 @ 60% / 400
- *   blue    light 200/800 · dark 950 @ 60% / 300 (same dark status recipe;
- *           first needed by the medical template's "In treatment" status)
- *   purple  light 100/600 · dark 900/300 (AI profile delta chips)
- *   neutral bg color/neutral/200 text color/neutral/500
- *   gray    bg color/neutral/100 text color/neutral/800
- *   soft    bg background/secondary/default text text/secondary
+ * Colours are semantic status pairs, so the same chip follows light and dark.
+ * `CHIP_COLORS` is exported because Tag Group reuses the same pairs.
  */
 
-type ChipVariant = "bold" | "subtle" | "caption";
-export type ChipColor = "orange" | "lime" | "rose" | "yellow" | "cyan" | "blue" | "purple" | "neutral" | "gray" | "soft";
+export type ChipVariant = "bold" | "subtle" | "caption";
+export type ChipColor =
+  | "orange"
+  | "lime"
+  | "rose"
+  | "yellow"
+  | "cyan"
+  | "blue"
+  | "purple"
+  | "neutral"
+  | "gray"
+  | "soft";
 
-/** Background and text pair per colour, shared with Tag Group's tags. */
 export const CHIP_COLORS: Record<ChipColor, string> = {
   orange: "bg-status-orange-background text-status-orange-text",
   lime: "bg-status-lime-background text-status-lime-text",
@@ -43,33 +39,28 @@ export const CHIP_COLORS: Record<ChipColor, string> = {
   soft: "bg-background-secondary-default text-text-secondary",
 };
 
+const variantClass: Record<ChipVariant, string> = {
+  bold: "py-0.5 text-body-medium",
+  subtle: "py-1 text-body-medium",
+  caption: "py-1 text-caption-1-medium",
+};
+
 export interface ChipProps extends HTMLAttributes<HTMLSpanElement> {
   variant?: ChipVariant;
   color?: ChipColor;
   ref?: Ref<HTMLSpanElement>;
 }
 
-const styles = sortCx({
-  base: "inline-flex items-center justify-center rounded-md px-1.5 whitespace-nowrap transition-[padding,font-size] duration-200 ease",
-  variant: {
-    bold: "py-0.5 text-body-medium",
-    subtle: "py-1 text-body-medium",
-    caption: "py-1 text-caption-1-medium",
-  },
-  color: CHIP_COLORS,
-});
-
-export function Chip({
-  variant = "bold",
-  color = "neutral",
-  className,
-  ref,
-  ...props
-}: ChipProps) {
+export function Chip({ variant = "bold", color = "neutral", className, ref, ...props }: ChipProps) {
   return (
     <span
       ref={ref}
-      className={cx(styles.base, styles.variant[variant], styles.color[color], className)}
+      className={cx(
+        "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 transition-[padding,font-size] duration-200 ease",
+        variantClass[variant],
+        CHIP_COLORS[color],
+        className,
+      )}
       {...props}
     />
   );

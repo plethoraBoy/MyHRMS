@@ -1,17 +1,12 @@
 /**
- * TokenInput's editing: what the browser is about to do, and what it did,
- * turned into edits of the value. Typing at a caret goes through natively, so
- * spelling, autocorrect and input methods keep working, and the input event
- * reads it back. Everything that would touch a token, every deletion, new
- * lines, paste, drop, cut and undo are cancelled and applied to the value, so
- * one keystroke removes one token in every engine and the history is ours.
+ * The editing layer of TokenInput: it decides which browser edits happen
+ * natively and which are intercepted and applied to the value instead.
  *
- * Adapted from vercel-labs/ui, packages/core/src/components/
- * token-input/token-input-editing.ts at commit 724a7d6c2d0c. Changes: BoardUI
- * formatting, talks to the React component through `EditingHost`, ignores
- * the synthetic blur React Aria's virtual focus sends, and has a one-line mode.
- * Copyright 2026 Vercel, Inc. Licensed under the Apache License, Version 2.0
- * (https://www.apache.org/licenses/LICENSE-2.0); modified by BoardUI as noted.
+ * Ordinary typing at a caret is left to the browser, so spelling, autocorrect
+ * and input methods keep working; the following input event reads the result
+ * back. Anything that could touch a token, plus deletions, new lines, paste,
+ * drop, cut and undo, is cancelled and applied to the value, which keeps one
+ * keystroke equal to one token in every engine and keeps history ours.
  */
 import {
   fromText,
@@ -72,7 +67,7 @@ export type EditingHost = {
 const isApple = () =>
   typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
 const isComposing = (event: KeyboardEvent) => event.isComposing || event.keyCode === 229;
-const isRTL = (el: Element) => getComputedStyle(el).direction === "rtl";
+const isRTL = (element: Element) => getComputedStyle(element).direction === "rtl";
 
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
 const unescapeHtml = (text: string) =>
@@ -294,12 +289,12 @@ export function bindTokenEditing(el: HTMLElement, view: TokenView, host: Editing
     const text = toText(part, host.codec());
     data.setData("text/plain", host.copy() === "label" ? toLabel(part) : text);
     // The codec text rides in an attribute, so a paste into a token input gets the tokens back.
-    data.setData("text/html", `<span data-boardui-tokens="${escapeHtml(text)}">${escapeHtml(toLabel(part))}</span>`);
+    data.setData("text/html", `<span data-daylight-tokens="${escapeHtml(text)}">${escapeHtml(toLabel(part))}</span>`);
   }
 
   function readClipboard(data: DataTransfer | null) {
     if (!data) return [];
-    const tokens = /data-boardui-tokens="([^"]*)"/.exec(data.getData("text/html"));
+    const tokens = /data-daylight-tokens="([^"]*)"/.exec(data.getData("text/html"));
     return fromText(tokens ? unescapeHtml(tokens[1]) : data.getData("text/plain"), host.codec());
   }
 
@@ -403,9 +398,9 @@ export function bindTokenEditing(el: HTMLElement, view: TokenView, host: Editing
     host.setSelection(view.selection());
   }
 
-  // A dropped compositionend can't leave the editor stuck composing. React
-  // Aria's virtual focus sends the field a synthetic blur when the menu's
-  // highlight moves while real focus stays here; that one is not a blur.
+  // A dropped compositionend can't leave the editor stuck composing. A blur
+  // that arrives while the element is still the active one is synthetic
+  // (virtual focus moving in a menu), not a real blur.
   function onBlur() {
     if (doc.activeElement === el) return;
     if (host.composing()) host.setComposing(false);

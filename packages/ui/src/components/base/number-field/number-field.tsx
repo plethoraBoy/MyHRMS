@@ -11,20 +11,15 @@ import { Label } from "@workspace/ui/components/base/input/label";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Number field — a number typed or stepped: seats, a price, a percentage,
- * a weight.
+ * A number typed or stepped: seats, a price, a percentage, a weight.
  *
  *   <NumberField label="Seats" defaultValue={5} minValue={1} maxValue={50} />
  *   <NumberField label="Price" defaultValue={49} formatOptions={{ style: "currency", currency: "USD" }} />
  *
- * Input's field (surface, hover and focus rings, invalid and disabled
- * states, two sizes) with minus and plus steppers at its end. Built on React
- * Aria's NumberField, so the value is formatted and parsed for the locale
- * (currency, percent and unit styles through `formatOptions`), stays within
- * `minValue` and `maxValue` on blur, and the steppers switch off at either
- * limit. Up and Down step it, Home and End jump to the limits, the scroll
- * wheel steps it while it has focus (`isWheelDisabled` turns that off), and
- * holding a stepper repeats it.
+ * Input's field with minus/plus steppers at its end. React Aria formats and
+ * parses the value for the locale, clamps it to min/max on blur, disables the
+ * steppers at either limit, and supports arrows, Home/End, wheel-while-focused
+ * and press-and-hold repeat.
  */
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -32,19 +27,18 @@ type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean
 export interface NumberFieldProps extends Omit<AriaNumberFieldProps, "className" | "children"> {
   label?: ReactNode;
   hint?: ReactNode;
-  /** Show an info icon next to the label. */
   tooltip?: boolean | string;
   placeholder?: string;
   /** 36px (default) or 32px. */
   size?: InputSize;
   leadingIcon?: IconComponent;
-  /** Hide the minus and plus buttons; the keys still step the value. */
+  /** Hide the steppers; the keys still step the value. */
   hideSteppers?: boolean;
   className?: string;
   fieldClassName?: string;
 }
 
-const STEPPER = [
+const stepperClass = [
   "flex shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-icon-secondary outline-none",
   "transition-colors duration-150 ease-out hover:bg-background-tertiary-hover hover:text-text-primary",
   "data-[pressed]:bg-background-tertiary-hover data-[focus-visible]:ring-2 data-[focus-visible]:ring-border-focus-ring",
@@ -64,7 +58,7 @@ export function NumberField({
   fieldClassName,
   ...props
 }: NumberFieldProps) {
-  const stepper = cx(STEPPER, size === "small" ? "size-5" : "size-6");
+  const stepper = cx(stepperClass, size === "small" ? "size-5" : "size-6");
 
   return (
     <AriaNumberField

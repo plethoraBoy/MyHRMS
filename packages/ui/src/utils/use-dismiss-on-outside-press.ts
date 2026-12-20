@@ -4,12 +4,11 @@ import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
 /**
- * React Aria's `Popover` couples "non-modal" with "not dismissable on
- * outside interaction" — `isNonModal` (which we set to avoid the scroll
- * lock / focus trap that comes with a modal popover) also silently disables
- * its built-in outside-click-to-close behavior. This restores just that
- * piece manually: closes when a pointerdown lands outside every given ref
- * (typically the trigger + the popover's own content).
+ * React Aria couples "non-modal" with "not dismissable on outside interaction":
+ * `isNonModal` (which avoids the scroll lock and focus trap of a modal
+ * popover) also silently disables its outside-click-to-close. This restores
+ * just that piece: close when a pointerdown lands outside every given ref
+ * (typically the trigger and the popover content).
  */
 export function useDismissOnOutsidePress(
   isOpen: boolean,
@@ -31,17 +30,15 @@ export function useDismissOnOutsidePress(
 }
 
 /**
- * Companion fix for the same `isNonModal` popovers: pressing the trigger
- * while the popover is open should close it (toggle), but React Aria fires
- * `onOpenChange(false)` immediately followed by `onOpenChange(true)` within
- * the same press, so the popover never actually closes.
+ * Companion fix for the same non-modal popovers: pressing the trigger while
+ * open should close it, but React Aria fires onOpenChange(false) immediately
+ * followed by onOpenChange(true) in the same press, so it never closes.
  *
  * This watches for a pointerdown on the trigger while open and swallows the
- * spurious reopen that follows. Wire the returned guard into the component's
- * `onOpenChange`:
+ * spurious reopen that follows:
  *
  *   const allowOpenChange = useTriggerToggle(isOpen, triggerRef);
- *   <AriaSelect onOpenChange={(o) => allowOpenChange(o) && setIsOpen(o)} …
+ *   <AriaSelect onOpenChange={(o) => allowOpenChange(o) && setIsOpen(o)} … />
  */
 export function useTriggerToggle(
   isOpen: boolean,
@@ -55,8 +52,8 @@ export function useTriggerToggle(
     const handlePointerDown = (event: PointerEvent) => {
       if (!triggerRef.current?.contains(event.target as Node)) return;
       suppressReopenRef.current = true;
-      // Safety valve: only the very next open within this click may be
-      // swallowed; never leave a stale suppression behind.
+      // Safety valve: only the very next open in this press may be swallowed;
+      // never leave a stale suppression behind.
       setTimeout(() => {
         suppressReopenRef.current = false;
       }, 400);

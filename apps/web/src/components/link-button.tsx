@@ -12,7 +12,7 @@ type Size = keyof typeof buttonStyles.size;
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
 
 /**
- * Next.js navigation with BoardUI's exact button styling.
+ * Next.js navigation with the design system's exact button styling.
  * A plain ButtonLink (<a>) would drop client-side routing, and nesting a
  * Button inside a Link would produce invalid interactive markup.
  */

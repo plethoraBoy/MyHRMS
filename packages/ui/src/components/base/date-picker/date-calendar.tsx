@@ -10,24 +10,21 @@ import { MonthPanel } from "@workspace/ui/components/base/date-picker/shared";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Date calendar — a month on the page rather than in a popover: pick a day
- * for a booking, a deadline, a range of nights.
+ * An inline calendar for a page rather than a popover - a booking day, a
+ * deadline, a span of nights.
  *
  *   <DateCalendar aria-label="Delivery date" value={date} onChange={setDate} />
  *   <DateRangeCalendar aria-label="Stay" value={range} onChange={setRange} />
  *
- * Date Picker's month panel, as is: the card, the 16px month chevrons, the
- * 32px day cells 12px apart with the selected day's accent pill and the
- * range band that bridges the gaps. Today carries a small accent dot, and
- * days ruled out by `isDateUnavailable` are struck through.
- *
- * Built on React Aria's Calendar and RangeCalendar: arrows move by day,
- * Page Up and Page Down by month (with Shift, by year), Home and End to the
- * month's first and last day, and Enter picks. `minValue` and `maxValue`
- * fade the days outside them. Values are dates from @internationalized/date.
+ * The month grid is the same one the pickers use, including the selection
+ * pill, the bridging range band, today's dot and struck-through unavailable
+ * days. React Aria supplies the keyboard model: arrows move by day, Page
+ * Up/Down by month (Shift for a year), Home/End jump to the month's edges and
+ * Enter selects. Values are `@internationalized/date` dates.
  */
 
-export interface DateCalendarProps<T extends DateValue> extends Omit<AriaCalendarProps<T>, "className" | "children" | "visibleDuration"> {
+export interface DateCalendarProps<T extends DateValue>
+  extends Omit<AriaCalendarProps<T>, "className" | "children" | "visibleDuration"> {
   /** Mark today with a dot. Default true. */
   showToday?: boolean;
   className?: string;
@@ -63,14 +60,8 @@ export function DateRangeCalendar<T extends DateValue>({
       className={cx("inline-flex outline-none", className)}
     >
       <div className="flex flex-wrap justify-center gap-2">
-        {visibleMonths === 2 ? (
-          <>
-            <MonthPanel offset={0} showPrev showToday={showToday} />
-            <MonthPanel offset={1} showNext showToday={showToday} />
-          </>
-        ) : (
-          <MonthPanel offset={0} showPrev showNext showToday={showToday} />
-        )}
+        <MonthPanel offset={0} showPrev showToday={showToday} showNext={visibleMonths === 1} />
+        {visibleMonths === 2 && <MonthPanel offset={1} showNext showToday={showToday} />}
       </div>
     </AriaRangeCalendar>
   );

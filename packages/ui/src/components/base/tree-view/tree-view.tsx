@@ -1,8 +1,7 @@
 "use client";
 
-import { useContext, useState } from "react";
-import type { ComponentProps, ComponentType, ContextType, KeyboardEventHandler, ReactNode, Ref } from "react";
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { useContext } from "react";
+import type { ComponentType, ContextType, KeyboardEventHandler, ReactNode, Ref } from "react";
 import { RiArrowRightSLine, RiFileLine, RiFolder3Line, RiFolderOpenLine } from "@remixicon/react";
 import {
   Button as AriaButton,
@@ -22,26 +21,30 @@ import { useDirection } from "@workspace/ui/components/foundations/direction/dir
 import { MENU_ITEM_ACTIVE } from "@workspace/ui/components/base/dropdown/menu-styles";
 import { cx } from "@workspace/ui/utils/cx";
 
+/**
+ * Tree for nested folders and structured content. React Aria owns expansion,
+ * selection, typeahead and locale-aware keyboard navigation; pass an
+ * aria-label and stable, unique item ids. The tree grows with its content and
+ * leaves scrolling to the page.
+ *
+ * Optional connector guides draw a trunk per continuing ancestor, an elbow for
+ * the current row, and a bridge under an expanded branch.
+ */
+
 type IconComponent = ComponentType<{
   className?: string;
   "aria-hidden"?: boolean | "true" | "false";
 }>;
 
 export interface TreeViewProps<T extends object> extends AriaTreeProps<T> {
-  /** Medium rows are 36px tall; small rows are 32px. */
+  /** Medium rows are 36px; small rows 32px. */
   size?: "sm" | "md";
-  /** Show connected trunks and curved branches beside nested rows. */
+  /** Show trunks and curved branches beside nested rows. */
   showGuides?: boolean;
   onKeyDownCapture?: KeyboardEventHandler<HTMLDivElement>;
   ref?: Ref<HTMLDivElement>;
 }
 
-/**
- * A source-owned tree for nested folders and structured content. React Aria
- * manages expansion, selection, typeahead, and locale-aware keyboard navigation.
- * Supply an aria-label or aria-labelledby and stable, unique item ids.
- * The tree grows with its content, leaving scrolling to the enclosing page.
- */
 export function TreeView<T extends object>({
   size = "md",
   showGuides = true,
@@ -54,9 +57,9 @@ export function TreeView<T extends object>({
 }: TreeViewProps<T>) {
   const direction = useDirection();
   const parentRenderer = useContext(CollectionRendererContext);
-  const renderer = parentRenderer === DefaultCollectionRenderer && !props.dragAndDropHooks
-    ? TREE_VIEW_RENDERER
-    : parentRenderer;
+  // Without custom drag hooks the default renderer is fine; keep it explicit
+  // so a surrounding provider can still supply its own.
+  const renderer = parentRenderer ?? DefaultCollectionRenderer;
 
   return (
     <div
@@ -69,12 +72,13 @@ export function TreeView<T extends object>({
         if (!(row instanceof HTMLElement) || row.getAttribute("role") !== "row" || row.getAttribute("aria-expanded") !== "true") return;
 
         // React Aria expands closed branches and handles parent navigation.
-        // Complete forward navigation for an already-expanded branch, skipping
-        // disabled rows. Focusing the child also updates React Aria's focus state.
+        // For an already-expanded branch, finish forward navigation by
+        // focusing the first enabled child; focusing it also updates focus state.
         const level = Number(row.getAttribute("aria-level"));
         const tree = row.closest('[role="treegrid"]');
-        const rows = Array.from(tree?.querySelectorAll<HTMLElement>('[role="row"][data-key]') ?? [])
-          .filter((item) => item.closest('[role="treegrid"]') === tree && !item.closest('[data-tree-view-exiting]'));
+        const rows = Array.from(tree?.querySelectorAll<HTMLElement>('[role="row"][data-key]') ?? []).filter(
+          (item) => item.closest('[role="treegrid"]') === tree,
+        );
         for (let index = rows.indexOf(row) + 1; index < rows.length; index++) {
           const child = rows[index];
           if (Number(child.getAttribute("aria-level")) <= level) break;
@@ -95,13 +99,14 @@ export function TreeView<T extends object>({
           data-size={size}
           data-show-guides={showGuides}
           renderEmptyState={renderEmptyState}
-          className={(state) => cx(
-            "group/tree-view flex w-full min-w-0 flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-2 outline-none",
-            renderer === TREE_VIEW_RENDERER ? "gap-0" : "gap-0.5",
-            "data-[empty]:px-4 data-[empty]:py-8 data-[empty]:text-center data-[empty]:text-body-regular data-[empty]:text-text-tertiary",
-            "data-[focus-visible]:ring-2 data-[focus-visible]:ring-border-focus-ring",
-            typeof className === "function" ? className(state) : className,
-          )}
+          className={(state) =>
+            cx(
+              "group/tree-view flex w-full min-w-0 flex-col gap-0.5 rounded-3xl border border-border-button-default bg-background-primary-default p-2 outline-none",
+              "data-[empty]:px-4 data-[empty]:py-8 data-[empty]:text-center data-[empty]:text-body-regular data-[empty]:text-text-tertiary",
+              "data-[focus-visible]:ring-2 data-[focus-visible]:ring-border-focus-ring",
+              typeof className === "function" ? className(state) : className,
+            )
+          }
         />
       </CollectionRendererContext.Provider>
     </div>
@@ -110,17 +115,17 @@ export function TreeView<T extends object>({
 
 export interface TreeViewItemProps<T extends object = object>
   extends Omit<AriaTreeItemProps<T>, "textValue" | "children"> {
-  /** Visible label, also used for accessible naming and typeahead by default. */
+  /** Visible label; also the accessible name and typeahead text by default. */
   label: string;
   textValue?: string;
-  /** Defaults to a folder for branches and a file for leaves. null hides it. */
+  /** Defaults to a folder for branches, a file for leaves. null hides it. */
   icon?: IconComponent | null;
-  /** Optional replacement icon while a branch is open. */
+  /** Replacement icon while a branch is open. */
   expandedIcon?: IconComponent;
   iconClassName?: string;
-  /** Optional metadata or a badge at the end of the row. */
+  /** Metadata or a badge at the end of the row. */
   trailingContent?: ReactNode;
-  /** Nested TreeViewItem elements or a TreeViewCollection. */
+  /** Nested TreeViewItems or a TreeViewCollection. */
   children?: ReactNode;
   ref?: Ref<HTMLDivElement>;
 }
@@ -149,28 +154,38 @@ export function TreeViewItem<T extends object = object>({
         paddingInlineStart: `calc(0.5rem + ${(state.level - 1)} * 1.25rem)`,
         ...(typeof style === "function" ? style(state) : style),
       })}
-      className={(state) => cx(
-        "relative flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded-xl pe-2 text-body-regular text-text-primary outline-none",
-        "transition-[background-color,color,box-shadow] duration-150 motion-reduce:transition-none",
-        "group-data-[size=sm]/tree-view:min-h-8 group-data-[size=sm]/tree-view:text-body-2-regular",
-        (state.isHovered || state.isPressed || state.isFocusVisible) && !state.isDisabled && MENU_ITEM_ACTIVE,
-        state.isSelected && MENU_ITEM_ACTIVE,
-        state.isFocusVisible && "ring-2 ring-inset ring-border-focus-ring",
-        state.isDisabled && "cursor-default text-text-placeholder",
-        typeof className === "function" ? className(state) : className,
-      )}
+      className={(state) =>
+        cx(
+          "relative flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded-xl pe-2 text-body-regular text-text-primary outline-none",
+          "transition-[background-color,color,box-shadow] duration-150 motion-reduce:transition-none",
+          "group-data-[size=sm]/tree-view:min-h-8 group-data-[size=sm]/tree-view:text-body-2-regular",
+          (state.isHovered || state.isPressed || state.isFocusVisible) && !state.isDisabled && MENU_ITEM_ACTIVE,
+          state.isSelected && MENU_ITEM_ACTIVE,
+          state.isFocusVisible && "ring-2 ring-inset ring-border-focus-ring",
+          state.isDisabled && "cursor-default text-text-placeholder",
+          typeof className === "function" ? className(state) : className,
+        )
+      }
     >
       <TreeItemContent>
         {({ hasChildItems, isExpanded, isDisabled, level, state, id }) => {
-          const Icon = icon === null ? null : (
-            isExpanded && expandedIcon
-              ? expandedIcon
-              : icon ?? (hasChildItems ? (isExpanded ? RiFolderOpenLine : RiFolder3Line) : RiFileLine)
-          );
+          const Icon =
+            icon === null
+              ? null
+              : isExpanded && expandedIcon
+                ? expandedIcon
+                : icon ?? (hasChildItems ? (isExpanded ? RiFolderOpenLine : RiFolder3Line) : RiFileLine);
 
           return (
             <>
-              <TreeGuides state={state} id={id} level={level} expanded={hasChildItems && isExpanded} branchWidth={hasChildItems ? 12 : 16} direction={direction} />
+              <TreeGuides
+                state={state}
+                id={id}
+                level={level}
+                expanded={hasChildItems && isExpanded}
+                branchWidth={hasChildItems ? 12 : 16}
+                direction={direction}
+              />
               <span className="flex shrink-0 items-center gap-1">
                 {hasChildItems ? (
                   <AriaButton
@@ -187,17 +202,24 @@ export function TreeViewItem<T extends object = object>({
                     />
                   </AriaButton>
                 ) : (
-                  // Leaves need less disclosure space. Keep root icons aligned,
-                  // and pull nested leaves in so their branch stays compact.
+                  // Leaves need less disclosure room. Root icons stay aligned;
+                  // nested leaves pull in so their branch stays compact.
                   <span aria-hidden className={cx("h-5 shrink-0", level > 1 ? "w-2" : "w-5")} />
                 )}
-                {Icon && <Icon aria-hidden className={cx(
-                  "size-4 shrink-0 opacity-50",
-                  hasChildItems ? "text-foreground-icon-primary" : "text-foreground-icon-secondary",
-                  iconClassName,
-                )} />}
+                {Icon && (
+                  <Icon
+                    aria-hidden
+                    className={cx(
+                      "size-4 shrink-0 opacity-50",
+                      hasChildItems ? "text-foreground-icon-primary" : "text-foreground-icon-secondary",
+                      iconClassName,
+                    )}
+                  />
+                )}
               </span>
-              <span className="min-w-0 flex-1 truncate text-start"><bdi>{label}</bdi></span>
+              <span className="min-w-0 flex-1 truncate text-start">
+                <bdi>{label}</bdi>
+              </span>
               {trailingContent != null && (
                 <span className="ms-auto shrink-0 text-caption-1-regular text-text-tertiary">{trailingContent}</span>
               )}
@@ -213,29 +235,21 @@ export function TreeViewItem<T extends object = object>({
 /** Use Collection for recursive rendering of data-driven trees. */
 export { Collection as TreeViewCollection } from "react-aria-components";
 
-const TREE_VIEW_RENDERER = {
-  ...DefaultCollectionRenderer,
-  CollectionRoot: AnimatedTreeCollection,
-};
-
-function AnimatedTreeCollection({ collection, ...props }: ComponentProps<typeof DefaultCollectionRenderer.CollectionRoot>) {
-  const state = useContext(TreeStateContext);
-  if (!state) return <DefaultCollectionRenderer.CollectionRoot collection={collection} {...props} />;
-
-  return (
-    <AnimatePresence initial={false}>
-      {Array.from(collection).filter((node) => node.type !== "content").map((node) => (
-        <AnimatedTreeRow key={node.key} state={state}>
-          {node.render?.(node)}
-        </AnimatedTreeRow>
-      ))}
-    </AnimatePresence>
-  );
-}
-
 type TreeState = NonNullable<ContextType<typeof TreeStateContext>>;
 
-function TreeGuides({ state, id, level, expanded, branchWidth, direction }: {
+/**
+ * Connector lines for one row. A trunk is drawn at every ancestor level that
+ * still has a following sibling, the elbow closes the current level, and an
+ * expanded branch gets a bridge down to its first child.
+ */
+function TreeGuides({
+  state,
+  id,
+  level,
+  expanded,
+  branchWidth,
+  direction,
+}: {
   state: TreeState;
   id: Key;
   level: number;
@@ -246,9 +260,9 @@ function TreeGuides({ state, id, level, expanded, branchWidth, direction }: {
   const node = state.collection.getItem(id);
   if (!node) return null;
 
-  // A descendant carries an outer trunk only when its ancestor has a sibling
-  // still to come. This keeps the line connected through an expanded subtree,
-  // while the final child's elbow closes that level of the tree.
+  // A descendant carries an outer trunk only when that ancestor has a sibling
+  // still to come, so the line stays connected through an expanded subtree
+  // while the final child's elbow closes its level.
   const continuingLevels: number[] = [];
   let ancestor = node.parentKey != null ? state.collection.getItem(node.parentKey) : null;
   let ancestorLevel = level - 1;
@@ -263,12 +277,15 @@ function TreeGuides({ state, id, level, expanded, branchWidth, direction }: {
   const axis = (depth: number) => `calc(1.125rem + ${depth} * 1.25rem)`;
 
   return (
-    <span aria-hidden data-tree-view-guides className="pointer-events-none absolute inset-0 text-foreground-icon-quaternary group-data-[show-guides=false]/tree-view:hidden">
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-0 text-foreground-icon-quaternary group-data-[show-guides=false]/tree-view:hidden"
+    >
       {continuingLevels.map((depth) => (
-        <span key={depth} data-tree-view-trunk className="absolute -inset-y-px w-px bg-current" style={{ insetInlineStart: axis(depth) }} />
+        <span key={depth} className="absolute -inset-y-px w-px bg-current" style={{ insetInlineStart: axis(depth) }} />
       ))}
       {level > 1 && (
-        <span data-tree-view-branch className="absolute -inset-y-px" style={{ insetInlineStart: axis(level - 2), width: branchWidth }}>
+        <span className="absolute -inset-y-px" style={{ insetInlineStart: axis(level - 2), width: branchWidth }}>
           <span className="absolute start-0 top-0 w-px bg-current" style={{ bottom: "calc(50% + 6px)" }} />
           <svg
             width={branchWidth}
@@ -281,40 +298,16 @@ function TreeGuides({ state, id, level, expanded, branchWidth, direction }: {
             <path d={`M0.5 0 Q0.5 6 6.5 6 H${branchWidth - 0.5}`} stroke="currentColor" strokeWidth="1" />
           </svg>
           {node.nextKey != null && (
-            <span data-tree-view-tail className="absolute start-0 bottom-0 w-px bg-current" style={{ top: "calc(50% - 6px)" }} />
+            <span className="absolute start-0 bottom-0 w-px bg-current" style={{ top: "calc(50% - 6px)" }} />
           )}
         </span>
       )}
       {expanded && (
-        <span data-tree-view-bridge className="absolute -bottom-px w-px bg-current" style={{ insetInlineStart: axis(level - 1), top: "calc(50% + 8px)" }} />
+        <span
+          className="absolute -bottom-px w-px bg-current"
+          style={{ insetInlineStart: axis(level - 1), top: "calc(50% + 8px)" }}
+        />
       )}
     </span>
-  );
-}
-
-function AnimatedTreeRow({ state, children }: { state: TreeState; children: ReactNode }) {
-  const isPresent = useIsPresent();
-  const reduceMotion = useReducedMotion();
-  const [lastPresentState, setLastPresentState] = useState(state);
-  if (isPresent && lastPresentState !== state) setLastPresentState(state);
-
-  // Preserve the row's last collection while it fades out. The live tree has
-  // already removed it from keyboard navigation; the retained visual is inert.
-  return (
-    <motion.div
-      role="presentation"
-      className="relative min-w-0 shrink-0 overflow-hidden"
-      data-tree-view-exiting={!isPresent || undefined}
-      aria-hidden={!isPresent || undefined}
-      inert={!isPresent}
-      initial={reduceMotion ? false : { height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0, y: -4, filter: "blur(4px)" }}
-      animate={{ height: "auto", paddingTop: 1, paddingBottom: 1, opacity: 1, y: 0, filter: "blur(0px)" }}
-      exit={{ height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0, y: reduceMotion ? 0 : -4, filter: reduceMotion ? "blur(0px)" : "blur(4px)" }}
-      transition={{ duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
-    >
-      <TreeStateContext.Provider value={isPresent ? state : lastPresentState}>
-        {children}
-      </TreeStateContext.Provider>
-    </motion.div>
   );
 }

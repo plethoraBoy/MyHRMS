@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -14,16 +15,16 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { Popover as AriaPopover } from "react-aria-components";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
 import {
-  Autocomplete as AriaAutocomplete,
-  FieldInputContext,
-  Menu as AriaMenu,
-  MenuItem as AriaMenuItem,
-  Popover as AriaPopover,
-  useContextProps,
-  useFilter,
-} from "react-aria-components";
-import { MENU_POPOVER_COMPACT, MENU_POPOVER_SURFACE } from "@workspace/ui/components/base/dropdown/menu-styles";
+  MENU_ITEM,
+  MENU_ITEM_ACTIVE,
+  MENU_ITEM_COMPACT,
+  MENU_POPOVER_COMPACT,
+  MENU_POPOVER_SURFACE,
+} from "@workspace/ui/components/base/dropdown/menu-styles";
+import { HintText } from "@workspace/ui/components/base/input/hint-text";
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
 import { ScrollFade, useScrollFade } from "@workspace/ui/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@workspace/ui/utils/cx";
@@ -82,16 +83,10 @@ export type { TriggerBoundary } from "./trigger-match";
  * or Tab inserts the highlighted item, and Escape dismisses that match until
  * its trigger is retyped; Ctrl+Space opens it again.
  *
- * The behaviour is ported from vercel-labs/ui's TokenInput and TriggerMenu
- * at commit 724a7d6c2d0c: the value model, matching, undo stack,
- * contenteditable view and editing layer live in the sibling files, each
- * headed with its source, and createTokenEngine below follows its
- * token-input-api.ts and trigger-menu-levels.ts. The menu is React Aria's
- * Autocomplete, Menu and Popover, so virtual focus, keyboard navigation and
- * placement are React Aria's, styled as BoardUI's compact dropdown.
- *
- * Copyright 2026 Vercel, Inc. Licensed under the Apache License, Version 2.0
- * (https://www.apache.org/licenses/LICENSE-2.0); modified by BoardUI.
+ * The value model, matching, undo stack, contenteditable view and editing
+ * layer live in the sibling files. The menu is a Daylight popover and listbox:
+ * the field keeps real focus and owns the keyboard, and the rows only draw the
+ * list.
  */
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -196,6 +191,7 @@ export interface TokenInputProps {
 
 type Menu = { rule: number; match: TriggerMatch };
 type Loaded = { query: string; items: readonly TokenSuggestion[]; loading: boolean; rule: number };
+type MenuIds = { list: string; option: (index: number) => string };
 
 // Reasons a person caused, which a trigger menu follows.
 const userReasons = new Set<string>(["input-change", "paste", "drop", "cut"]);
@@ -212,14 +208,18 @@ function normalizedOnce(value: TokenInputValue) {
 const caretAt = (offset: number): TextRange => ({ start: offset, end: offset });
 const defaultDescription = (token: Token) => token.type;
 
-const TOKEN_BASE =
-  "mx-px inline-flex max-w-full items-center gap-1 rounded-md px-1 align-bottom text-body-medium whitespace-nowrap select-none transition-shadow duration-150 data-[selected]:ring-2 data-[selected]:ring-border-focus-ring";
+// The host is the atomic box the caret steps over: layout only, plus the
+// selection ring. The chip inside paints the token.
+const TOKEN_HOST =
+  "mx-px inline-flex max-w-full items-center rounded-md align-bottom whitespace-nowrap select-none transition-shadow duration-150 data-[selected]:ring-2 data-[selected]:ring-border-focus-ring";
+const TOKEN_CHIP = "h-5 max-w-full gap-1 px-1 py-0 text-body-medium";
 // The grey chip wears the menu's highlighted-row fill: neutral-100 on light
-// cards, and a step lighter than the card in dark, never darker.
+// cards, and a step lighter than the card in dark, never darker. The accent
+// chip wears the ghost button pair, so both follow light and dark.
 const TOKEN_TONE = {
   neutral: "bg-dropdown-item-hover-background text-text-primary",
   accent: "bg-button-ghost-background text-button-ghost-foreground",
-};
+} as const;
 
 type EngineProps = {
   onValueChange?: TokenInputProps["onValueChange"];
@@ -279,7 +279,7 @@ function createTokenEngine({
     messages.push(message);
     setStatus((previous) => {
       const next = messages.join(". ");
-      return next === previous ? `${next} ` : next;
+      return next === previous ? `${next} ` : next;
     });
     queueMicrotask(() => (messages = []));
   }
@@ -544,7 +544,7 @@ export function TokenInput({
   ref,
 }: TokenInputProps) {
   // Props read from long-lived callbacks.
-  const props = useRef({ onValueChange, onSubmit, submitShortcut, multiline, tokenDeletion, copy, codec, triggers, getTokenDescription, historyOptions, isDisabled, isReadOnly });
+  const props = useRef<EngineProps>({ onValueChange, onSubmit, submitShortcut, multiline, tokenDeletion, copy, codec, triggers, getTokenDescription, historyOptions, isDisabled, isReadOnly });
   props.current = { onValueChange, onSubmit, submitShortcut, multiline, tokenDeletion, copy, codec, triggers, getTokenDescription, historyOptions, isDisabled, isReadOnly };
 
   const elementRef = useRef<HTMLDivElement | null>(null);
@@ -554,6 +554,7 @@ export function TokenInput({
   const [empty, setEmpty] = useState(() => valueLength(normalizedOnce(controlledValue ?? defaultValue ?? [])) === 0);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [status, setStatus] = useState("");
+  const [activeIndex, setActiveIndex] = useState(-1);
 
   // The editor's state lives outside React; see createTokenEngine.
   const engine = useState(() =>
@@ -596,60 +597,114 @@ export function TokenInput({
     [engine],
   );
 
-  const hostClassName = useCallback(
-    (token: Token) => cx(TOKEN_BASE, TOKEN_TONE[(token.data?.tone as "neutral" | "accent" | undefined) ?? "neutral"]),
-    [],
-  );
+  const hostClassName = useCallback(() => TOKEN_HOST, []);
 
   const trigger = menu ? triggers?.[menu.rule] : undefined;
   const loaded = useSuggestions(trigger, menu);
   const visible = !!menu && !!trigger && (loaded.items.length > 0 || loaded.loading || !!trigger.emptyState);
 
-  const editor = (
-    <TokenEditor
-      elementRef={elementRef}
-      viewRef={viewRef}
-      engine={engine}
-      hostClassName={hostClassName}
-      setHosts={setHosts}
-      menuOpen={visible}
-      multiline={multiline}
-      hasTriggers={!!triggers?.length}
-      query={menu?.match.query ?? null}
-      empty={empty}
-      placeholder={placeholder}
-      ariaLabel={ariaLabel}
-      ariaLabelledby={ariaLabelledby}
-      isDisabled={isDisabled}
-      isReadOnly={isReadOnly}
-      autoFocus={autoFocus}
-      className={className}
-    />
+  const baseId = useId();
+  const ids = useMemo<MenuIds>(
+    () => ({ list: `${baseId}-listbox`, option: (index: number) => `${baseId}-option-${index}` }),
+    [baseId],
   );
+
+  // The highlighted row follows the query: the first row after typing
+  // forward, none after a deletion, so Enter behaves like it did under the
+  // old autocomplete wiring.
+  const lastQuery = useRef<{ start: number; query: string } | null>(null);
+  useEffect(() => {
+    if (!menu) {
+      lastQuery.current = null;
+      setActiveIndex(-1);
+      return;
+    }
+    const previous = lastQuery.current;
+    const shrank = previous?.start === menu.match.start && menu.match.query.length < previous.query.length;
+    setActiveIndex(shrank ? -1 : 0);
+    lastQuery.current = { start: menu.match.start, query: menu.match.query };
+  }, [menu]);
+
+  const active =
+    activeIndex >= 0 && loaded.items[activeIndex] && !loaded.items[activeIndex].isDisabled ? activeIndex : -1;
+  const navigation = useRef<{ items: readonly TokenSuggestion[]; active: number }>({ items: [], active: -1 });
+  navigation.current = { items: loaded.items, active: activeIndex };
+
+  const navigate = useCallback((key: string) => {
+    const { items, active: highlighted } = navigation.current;
+    const available = items.flatMap((item, index) => (item.isDisabled ? [] : [index]));
+    if (!available.length) return;
+    const position = available.indexOf(highlighted);
+    if (key === "PageDown") return setActiveIndex(available[Math.min((position < 0 ? 0 : position) + 5, available.length - 1)]);
+    if (key === "PageUp") return setActiveIndex(available[Math.max((position < 0 ? 0 : position) - 5, 0)]);
+    if (key === "ArrowDown") return setActiveIndex(position < 0 ? available[0] : available[Math.min(position + 1, available.length - 1)]);
+    setActiveIndex(position <= 0 ? available[0] : available[position - 1]);
+  }, []);
+
+  const chooseActive = useCallback(() => {
+    const { items, active: highlighted } = navigation.current;
+    const index =
+      highlighted >= 0 && items[highlighted] && !items[highlighted].isDisabled
+        ? highlighted
+        : items.findIndex((item) => !item.isDisabled);
+    const item = items[index];
+    if (!item || item.isDisabled) return false;
+    engine.choose(item);
+    return true;
+  }, [engine]);
 
   return (
     <div className="relative min-w-0" data-slot="token-input">
+      <TokenEditor
+        elementRef={elementRef}
+        viewRef={viewRef}
+        engine={engine}
+        hostClassName={hostClassName}
+        setHosts={setHosts}
+        menuOpen={visible}
+        listId={ids.list}
+        activeOptionId={visible && active >= 0 ? ids.option(active) : undefined}
+        onNavigate={navigate}
+        onChoose={chooseActive}
+        multiline={multiline}
+        hasTriggers={!!triggers?.length}
+        empty={empty}
+        placeholder={placeholder}
+        ariaLabel={ariaLabel}
+        ariaLabelledby={ariaLabelledby}
+        isDisabled={isDisabled}
+        isReadOnly={isReadOnly}
+        autoFocus={autoFocus}
+        className={className}
+      />
       {triggers?.length ? (
-        <AriaAutocomplete>
-          {editor}
-          <SuggestionMenu
-            anchorRef={anchorRef}
-            elementRef={elementRef}
-            viewRef={viewRef}
-            menu={menu}
-            trigger={trigger}
-            loaded={loaded}
-            isOpen={visible}
-            onChoose={engine.choose}
-            onDismiss={() => engine.end()}
-            className={menuClassName}
-          />
-        </AriaAutocomplete>
-      ) : (
-        editor
-      )}
+        <SuggestionMenu
+          anchorRef={anchorRef}
+          elementRef={elementRef}
+          viewRef={viewRef}
+          menu={menu}
+          trigger={trigger}
+          loaded={loaded}
+          isOpen={visible}
+          activeIndex={active}
+          setActiveIndex={setActiveIndex}
+          ids={ids}
+          onChoose={engine.choose}
+          onDismiss={() => engine.end()}
+          className={menuClassName}
+        />
+      ) : null}
       <span ref={anchorRef} aria-hidden className="pointer-events-none absolute w-0" />
-      {hosts.map(({ id, token, host }) => createPortal(renderToken ? renderToken(token) : <DefaultToken token={token} />, host, id))}
+      {hosts.map(({ id, token, host }) => {
+        const tone = (token.data?.tone as "neutral" | "accent" | undefined) ?? "neutral";
+        return createPortal(
+          <Chip color="gray" className={cx(TOKEN_CHIP, TOKEN_TONE[tone])}>
+            {renderToken ? renderToken(token) : <DefaultToken token={token} />}
+          </Chip>,
+          host,
+          id,
+        );
+      })}
       <span role="status" className="sr-only">
         {status}
       </span>
@@ -667,7 +722,6 @@ function DefaultToken({ token }: { token: Token }) {
   );
 }
 
-
 /* ------------------------------------------------------------------ editor */
 
 const MENU_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp"]);
@@ -679,9 +733,12 @@ function TokenEditor({
   hostClassName,
   setHosts,
   menuOpen,
+  listId,
+  activeOptionId,
+  onNavigate,
+  onChoose,
   multiline,
   hasTriggers,
-  query,
   empty,
   placeholder,
   ariaLabel,
@@ -697,9 +754,12 @@ function TokenEditor({
   hostClassName: (token: Token) => string;
   setHosts: (hosts: TokenHost[]) => void;
   menuOpen: boolean;
+  listId: string;
+  activeOptionId?: string;
+  onNavigate: (key: string) => void;
+  onChoose: () => boolean;
   multiline: boolean;
   hasTriggers: boolean;
-  query: string | null;
   empty: boolean;
   placeholder?: string;
   ariaLabel?: string;
@@ -709,27 +769,6 @@ function TokenEditor({
   autoFocus?: boolean;
   className?: string;
 }) {
-  // Inside an Autocomplete, React Aria hands the field its keyboard and ARIA
-  // wiring: virtual focus in the list, aria-activedescendant, aria-controls.
-  const [field, fieldRef] = useContextProps({}, elementRef as RefObject<HTMLDivElement>, FieldInputContext);
-  const {
-    onKeyDown: ariaKeyDown,
-    onKeyUp: ariaKeyUp,
-    onChange: ariaChange,
-    onFocus: ariaFocus,
-    onBlur: ariaBlur,
-    "aria-activedescendant": activeDescendant,
-    "aria-controls": controls,
-  } = field as {
-    onKeyDown?: (event: React.KeyboardEvent) => void;
-    onKeyUp?: (event: React.KeyboardEvent) => void;
-    onChange?: (value: string) => void;
-    onFocus?: (event: React.FocusEvent) => void;
-    onBlur?: (event: React.FocusEvent) => void;
-    "aria-activedescendant"?: string;
-    "aria-controls"?: string;
-  };
-
   // Binds the view and the editing layer once the element exists.
   useLayoutEffect(() => {
     const element = elementRef.current;
@@ -753,19 +792,6 @@ function TokenEditor({
     if (autoFocus) engine.focus("end");
   }, [autoFocus, engine]);
 
-  // The query goes to the Autocomplete as if typed, so it highlights the
-  // first suggestion after typing forward and clears after a deletion.
-  const lastQuery = useRef<string | null>(null);
-  useEffect(() => {
-    if (!menuOpen || query === null) {
-      lastQuery.current = null;
-      return;
-    }
-    if (lastQuery.current === query) return;
-    lastQuery.current = query;
-    ariaChange?.(query);
-  }, [menuOpen, query, ariaChange]);
-
   // An open menu's keys win over the editor's own, like Enter sending a
   // prompt: caught in the capture phase, before the editing layer sees them.
   useEffect(() => {
@@ -783,29 +809,24 @@ function TokenEditor({
         event.stopPropagation();
         return engine.end({ dismiss: true });
       }
+      if (MENU_KEYS.has(event.key)) {
+        event.preventDefault();
+        return onNavigate(event.key);
+      }
       if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) {
-        // The highlighted row, read from the list: React Aria sets
-        // aria-activedescendant a beat late after typing, so screen readers
-        // say the typed letter first. Nothing highlighted means the first row.
-        const listId = element.getAttribute("aria-controls");
-        const list = listId ? element.ownerDocument.getElementById(listId) : null;
-        const row =
-          list?.querySelector<HTMLElement>('[role="menuitem"][data-focused]') ??
-          list?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
-        if (!row) return;
+        if (!onChoose()) return;
         event.preventDefault();
         event.stopPropagation();
-        row.click();
       }
     };
     const doc = element.ownerDocument;
     doc.addEventListener("keydown", onKey, true);
     return () => doc.removeEventListener("keydown", onKey, true);
-  }, [elementRef, engine, hasTriggers, menuOpen]);
+  }, [elementRef, engine, hasTriggers, menuOpen, onNavigate, onChoose]);
 
   return (
     <div
-      ref={fieldRef as RefObject<HTMLDivElement>}
+      ref={elementRef}
       role="textbox"
       aria-multiline={multiline}
       aria-label={ariaLabel}
@@ -814,35 +835,27 @@ function TokenEditor({
       aria-disabled={isDisabled || undefined}
       aria-readonly={isReadOnly || undefined}
       aria-autocomplete={hasTriggers ? "list" : undefined}
-      aria-haspopup={hasTriggers ? "menu" : undefined}
-      aria-controls={menuOpen ? controls : undefined}
-      aria-activedescendant={menuOpen ? activeDescendant : undefined}
+      aria-haspopup={hasTriggers ? "listbox" : undefined}
+      aria-controls={menuOpen ? listId : undefined}
+      aria-activedescendant={menuOpen ? activeOptionId : undefined}
       contentEditable={!isDisabled}
       suppressContentEditableWarning
       spellCheck
       tabIndex={isDisabled ? -1 : 0}
       data-empty={empty || undefined}
       data-disabled={isDisabled || undefined}
-      onKeyDown={(event) => {
-        if (menuOpen && MENU_KEYS.has(event.key)) ariaKeyDown?.(event);
-      }}
-      onKeyUp={(event) => {
-        if (menuOpen && MENU_KEYS.has(event.key)) ariaKeyUp?.(event);
-      }}
-      onFocus={ariaFocus}
       onBlur={(event) => {
-        ariaBlur?.(event);
         // Like an input, a one-line field shows its start again once left.
         if (!multiline && event.currentTarget.ownerDocument.activeElement !== event.currentTarget) {
           event.currentTarget.scrollLeft = 0;
         }
       }}
       className={cx(
-        "relative min-h-5 w-full cursor-text text-body-regular text-text-primary caret-accent-500 outline-none",
+        "relative min-h-5 w-full cursor-text rounded-lg text-body-regular text-text-primary caret-accent-500 outline-none",
         multiline
           ? "overflow-y-auto break-words whitespace-pre-wrap"
           : "h-5 overflow-x-auto overflow-y-hidden whitespace-pre [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-        "data-[empty]:before:pointer-events-none data-[empty]:before:absolute data-[empty]:before:text-text-tertiary data-[empty]:before:content-[attr(aria-placeholder)]",
+        "data-[empty]:before:pointer-events-none data-[empty]:before:absolute data-[empty]:before:text-text-placeholder data-[empty]:before:content-[attr(aria-placeholder)]",
         "data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
         className,
       )}
@@ -852,9 +865,19 @@ function TokenEditor({
 
 /* -------------------------------------------------------------------- menu */
 
+const fold = (text: string) => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
+
+function matchesQuery(item: TokenSuggestion, query: string, filter: TokenTrigger["filter"]) {
+  if (typeof filter === "function") return filter(item, query);
+  const needle = fold(query);
+  return [item.label, ...(item.keywords ?? [])].some((word) => {
+    const hay = fold(word);
+    return filter === "startsWith" ? hay.startsWith(needle) : hay.includes(needle);
+  });
+}
+
 /** The items a trigger shows for its query: filtered data at once, or a loader's results once typing pauses. */
 function useSuggestions(trigger: TokenTrigger | undefined, menu: Menu | null): Loaded {
-  const { contains, startsWith } = useFilter({ sensitivity: "base" });
   const query = menu?.match.query ?? "";
   const rule = menu?.rule ?? -1;
   const items = trigger?.items;
@@ -862,13 +885,8 @@ function useSuggestions(trigger: TokenTrigger | undefined, menu: Menu | null): L
 
   const filtered = useMemo(() => {
     if (!items || typeof items === "function") return null;
-    const words = (item: TokenSuggestion) => [item.label, ...(item.keywords ?? [])];
-    return items.filter((item) =>
-      typeof filter === "function"
-        ? filter(item, query)
-        : words(item).some((word) => (filter === "startsWith" ? startsWith(word, query) : contains(word, query))),
-    );
-  }, [items, filter, query, contains, startsWith]);
+    return items.filter((item) => matchesQuery(item, query, filter));
+  }, [items, filter, query]);
 
   // The last results a loader gave. Within one trigger they stay up while
   // the next query loads; a new trigger starts empty.
@@ -906,6 +924,9 @@ function SuggestionMenu({
   trigger,
   loaded,
   isOpen,
+  activeIndex,
+  setActiveIndex,
+  ids,
   onChoose,
   onDismiss,
   className,
@@ -917,6 +938,9 @@ function SuggestionMenu({
   trigger: TokenTrigger | undefined;
   loaded: Loaded;
   isOpen: boolean;
+  activeIndex: number;
+  setActiveIndex: (index: number) => void;
+  ids: MenuIds;
   onChoose: (item: TokenSuggestion) => void;
   onDismiss: () => void;
   className?: string;
@@ -942,6 +966,21 @@ function SuggestionMenu({
     anchor.style.height = `${rect.height}px`;
   }, [start, anchorRef, viewRef]);
 
+  // The highlighted row stays in the list's viewport as arrows move it.
+  // Scrolling the list itself, not scrollIntoView, keeps the page still.
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const rows = useRef<(HTMLDivElement | null)[]>([]);
+  useEffect(() => {
+    if (activeIndex < 0) return;
+    const list = listRef.current;
+    const row = rows.current[activeIndex];
+    if (!list || !row) return;
+    const box = list.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    if (rowBox.top < box.top) list.scrollTop -= box.top - rowBox.top;
+    else if (rowBox.bottom > box.bottom) list.scrollTop += rowBox.bottom - box.bottom;
+  }, [activeIndex]);
+
   const items = loaded.items;
   return (
     <AriaPopover
@@ -961,54 +1000,60 @@ function SuggestionMenu({
           </div>
         ) : null}
         <div className="relative flex min-h-0 flex-col">
-        {/* A Menu rather than a ListBox: its rows take the highlight on hover,
-            so the pointer and the arrows share one highlighted row. */}
-        <AriaMenu
-          autoFocus="first"
-          aria-label={trigger?.title ?? "Suggestions"}
-          aria-busy={loaded.loading || undefined}
-          items={items}
-          onAction={(key) => {
-            const item = items.find((entry) => entry.id === key);
-            if (item) onChoose(item);
-          }}
-          onScroll={fade.onScroll}
-          disabledKeys={items.filter((item) => item.isDisabled).map((item) => item.id)}
-          renderEmptyState={() => (
-            <div className="px-2 py-1.5 text-body-2-regular text-text-tertiary">
-              {loaded.loading ? "Searching…" : (trigger?.emptyState ?? null)}
-            </div>
-          )}
-          className="flex max-h-72 min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain outline-none [scrollbar-width:thin]"
-        >
-          {(item: TokenSuggestion) => (
-            <AriaMenuItem
-              id={item.id}
-              textValue={item.label}
-              className={cx(
-                "flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-start outline-none transition-colors duration-100 ease-out",
-                "data-[focused]:bg-dropdown-item-hover-background",
-                "data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
-              )}
-            >
-              {trigger?.renderItem ? (
-                trigger.renderItem(item)
-              ) : (
-                <>
-                  {item.icon ? <item.icon className="size-4 shrink-0 text-foreground-icon-secondary" aria-hidden /> : null}
-                  <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">{item.label}</span>
-                  {item.description ? (
-                    <span className="max-w-[45%] shrink-0 truncate text-body-2-regular text-text-tertiary">{item.description}</span>
-                  ) : null}
-                </>
-              )}
-            </AriaMenuItem>
-          )}
-        </AriaMenu>
-        <ScrollFade progress={fade.progress} />
+          <div
+            ref={listRef}
+            id={ids.list}
+            role="listbox"
+            aria-label={trigger?.title ?? "Suggestions"}
+            aria-busy={loaded.loading || undefined}
+            onScroll={fade.onScroll}
+            className="flex max-h-72 min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain outline-none [scrollbar-width:thin]"
+          >
+            {items.map((item, index) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.id}
+                  ref={(node) => {
+                    rows.current[index] = node;
+                  }}
+                  id={ids.option(index)}
+                  role="option"
+                  aria-selected={index === activeIndex}
+                  aria-disabled={item.isDisabled || undefined}
+                  onMouseMove={item.isDisabled ? undefined : () => setActiveIndex(index)}
+                  onClick={item.isDisabled ? undefined : () => onChoose(item)}
+                  className={cx(
+                    MENU_ITEM,
+                    MENU_ITEM_COMPACT,
+                    "cursor-pointer",
+                    index === activeIndex && MENU_ITEM_ACTIVE,
+                    item.isDisabled && "cursor-not-allowed opacity-50",
+                  )}
+                >
+                  {trigger?.renderItem ? (
+                    trigger.renderItem(item)
+                  ) : (
+                    <>
+                      {Icon ? <Icon className="size-4 shrink-0 text-foreground-icon-secondary" aria-hidden /> : null}
+                      <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">{item.label}</span>
+                      {item.description ? (
+                        <span className="max-w-[45%] shrink-0 truncate text-body-2-regular text-text-tertiary">{item.description}</span>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+            {items.length === 0 ? (
+              <HintText className="px-2 py-1.5 text-text-tertiary">
+                {loaded.loading ? "Searching…" : trigger?.emptyState}
+              </HintText>
+            ) : null}
+          </div>
+          <ScrollFade progress={fade.progress} />
         </div>
       </div>
     </AriaPopover>
   );
 }
-

@@ -68,6 +68,10 @@ export function ActivityRings({
   const size = 180;
   const stroke = 13;
   const gap = 6;
+  const center = size / 2;
+  const summary = rings
+    .map((ring) => `${ring.label}: ${percent(ring.value, ring.target).toFixed(0)}%`)
+    .join(", ");
 
   return (
     <ChartCard
@@ -81,29 +85,17 @@ export function ActivityRings({
       className={className}
     >
       <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center sm:justify-around">
-        <svg
-          viewBox={`0 0 ${size} ${size}`}
-          className="size-40 shrink-0"
-          role="img"
-          aria-label={rings.map((ring) => `${ring.label}: ${percent(ring.value, ring.target).toFixed(0)}%`).join(", ")}
-        >
+        <svg viewBox={`0 0 ${size} ${size}`} className="size-40 shrink-0" role="img" aria-label={summary}>
           {rings.map((ring, index) => {
-            const radius = size / 2 - stroke / 2 - index * (stroke + gap);
+            const radius = center - stroke / 2 - index * (stroke + gap);
             const circumference = 2 * Math.PI * radius;
             const ratio = clamp(ring.target === 0 ? 0 : ring.value / ring.target, 0, 1);
             return (
-              <g key={ring.key ?? ring.label} transform={`rotate(-90 ${size / 2} ${size / 2})`}>
+              <g key={ring.key ?? ring.label} transform={`rotate(-90 ${center} ${center})`}>
+                <circle cx={center} cy={center} r={radius} fill="none" stroke={CHART_TRACK} strokeWidth={stroke} />
                 <circle
-                  cx={size / 2}
-                  cy={size / 2}
-                  r={radius}
-                  fill="none"
-                  stroke={CHART_TRACK}
-                  strokeWidth={stroke}
-                />
-                <circle
-                  cx={size / 2}
-                  cy={size / 2}
+                  cx={center}
+                  cy={center}
                   r={radius}
                   fill="none"
                   stroke={ring.color ?? chartColor(index)}
@@ -119,12 +111,7 @@ export function ActivityRings({
           {(centerValue || centerLabel) && (
             <g>
               {centerValue && (
-                <text
-                  x="50%"
-                  y="47%"
-                  textAnchor="middle"
-                  className="fill-text-primary text-title-1-medium"
-                >
+                <text x="50%" y="47%" textAnchor="middle" className="fill-text-primary text-title-1-medium">
                   {centerValue}
                 </text>
               )}
@@ -140,6 +127,7 @@ export function ActivityRings({
         <ul className="flex w-full min-w-0 flex-col gap-3 sm:max-w-56">
           {rings.map((ring, index) => {
             const ratio = percent(ring.value, ring.target);
+            const color = ring.color ?? chartColor(index);
             return (
               <li key={ring.key ?? ring.label}>
                 <button
@@ -150,11 +138,7 @@ export function ActivityRings({
                 >
                   <span className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-body-2-medium text-text-primary">
-                      <span
-                        className="size-2 rounded-full"
-                        style={{ backgroundColor: ring.color ?? chartColor(index) }}
-                        aria-hidden
-                      />
+                      <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />
                       {ring.label}
                     </span>
                     <span className="text-body-2-medium text-text-secondary tabular-nums">
@@ -166,10 +150,7 @@ export function ActivityRings({
                     <span className="h-1 flex-1 overflow-hidden rounded-full bg-chart-track">
                       <span
                         className="block h-full rounded-full transition-[width] duration-700 ease-out motion-reduce:transition-none"
-                        style={{
-                          width: `${clamp(ratio, 0, 100)}%`,
-                          backgroundColor: ring.color ?? chartColor(index),
-                        }}
+                        style={{ width: `${clamp(ratio, 0, 100)}%`, backgroundColor: color }}
                       />
                     </span>
                     <span className="w-9 text-end text-caption-1-regular text-text-tertiary tabular-nums">
@@ -216,7 +197,10 @@ export interface ContributionsHeatmapProps {
 }
 
 const DAY_MS = 86_400_000;
-const WEEKDAYS = ["", "Mon", "", "Wed", "", "Fri", ""];
+// Row 0 is Sunday; only alternating rows carry a label to stay legible.
+const WEEKDAY_LABELS = ["", "Mon", "", "Wed", "", "Fri", ""];
+const CELL_SIZE = 12;
+const CELL_GAP = 3;
 
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -239,40 +223,41 @@ export function ContributionsHeatmap({
   const [windowOffset, setWindowOffset] = useState(0);
   const [hovered, setHovered] = useState<ContributionDay | null>(null);
 
-  const byDate = useMemo(() => new Map(data.map((day) => [day.date.slice(0, 10), day.value])), [data]);
-  const latest = useMemo(() => {
+  const valueByDate = useMemo(
+    () => new Map(data.map((day) => [day.date.slice(0, 10), day.value])),
+    [data],
+  );
+
+  const latestDate = useMemo(() => {
     const max = data.reduce((value, day) => (day.date > value ? day.date : value), "");
     return max ? new Date(`${max.slice(0, 10)}T00:00:00`) : new Date();
   }, [data]);
 
-  const { start, end, weeks } = useMemo(() => {
-    const endDate = new Date(latest);
+  const { start, end, weekCount } = useMemo(() => {
+    const endDate = new Date(latestDate);
     endDate.setDate(endDate.getDate() - windowOffset * 30 * monthsPerWindow);
     const startDate = new Date(endDate);
     startDate.setMonth(startDate.getMonth() - monthsPerWindow);
     startDate.setDate(startDate.getDate() - startDate.getDay());
     const totalDays = Math.round((endDate.getTime() - startDate.getTime()) / DAY_MS) + 1;
-    const weekCount = Math.ceil(totalDays / 7);
-    return { start: startDate, end: endDate, weeks: weekCount };
-  }, [latest, monthsPerWindow, windowOffset]);
+    return { start: startDate, end: endDate, weekCount: Math.ceil(totalDays / 7) };
+  }, [latestDate, monthsPerWindow, windowOffset]);
 
-  const max = useMemo(() => Math.max(...data.map((day) => day.value), 1), [data]);
+  const maxValue = useMemo(() => Math.max(...data.map((day) => day.value), 1), [data]);
+
   const monthLabels = useMemo(() => {
     const labels: { label: string; column: number }[] = [];
     const cursor = new Date(start);
     let lastMonth = -1;
-    for (let week = 0; week < weeks; week += 1) {
+    for (let week = 0; week < weekCount; week += 1) {
       const date = new Date(cursor.getTime() + week * 7 * DAY_MS);
       if (date.getMonth() !== lastMonth && date <= end) {
         lastMonth = date.getMonth();
-        labels.push({
-          label: date.toLocaleDateString(undefined, { month: "short" }),
-          column: week,
-        });
+        labels.push({ label: date.toLocaleDateString(undefined, { month: "short" }), column: week });
       }
     }
     return labels;
-  }, [start, end, weeks]);
+  }, [start, end, weekCount]);
 
   const canGoForward = windowOffset > 0;
 
@@ -333,7 +318,7 @@ export function ContributionsHeatmap({
       <div className="flex flex-col gap-2" onMouseLeave={() => setHovered(null)}>
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           <div className="mt-[18px] flex shrink-0 flex-col gap-[3px]">
-            {WEEKDAYS.map((day, index) => (
+            {WEEKDAY_LABELS.map((day, index) => (
               <span key={index} className="h-3 text-[10px] leading-3 text-text-tertiary">
                 {day}
               </span>
@@ -345,19 +330,19 @@ export function ContributionsHeatmap({
                 <span
                   key={`${month.label}-${month.column}`}
                   className="absolute text-[10px] text-text-tertiary"
-                  style={{ left: `${month.column * 15}px` }}
+                  style={{ left: month.column * (CELL_SIZE + CELL_GAP) }}
                 >
                   {month.label}
                 </span>
               ))}
             </div>
             <div className="flex gap-[3px]" role="grid" aria-label={ariaLabel}>
-              {Array.from({ length: weeks }, (_, week) => (
+              {Array.from({ length: weekCount }, (_, week) => (
                 <div key={week} className="flex flex-col gap-[3px]">
                   {Array.from({ length: 7 }, (_, day) => {
                     const date = new Date(start.getTime() + (week * 7 + day) * DAY_MS);
                     const key = isoDate(date);
-                    const value = byDate.get(key) ?? 0;
+                    const value = valueByDate.get(key) ?? 0;
                     const inWindow = date <= end;
                     return (
                       <button
@@ -376,7 +361,7 @@ export function ContributionsHeatmap({
                           inWindow ? "hover:opacity-80" : "opacity-20",
                         )}
                         style={{
-                          backgroundColor: inWindow ? heatColor(max === 0 ? 0 : value / max) : CHART_TRACK,
+                          backgroundColor: inWindow ? heatColor(maxValue === 0 ? 0 : value / maxValue) : CHART_TRACK,
                         }}
                       />
                     );
@@ -544,15 +529,15 @@ export function HeatmapChart({
       footer={
         <div className="flex items-center justify-between gap-2">
           <span className="text-caption-1-regular text-text-tertiary">
-            {hovered ? `${hovered.y} · ${hovered.x} · ${formatValue(hovered.value)}` : "Hover a cell for details"}
+            {hovered
+              ? `${hovered.y} · ${hovered.x} · ${formatValue(hovered.value)}`
+              : "Hover a cell for details"}
           </span>
           <span className="flex items-center gap-1 text-caption-1-regular text-text-tertiary">
             Low
             <span
               className="h-2 w-12 rounded-full"
-              style={{
-                background: `linear-gradient(to right, ${heatColor(0)}, ${heatColor(1)})`,
-              }}
+              style={{ background: `linear-gradient(to right, ${heatColor(0)}, ${heatColor(1)})` }}
               aria-hidden
             />
             High
@@ -589,11 +574,7 @@ export function HeatmapChart({
                     onFocus={() => setHovered({ x, y, value })}
                     onClick={() => cell && onCellClick?.(cell)}
                     className="shrink-0 rounded-[3px] outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                    style={{
-                      width: cellSize,
-                      height: cellSize,
-                      backgroundColor: heatColor(value / max),
-                    }}
+                    style={{ width: cellSize, height: cellSize, backgroundColor: heatColor(value / max) }}
                   />
                 );
               })}
@@ -716,7 +697,14 @@ export function StepsChart({
             {goal !== undefined && goal > 0 && (
               <ReferenceLine y={goal} stroke={chartColor(2)} strokeDasharray="2 3" />
             )}
-            <Bar dataKey="value" name={unit ? `Activity (${unit})` : "Activity"} fill={chartColor(0)} radius={[5, 5, 0, 0]} maxBarSize={26} animationDuration={450} />
+            <Bar
+              dataKey="value"
+              name={unit ? `Activity (${unit})` : "Activity"}
+              fill={chartColor(0)}
+              radius={[5, 5, 0, 0]}
+              maxBarSize={26}
+              animationDuration={450}
+            />
           </BarChart>
         </ResponsiveContainer>
       </div>

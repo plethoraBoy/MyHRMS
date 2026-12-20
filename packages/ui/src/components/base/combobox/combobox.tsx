@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ComponentType, ReactNode, Ref, RefObject } from "react";
 import {
   Button as AriaButton,
@@ -34,7 +34,12 @@ import {
   MENU_POPOVER_SURFACE,
 } from "@workspace/ui/components/base/dropdown/menu-styles";
 import { HintText } from "@workspace/ui/components/base/input/hint-text";
-import { InputBase, inputElementClassName, inputFieldClassName, type InputSize } from "@workspace/ui/components/base/input/input";
+import {
+  InputBase,
+  inputElementClassName,
+  inputFieldClassName,
+  type InputSize,
+} from "@workspace/ui/components/base/input/input";
 import { Label } from "@workspace/ui/components/base/input/label";
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
 import { ChevronDownSmall } from "@workspace/ui/components/foundations/icons/chevrons";
@@ -42,85 +47,53 @@ import { ScrollFade, useScrollFade } from "@workspace/ui/components/foundations/
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * ComboBox — a text field that filters a list as you type: pick an assignee,
- * a country, a timezone. Built on React Aria's ComboBox, so the list is a
- * real listbox with arrow-key navigation, typeahead filtering, and
- * screen-reader announcements.
+ * A text field that filters a list as you type: pick an assignee, a country,
+ * a timezone. React Aria's ComboBox gives a real listbox with arrow-key
+ * navigation, typeahead filtering and screen-reader announcements.
  *
  *   <ComboBox label="Assignee" placeholder="Search people" defaultItems={people}>
  *     {(person) => <ComboBoxItem textValue={person.name}>…</ComboBoxItem>}
  *   </ComboBox>
  *
- * The field is Input's own InputBase (same surface, hover and focus rings,
- * invalid and disabled states), with the toggle in its trailing slot. The
- * list is Select's compact dropdown: the shared menu surface and motion, a
- * 14px panel over px-2 py-1.5 rows 4px apart, the hover surface on the
- * focused row, and a check on the selected one. It opens under the whole
- * field at the field's width, rather than under the bare input React Aria
- * would anchor to.
+ * The field is Input's InputBase (same surface and states) with the toggle in
+ * its trailing slot. The list is Select's compact dropdown at the field's
+ * width, under the shared top fade.
  *
- * The panel's 4px padding belongs to the scrolling list, not to the panel
- * around it, so a long list scrolls right to the panel's edge (under the
- * shared progressive top blur) instead of being cut off short of it.
- *
- * `selectionMode="multiple"` is the pick-several variant:
- *
- *   <ComboBox label="Assignees" selectionMode="multiple" defaultValue={["maya"]} defaultItems={people}>
- *     {(person) => <ComboBoxItem textValue={person.name}>…</ComboBoxItem>}
- *   </ComboBox>
- *
- * Every row leads with a checkbox, the list stays open while you pick, and
- * each pick becomes a tag in the field, which grows to wrap them. The input
- * is then only a search: it clears after each pick. A tag shows its remove
- * button on hover (always, on touch screens) and leaves with a short collapse;
- * Backspace in the empty input removes the last one. Tags are neutral pills
- * by default; `tagColor` gives them Chip's colour pairs, the table's status
- * chips, as one colour or per row. Read the picks with `value` / `onChange`
- * (an array of keys). It picks from the list only:
- * `allowsCustomValue` is ignored in this mode, where React Aria would clear
- * the whole selection on blur.
+ * `selectionMode="multiple"` is the pick-several variant: every row leads with
+ * a checkbox, the list stays open while picking, and each pick becomes a tag
+ * in the field, which grows to wrap them. The input is then only a search and
+ * clears after each pick. Tags remove on click, or with Backspace from an
+ * empty input. `tagColor` gives them Chip colour pairs. Read picks through
+ * `value` / `onChange` (an array of keys). It picks from the list only:
+ * `allowsCustomValue` is ignored in this mode.
  */
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
 
 export type ComboBoxSelectionMode = "single" | "multiple";
 
-/** Rows follow the field's size, as Select's do. */
 const SizeContext = createContext<InputSize>("medium");
 
 export interface ComboBoxProps<T extends object, M extends ComboBoxSelectionMode = "single">
   extends Omit<AriaComboBoxProps<T, M>, "children" | "className"> {
   label?: ReactNode;
-  /** Help text under the field; shown in the error colour while invalid. */
   hint?: ReactNode;
   placeholder?: string;
   leadingIcon?: IconComponent;
-  /** `medium` (default, 36px) or `small` (32px), as Input. Small rows take the smaller type too. */
+  /** `medium` (default, 36px) or `small` (32px), as Input. */
   size?: InputSize;
-  /** Shown in the list when nothing matches. */
   emptyMessage?: ReactNode;
-  /**
-   * Multiple only: a tag's content, for rows that come from `items` or
-   * `defaultItems`. Tags show the row's text when omitted, and always for
-   * rows written by hand.
-   */
+  /** Multiple only: tag content for rows coming from `items`/`defaultItems`. */
   renderTag?: (item: T, text: string) => ReactNode;
-  /**
-   * Multiple only: one of Chip's colours for the tags, or a function of the
-   * row to colour each its own way (rows from `items` or `defaultItems`).
-   * Tags are neutral pills when omitted.
-   */
+  /** Multiple only: Chip colour for the tags, or per row. */
   tagColor?: ChipColor | ((item: T) => ChipColor | undefined);
-  /** Multiple only: names a tag's remove button for assistive technology. */
+  /** Multiple only: names a tag's remove button. */
   removeTagLabel?: (text: string) => string;
   className?: string;
-  /** Classes on the list's popover. */
   popoverClassName?: string;
   children: ReactNode | ((item: T) => ReactNode);
   ref?: Ref<HTMLDivElement>;
 }
-
-const defaultRemoveTagLabel = (text: string) => `Remove ${text}`;
 
 export function ComboBox<T extends object, M extends ComboBoxSelectionMode = "single">({
   label,
@@ -131,7 +104,7 @@ export function ComboBox<T extends object, M extends ComboBoxSelectionMode = "si
   emptyMessage = "No results",
   renderTag,
   tagColor,
-  removeTagLabel = defaultRemoveTagLabel,
+  removeTagLabel = (text) => `Remove ${text}`,
   className,
   popoverClassName,
   children,
@@ -158,12 +131,11 @@ export function ComboBox<T extends object, M extends ComboBoxSelectionMode = "si
         ref={ref}
         allowsEmptyCollection
         {...props}
-        // Free text has nowhere to go among tags, and React Aria would empty
-        // the selection when the field blurs with unmatched text in it.
+        // Free text has nowhere to go among tags, and React Aria would clear
+        // the whole selection on blur with unmatched text.
         allowsCustomValue={isMultiple ? false : props.allowsCustomValue}
         className={cx("group flex flex-col gap-1", className)}
         onOpenChange={(isOpen, trigger) => {
-          // Each opening starts the list at the top, so the fade starts hidden.
           if (isOpen) fade.reset();
           props.onOpenChange?.(isOpen, trigger);
         }}
@@ -213,7 +185,12 @@ export function ComboBox<T extends object, M extends ComboBoxSelectionMode = "si
                 dir={direction}
                 offset={4}
                 style={{ width: fieldWidth }}
-                className={cx(MENU_POPOVER_SURFACE, MENU_POPOVER_COMPACT, "flex flex-col overflow-hidden p-0", popoverClassName)}
+                className={cx(
+                  MENU_POPOVER_SURFACE,
+                  MENU_POPOVER_COMPACT,
+                  "flex flex-col overflow-hidden p-0",
+                  popoverClassName,
+                )}
               >
                 <div className="relative flex min-h-0 flex-col">
                   <AriaListBox
@@ -223,10 +200,10 @@ export function ComboBox<T extends object, M extends ComboBoxSelectionMode = "si
                     )}
                     className={cx(
                       MENU_ITEMS_CONTAINER,
-                      // Six rows and half of the seventh, so a longer list
-                      // reads as one that scrolls. Rows the keyboard scrolls
-                      // to land clear of the top blur.
-                      "max-h-[236px] min-h-0 scroll-pt-6 scroll-pb-1 overflow-y-auto overscroll-contain p-1",
+                      // Six rows and a peek of the seventh read as scrollable;
+                      // scroll padding keeps keyboard-selected rows clear of
+                      // the top fade.
+                      "max-h-[236px] min-h-0 overflow-y-auto overscroll-contain scroll-pt-6 scroll-pb-1 p-1",
                     )}
                   >
                     {children}
@@ -258,10 +235,16 @@ interface TagFieldProps<T extends object> {
   toggle: ReactNode;
 }
 
+interface TagSource<T> {
+  key: Key;
+  text: string;
+  item: T | null;
+}
+
 /**
- * The multiple variant's field: Input's shell, grown to wrap a tag per pick
- * ahead of the input. Tags are 24px, so the shell's padding drops to keep
- * an empty or one-line field at Input's own height.
+ * The multiple variant's field: Input's shell wrapping a tag per pick ahead of
+ * the input. Tags are 24px, so the shell tightens its padding to keep an empty
+ * or one-line field at Input's height.
  */
 function TagField<T extends object>({
   fieldRef,
@@ -282,15 +265,13 @@ function TagField<T extends object>({
     text: node.textValue,
     item: (node.value as T | null | undefined) ?? null,
   }));
-  const { tags, onExited } = useTagPresence(selected);
-  const current = new Map(selected.map((source) => [source.key, source]));
 
   const remove = (key: Key) => {
     if (!state || isLocked) return;
     state.setValue(selected.map((source) => source.key).filter((selectedKey) => selectedKey !== key));
   };
 
-  const hasTags = tags.length > 0;
+  const hasTags = selected.length > 0;
 
   return (
     <AriaGroup
@@ -303,8 +284,8 @@ function TagField<T extends object>({
           isDisabled && "cursor-not-allowed",
         )
       }
-      // The gaps between and after tags are the field too: a press there goes
-      // to the input rather than nowhere.
+      // Gaps between and after tags are the field too: a press there should
+      // reach the input, not disappear.
       onMouseDown={(event) => {
         if (event.target instanceof Element && event.target.closest("input, button")) return;
         event.preventDefault();
@@ -314,24 +295,18 @@ function TagField<T extends object>({
       <div className="flex min-w-0 flex-1 items-start gap-1.5">
         {Leading ? <Leading className="my-0.5 size-5 shrink-0" aria-hidden /> : null}
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-          {tags.map((tag) => {
-            // A tag still selected shows its row as it is now; one on its way
-            // out shows what it last held.
-            const { text, item } = current.get(tag.key) ?? tag;
-            const color = typeof tagColor === "function" ? (item != null ? tagColor(item) : undefined) : tagColor;
+          {selected.map((source) => {
+            const color = typeof tagColor === "function" ? (source.item != null ? tagColor(source.item) : undefined) : tagColor;
             return (
               <SelectedTag
-                key={tag.key}
-                tagKey={tag.key}
-                isLeaving={tag.isLeaving}
-                animatesIn={tag.animatesIn}
-                onExited={onExited}
-                onRemove={isLocked || tag.isLeaving ? undefined : remove}
-                removeLabel={removeTagLabel(text)}
+                key={source.key}
+                onRemove={isLocked ? undefined : remove}
+                removeLabel={removeTagLabel(source.text)}
                 color={color}
                 isDisabled={isDisabled}
+                tagKey={source.key}
               >
-                {renderTag && item != null ? renderTag(item, text) : <span className="truncate">{text}</span>}
+                {renderTag && source.item != null ? renderTag(source.item, source.text) : <span className="truncate">{source.text}</span>}
               </SelectedTag>
             );
           })}
@@ -339,8 +314,8 @@ function TagField<T extends object>({
             ref={inputRef}
             placeholder={hasTags ? undefined : placeholder}
             onKeyDown={(event) => {
-              // Backspace with nothing typed takes the last tag. Not on key
-              // repeat, so holding it to clear the text stops at the tags.
+              // Backspace in an empty input takes the last tag. Not on repeat,
+              // so holding it to clear text stops at the tags.
               if (event.key !== "Backspace" || event.repeat || event.currentTarget.value !== "" || isLocked) return;
               const last = selected[selected.length - 1];
               if (last) remove(last.key);
@@ -349,195 +324,53 @@ function TagField<T extends object>({
           />
         </div>
       </div>
-      {/* The picks as one phrase, which React Aria has the input described by. */}
+      {/* The picks as one phrase, which React Aria uses to describe the input. */}
       <AriaComboBoxValue className="sr-only" />
       <div className="flex h-6 shrink-0 items-center">{toggle}</div>
     </AriaGroup>
   );
 }
 
-/* ---------------------------------------------------------- multiple: tags */
-
-/** A selected row, as a tag needs it. */
-interface TagSource<T> {
-  key: Key;
-  text: string;
-  /** The row's object when the list is built from `items`, else null. */
-  item: T | null;
-}
-
-interface PresentTag<T> extends TagSource<T> {
-  /** Removed from the selection and playing its exit. */
-  isLeaving: boolean;
-  /** Picked after the field first rendered, so it plays an entrance. */
-  animatesIn: boolean;
-}
-
-/**
- * The tags to render for a selection: its rows in the order they were picked,
- * plus any just removed, which stay in place until their exit has played.
- */
-function useTagPresence<T>(selected: TagSource<T>[]) {
-  const [tags, setTags] = useState<PresentTag<T>[]>(() =>
-    selected.map((source) => ({ ...source, isLeaving: false, animatesIn: false })),
-  );
-
-  // Reconciled while rendering, and only when the set of keys has changed, so
-  // rows rebuilt on every render do not loop it.
-  const sources = new Map(selected.map((source) => [source.key, source]));
-  const present = tags.filter((tag) => !tag.isLeaving);
-  if (present.length !== sources.size || present.some((tag) => !sources.has(tag.key))) {
-    const known = new Set(tags.map((tag) => tag.key));
-    setTags([
-      ...tags.map((tag) => ({ ...tag, ...sources.get(tag.key), isLeaving: !sources.has(tag.key) })),
-      ...selected.filter((source) => !known.has(source.key)).map((source) => ({ ...source, isLeaving: false, animatesIn: true })),
-    ]);
-  }
-
-  const onExited = useCallback((key: Key) => {
-    setTags((current) => current.filter((tag) => !(tag.key === key && tag.isLeaving)));
-  }, []);
-
-  return { tags, onExited };
-}
-
-/** The gap-1 between tags, which a tag takes with it as it collapses. */
-const TAG_GAP = 4;
-const TAG_EASING = "cubic-bezier(0.2, 0, 0, 1)";
-
-function tagKeyframes(width: number): Keyframe[] {
-  return [
-    { width: "0px", marginInlineEnd: `-${TAG_GAP}px`, opacity: 0, filter: "blur(2px)" },
-    { width: `${width}px`, marginInlineEnd: "0px", opacity: 1, filter: "blur(0px)" },
-  ];
-}
-
-/**
- * Plays a tag in (or, reversed, out) by its width, so its neighbours and the
- * input slide rather than jump. The pill inside is pinned to its full width
- * for the duration, so it is clipped by the collapsing wrapper instead of
- * re-truncating its text on every frame.
- */
-function animateTag(wrapper: HTMLElement, direction: "in" | "out") {
-  if (typeof wrapper.animate !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
-  const pill = wrapper.firstElementChild instanceof HTMLElement ? wrapper.firstElementChild : null;
-  const unpin = () => {
-    if (!pill) return;
-    pill.style.width = "";
-    pill.style.maxWidth = "";
-  };
-  // A tag unpicked mid-entrance (or picked again mid-exit) starts over from
-  // its full width, not from wherever the last animation had it.
-  for (const running of wrapper.getAnimations()) running.cancel();
-  unpin();
-  const width = wrapper.offsetWidth;
-  if (pill) {
-    pill.style.width = `${width}px`;
-    pill.style.maxWidth = "none";
-  }
-  const keyframes = tagKeyframes(width);
-  const animation = wrapper.animate(direction === "in" ? keyframes : keyframes.reverse(), {
-    duration: direction === "in" ? 200 : 180,
-    easing: TAG_EASING,
-    fill: direction === "in" ? "none" : "forwards",
-  });
-  return { animation, unpin };
-}
-
-interface SelectedTagProps {
+function SelectedTag({
+  tagKey,
+  onRemove,
+  removeLabel,
+  color,
+  isDisabled,
+  children,
+}: {
   tagKey: Key;
-  isLeaving: boolean;
-  animatesIn: boolean;
-  onExited: (key: Key) => void;
-  /** Omitted while the field is locked or the tag is already leaving. */
   onRemove?: (key: Key) => void;
   removeLabel: string;
-  /** One of Chip's colour pairs; a neutral pill without it. */
   color?: ChipColor;
   isDisabled: boolean;
   children: ReactNode;
-}
-
-function SelectedTag({ tagKey, isLeaving, animatesIn, onExited, onRemove, removeLabel, color, isDisabled, children }: SelectedTagProps) {
-  const ref = useRef<HTMLSpanElement>(null);
-
-  useLayoutEffect(() => {
-    const wrapper = ref.current;
-    if (!wrapper || !animatesIn) return;
-    const running = animateTag(wrapper, "in");
-    if (!running) return;
-    running.animation.finished.then(running.unpin, () => {});
-    return () => {
-      running.animation.cancel();
-      running.unpin();
-    };
-  }, [animatesIn]);
-
-  useLayoutEffect(() => {
-    const wrapper = ref.current;
-    if (!wrapper || !isLeaving) return;
-    const running = animateTag(wrapper, "out");
-    if (!running) {
-      onExited(tagKey);
-      return;
-    }
-    let isCurrent = true;
-    running.animation.finished.then(() => {
-      if (isCurrent) onExited(tagKey);
-    }, () => {});
-    // Picked again before it finished leaving: back to rest.
-    return () => {
-      isCurrent = false;
-      running.animation.cancel();
-      running.unpin();
-    };
-  }, [isLeaving, onExited, tagKey]);
-
+}) {
   return (
-    // overflow-hidden (not clip) is what lets a flex item collapse below its
-    // content's width.
-    <span ref={ref} className="inline-flex max-w-full shrink-0 overflow-hidden rounded-md">
+    <span className="inline-flex max-w-full shrink-0 overflow-hidden rounded-md">
       <span
         className={cx(
           "group/tag relative inline-flex h-6 max-w-full min-w-0 shrink-0 cursor-default items-center rounded-md px-1.5 text-body-2-medium",
-          color ? CHIP_COLORS[color] : "bg-background-primary-default text-text-primary ring-1 ring-border-button-default ring-inset",
+          color ? CHIP_COLORS[color] : "bg-background-primary-default text-text-primary ring-1 ring-inset ring-border-button-default",
           onRemove && "pointer-coarse:pe-0.5",
           isDisabled && "opacity-50",
         )}
       >
-        <span
-          className={cx(
-            "flex min-w-0 items-center gap-1 overflow-hidden",
-            // On hover the label fades out under the remove button. A mask,
-            // not a painted fade, so it holds on any tag colour, including
-            // dark mode's translucent chips. The fade waits just past the
-            // trailing edge and slides in, which a gradient alone cannot
-            // animate.
-            onRemove && [
-              "[mask-image:linear-gradient(to_left,transparent_14px,black_26px)] [mask-size:calc(100%+26px)_100%] [mask-repeat:no-repeat]",
-              "[mask-position:0_0] transition-[mask-position] duration-150 ease-out group-hover/tag:[mask-position:-26px_0]",
-              "rtl:[mask-image:linear-gradient(to_right,transparent_14px,black_26px)] rtl:[mask-position:-26px_0] rtl:group-hover/tag:[mask-position:0_0]",
-              "pointer-coarse:[mask-image:none]",
-            ],
-          )}
-        >
-          {children}
-        </span>
+        <span className="flex min-w-0 items-center gap-1 overflow-hidden">{children}</span>
         {onRemove ? (
           <button
             type="button"
-            // Out of the tab order: by keyboard, Backspace takes the last tag
-            // and the list unchecks any of them.
+            // Out of the tab order: by keyboard Backspace removes the last tag.
             tabIndex={-1}
             aria-label={removeLabel}
-            // Keeps focus in the input, so the list stays open.
+            // Keep focus in the input so the list stays open.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onRemove(tagKey)}
             className={cx(
               "absolute inset-y-0 end-0 flex cursor-pointer items-center pe-1 text-current/60 opacity-0 outline-none",
               "transition-[opacity,color] duration-150 ease-out group-hover/tag:opacity-100 hover:text-current",
-              // No hover on a touch screen: the button is always there, in the tag's own flow.
-              "pointer-coarse:static pointer-coarse:ps-0.5 pointer-coarse:pe-0 pointer-coarse:opacity-100",
+              // No hover on touch: the button is always in the tag's flow there.
+              "pointer-coarse:static pointer-coarse:pe-0 pointer-coarse:ps-0.5 pointer-coarse:opacity-100",
             )}
           >
             <RiCloseLine aria-hidden className="size-3.5" />
@@ -555,9 +388,9 @@ export interface ComboBoxItemProps extends Omit<AriaListBoxItemProps, "children"
 }
 
 /**
- * A row in the list. Content is free-form: an avatar and a name, a flag and
- * a country. A single combobox marks the chosen row with a check at its end;
- * a multiple one leads every row with a checkbox.
+ * A row in the list; content is free-form (avatar + name, flag + country).
+ * A single combobox marks the chosen row with a trailing check; a multiple one
+ * leads every row with a checkbox.
  */
 export function ComboBoxItem({ className, children, ...props }: ComboBoxItemProps) {
   const size = useContext(SizeContext);
@@ -580,7 +413,13 @@ export function ComboBoxItem({ className, children, ...props }: ComboBoxItemProp
           <>
             <CheckboxGlyph
               size={size === "small" ? "sm" : "md"}
-              state={{ isSelected, isIndeterminate: false, isFocusVisible: false, isDisabled, isHovered: isHovered || isFocused }}
+              state={{
+                isSelected,
+                isIndeterminate: false,
+                isFocusVisible: false,
+                isDisabled,
+                isHovered: isHovered || isFocused,
+              }}
             />
             <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
           </>
@@ -595,11 +434,11 @@ export function ComboBoxItem({ className, children, ...props }: ComboBoxItemProp
   );
 }
 
-export interface ComboBoxSectionProps<T extends object> extends Omit<AriaListBoxSectionProps<T>, "className" | "children"> {
+export interface ComboBoxSectionProps<T extends object>
+  extends Omit<AriaListBoxSectionProps<T>, "className" | "children"> {
   /** Muted heading above the section's rows. */
   title?: ReactNode;
   className?: string;
-  /** ComboBoxItems, or a React Aria Collection for a dynamic section. */
   children: ReactNode;
 }
 

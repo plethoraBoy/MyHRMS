@@ -2,19 +2,20 @@ import type { ReactNode } from "react";
 
 import { hasAnyPermission } from "@workspace/shared/permissions";
 
+/**
+ * Shows `children` only when the session holds at least one of the required
+ * permissions, otherwise `fallback`.
+ *
+ * This is a UI visibility helper, never a security boundary: the Rust API
+ * authorizes every guarded action again.
+ */
 export interface PermissionGateProps {
-  /** Permissions the current user holds (from the session). */
   permissions: readonly string[];
-  /** One permission, or any of a list. */
   require: string | readonly string[];
   fallback?: ReactNode;
   children: ReactNode;
 }
 
-/**
- * UI visibility helper only. Every action it guards is authorized again by
- * the Rust API; never treat this as the security boundary.
- */
 export function PermissionGate({
   permissions,
   require,
@@ -25,6 +26,7 @@ export function PermissionGate({
   return hasAnyPermission(permissions, required) ? <>{children}</> : <>{fallback}</>;
 }
 
+/** The standard fallback for a route the current user cannot open. */
 export function AccessDenied({ message = "You do not have permission to view this." }: { message?: string }) {
   return (
     <div role="alert" className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">

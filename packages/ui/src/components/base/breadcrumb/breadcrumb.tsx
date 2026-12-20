@@ -5,18 +5,11 @@ import { ChevronRightSmall } from "@workspace/ui/components/foundations/icons/ch
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Figma source: Board UI → dashboard 1 breadcrumb (node 3731:3011).
+ * Trail of ancestor pages separated by chevrons. Compose BreadcrumbItems
+ * inside Breadcrumb and the separators are inserted automatically.
  *
- * Trail of ancestor pages separated by chevrons.
- *   item      Caption 1/Medium, text/tertiary, gap 6 (icon/avatar ↔ label)
- *   hover     interactive items darken to text/secondary with a soft
- *             background/primary/hover pill
- *   current   aria-current="page", neutral/700, not interactive
- *   separator ChevronRightSmall, text/tertiary, gap 10 between items
- *
- * Compose <BreadcrumbItem>s inside <Breadcrumb>; separators are inserted
- * automatically. An item becomes a link when given `href`, a button when given
- * `onClick`, otherwise a plain label (use `current` for the active page).
+ * An item is a link with `href`, a button with `onClick`, or a plain label;
+ * `current` marks the active page (aria-current, non-interactive, darker).
  */
 
 type IconComponent = ComponentType<{
@@ -51,9 +44,7 @@ export function Breadcrumb({
       <ol className="flex items-center gap-2.5 px-1">
         {items.map((item, index) => (
           <Fragment key={item.key ?? index}>
-            {index > 0 && (
-              <ChevronRightSmall className="size-3 shrink-0 text-text-tertiary" aria-hidden />
-            )}
+            {index > 0 && <ChevronRightSmall className="size-3 shrink-0 text-text-tertiary" aria-hidden />}
             {item}
           </Fragment>
         ))}
@@ -64,11 +55,11 @@ export function Breadcrumb({
 
 export interface BreadcrumbItemProps {
   children?: ReactNode;
-  /** Optional leading icon (16px), inherits the item color. */
+  /** Optional 16px leading icon; inherits the item colour. */
   icon?: IconComponent;
   href?: string;
   onClick?: () => void;
-  /** Marks the active page: not interactive, darker text. */
+  /** Marks the active page: non-interactive, darker. */
   current?: boolean;
   className?: string;
 }
@@ -93,7 +84,7 @@ export function BreadcrumbItem({
       <li
         aria-current="page"
         className={cx(
-          "flex items-center gap-1.5 text-caption-1-medium whitespace-nowrap text-text-secondary",
+          "flex items-center gap-1.5 whitespace-nowrap text-caption-1-medium text-text-secondary",
           className,
         )}
       >
@@ -103,8 +94,8 @@ export function BreadcrumbItem({
   }
 
   const interactiveClass = cx(
-    "-mx-1 flex items-center gap-1.5 rounded-md px-1 py-0.5 text-caption-1-medium whitespace-nowrap text-text-tertiary",
-    "transition-colors duration-150 ease outline-none",
+    "-mx-1 flex items-center gap-1.5 rounded-md px-1 py-0.5 whitespace-nowrap text-caption-1-medium text-text-tertiary",
+    "outline-none transition-colors duration-150 ease",
     "hover:bg-background-primary-hover hover:text-text-secondary",
     "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
     className,

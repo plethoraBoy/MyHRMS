@@ -11,31 +11,30 @@ import {
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * One-time-code input: one box per digit, side by side.
+ * One-time-code input: one box per digit.
  *
- * The awkward part of an OTP field is that it looks like N inputs but behaves
- * like one value, and the two views have to stay in step in every direction:
+ * It looks like N inputs but behaves like one value, and both views stay in
+ * step in every direction:
  *
  *   type      fills a box and advances
- *   Backspace clears the box, or steps back when the box is already empty
+ *   Backspace clears the box, or steps back when it is already empty
  *   arrows    move between boxes without changing anything
- *   paste     distributes across the boxes from wherever the caret is
- *   autofill  the OS hands the whole code to the first box at once
+ *   paste     distributes from the caret
+ *   autofill  the OS hands the whole code to the focused box at once
  *
- * That last one is why every box carries `autoComplete="one-time-code"` and
- * why the change handler accepts more than a single character: iOS and Chrome
- * both deliver the full code into whichever box has focus, and a field that
- * only accepts one character silently drops five digits of it.
+ * That last one is why every box carries autoComplete="one-time-code" and why
+ * the change handler accepts more than one character: iOS and Chrome deliver
+ * the full code into whichever box has focus, and a one-character field would
+ * silently drop the rest.
  *
- * Digits are monospace so the boxes stay optically even — in a proportional
- * face a `1` is visibly narrower than a `8`, which makes a row of fixed boxes
- * look mis-set even when it is perfectly aligned.
+ * The row is forced LTR (codes are read left to right even in RTL pages), and
+ * digits use the mono face so fixed-width boxes stay optically even.
  */
 
 export interface InputOtpProps {
   /** Number of digit boxes. */
   length?: number;
-  /** Controlled value. Longer strings are truncated to `length`. */
+  /** Controlled value; longer strings are truncated to `length`. */
   value?: string;
   defaultValue?: string;
   onChange?: (value: string) => void;
@@ -85,11 +84,10 @@ export function InputOtp({
     target?.select();
   };
 
-  /** Writes `digits` starting at `index`, which covers typing and autofill. */
+  /** Writes digits starting at `index`; covers typing and autofill. */
   const writeFrom = (index: number, digits: string) => {
     const clean = digits.replace(DIGITS_ONLY, "");
     if (clean === "") return;
-
     const chars = code.padEnd(length, " ").split("");
     for (let offset = 0; offset < clean.length && index + offset < length; offset += 1) {
       chars[index + offset] = clean[offset];
@@ -101,15 +99,14 @@ export function InputOtp({
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>, index: number) => {
     if (event.key === "Backspace") {
       event.preventDefault();
+      const chars = code.padEnd(length, " ").split("");
       if (code[index]) {
-        // Clear in place; the caret only steps back on an already-empty box,
-        // which is what makes holding Backspace feel right.
-        const chars = code.padEnd(length, " ").split("");
+        // Clear in place; the caret only steps back from an empty box, which
+        // is what makes holding Backspace feel right.
         chars[index] = " ";
         commit(chars.join("").trimEnd());
         return;
       }
-      const chars = code.padEnd(length, " ").split("");
       chars[Math.max(0, index - 1)] = " ";
       commit(chars.join("").trimEnd());
       focusBox(index - 1);
@@ -136,8 +133,8 @@ export function InputOtp({
       role="group"
       dir="ltr"
       aria-label={ariaLabel}
-      // No `aria-invalid` here: `group` does not support it. Each box carries
-      // its own, which is where a screen reader looks anyway.
+      // No aria-invalid on the group: `group` does not support it. Each box
+      // carries its own, which is where a screen reader looks.
       className={cx("flex items-center gap-2", className)}
     >
       {Array.from({ length }, (_, index) => {
@@ -145,18 +142,17 @@ export function InputOtp({
         const gapBefore = groupEvery !== undefined && index > 0 && index % groupEvery === 0;
 
         return (
-          // `min-w-0` on the box and its wrapper: in a column narrower than six
-          // 48px boxes (a phone, a padded card) they narrow together instead of
-          // running past its edge.
+          // min-w-0 on box and wrapper: in a column narrower than the boxes
+          // (a phone, a padded card) they narrow together instead of
+          // overflowing.
           <div key={index} className={cx("flex min-w-0 items-center", gapBefore && "ms-3")}>
             <input
               ref={(node) => {
                 inputsRef.current[index] = node;
               }}
               id={`${groupId}-${index}`}
-              // `text` with a numeric mode rather than `number`: a number input
-              // brings spinners, accepts `e` and `-`, and its value is empty
-              // for anything it considers malformed.
+              // `text` with a numeric mode, not `number`: a number input brings
+              // spinners, accepts e/- and empties its value on malformed input.
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -174,11 +170,9 @@ export function InputOtp({
                 "size-12 min-w-0 max-w-full rounded-2lg text-center font-mono text-title-3-medium tabular-nums",
                 "bg-background-primary-default text-text-primary",
                 "border border-border-button-default shadow-xs",
-                "transition-[background-color,border-color,box-shadow] duration-150 ease outline-none",
+                "outline-none transition-[background-color,border-color,box-shadow] duration-150 ease",
                 "hover:border-border-button-hover",
                 "focus-visible:border-border-focus-ring focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-                // Red edge as well as the tint. `border-error-default` was
-                // added to theme.css for this: the system had greys only.
                 isInvalid &&
                   "border-border-error-default bg-background-tertiary-error text-foreground-icon-error hover:border-border-error-default",
                 isDisabled &&

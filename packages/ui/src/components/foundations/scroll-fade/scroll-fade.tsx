@@ -5,10 +5,10 @@ import type { UIEvent } from "react";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * The soft top edge of an internal scroll region: a 24px masked 1px backdrop
- * blur, a 16px masked 4px blur closer to the edge, and a wash of the
- * enclosing surface colour. Each layer fades in over the first 24px
- * scrolled, so the resting state keeps a plain top edge.
+ * The soft top edge of an internal scroll region: two masked backdrop blurs
+ * (a wide soft one and a tighter one at the edge) under a wash of the
+ * enclosing surface colour. Each layer fades in over the first 24px scrolled,
+ * so a region at rest keeps a plain top edge.
  *
  *   const fade = useScrollFade();
  *   <div className="relative min-h-0 flex-1">
@@ -16,10 +16,10 @@ import { cx } from "@workspace/ui/utils/cx";
  *     <ScrollFade progress={fade.progress} surfaceClassName="from-background-primary-default" />
  *   </div>
  *
- * Keep the header outside the scroll region, and the overlay outside the
- * scroller (it must stay put while the content moves under it). Opacity goes
- * on each layer, never on the wrapper: a translucent parent becomes the
- * backdrop root, and the blur layers would sample nothing.
+ * Keep the header outside the scroll region and the overlay outside the
+ * scroller (it must stay put while content moves under it). Opacity goes on
+ * each layer, never on the wrapper: a translucent parent becomes the backdrop
+ * root and the blur would sample nothing.
  */
 
 /** Scroll distance, in px, over which the fade ramps from 0 to 1. */
@@ -28,7 +28,8 @@ export const SCROLL_FADE_DISTANCE = 24;
 export function useScrollFade(distance = SCROLL_FADE_DISTANCE) {
   const [progress, setProgress] = useState(0);
   const onScroll = useCallback(
-    (event: UIEvent<HTMLElement>) => setProgress(Math.min(1, Math.max(0, event.currentTarget.scrollTop) / distance)),
+    (event: UIEvent<HTMLElement>) =>
+      setProgress(Math.min(1, Math.max(0, event.currentTarget.scrollTop) / distance)),
     [distance],
   );
   const reset = useCallback(() => setProgress(0), []);
@@ -36,11 +37,11 @@ export function useScrollFade(distance = SCROLL_FADE_DISTANCE) {
 }
 
 export interface ScrollFadeProps {
-  /** 0 at rest, 1 once the region has scrolled `SCROLL_FADE_DISTANCE`. */
+  /** 0 at rest, 1 once the region has scrolled SCROLL_FADE_DISTANCE. */
   progress: number;
   /**
-   * The `from-*` class of the surface the region sits on, written out in
-   * full so Tailwind can see it. Defaults to the primary surface.
+   * The `from-*` class of the surface the region sits on, written out in full
+   * so Tailwind can see it. Defaults to the primary surface.
    */
   surfaceClassName?: string;
   className?: string;
@@ -57,7 +58,10 @@ export function ScrollFade({ progress, surfaceClassName = "from-background-prima
         className="absolute inset-x-0 top-0 h-4 backdrop-blur-[4px] [mask-image:linear-gradient(to_bottom,black,transparent)]"
         style={{ opacity: progress }}
       />
-      <div className={cx("absolute inset-0 bg-linear-to-b to-transparent", surfaceClassName)} style={{ opacity: progress }} />
+      <div
+        className={cx("absolute inset-0 bg-linear-to-b to-transparent", surfaceClassName)}
+        style={{ opacity: progress }}
+      />
     </div>
   );
 }

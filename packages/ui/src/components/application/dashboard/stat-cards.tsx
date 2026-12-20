@@ -1,8 +1,7 @@
 "use client";
 
-import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
-
-import { useId, useState, type ComponentType, type PointerEvent } from "react";
+import type { ComponentType, PointerEvent } from "react";
+import { useId, useState } from "react";
 import {
   RiArrowDownCircleFill,
   RiArrowUpCircleFill,
@@ -20,25 +19,22 @@ import {
 import { Focusable } from "react-aria-components";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
+import { useTemplateCopy } from "@workspace/ui/components/foundations/template-copy/template-copy";
 import { useCountUp } from "@workspace/ui/hooks/use-count-up";
 import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Figma source: Board UI → dashboard 1 → Frame 20 (node 3731:3160) for the
- * plain cards; the footer variant follows the same inner-tile recipe as the
- * recent hires card.
+ * KPI cards in three looks:
  *
- * KPI stat cards in three looks:
- *
- *   plain      icon tile, label, value, delta chip — the compact dashboard row
- *   footer     tinted gradient icon tile beside the label (plus an optional
- *              info tooltip), a display-size value, and a white footer band
- *              carrying the comparison caption and a delta pill
+ *   plain      icon tile, label, value, delta chip - the compact dashboard row
+ *   footer     tinted icon tile beside the label (plus an optional info
+ *              tooltip), a display-size value, and a footer band carrying the
+ *              comparison caption and a delta pill
  *   sparkline  no fill at all: one outlined strip ruled into a cell per stat,
- *              each a label, the value with its delta chip, and a small
- *              chart of `series`: a line, or with `chart="bars"` a row of
- *              thin pills. Under the pointer the chart marks a point and
- *              the value rolls to it.
+ *              each a label, the value with its delta chip, and a small chart
+ *              of `series` - a line, or with `chart="bars"` a row of thin
+ *              pills. Under the pointer the chart marks a point and the value
+ *              rolls to it.
  */
 
 type IconComponent = ComponentType<{
@@ -51,7 +47,7 @@ export type StatCardsVariant = "plain" | "footer" | "sparkline";
 /** What the sparkline variant draws: a line (default) or thin bars. */
 export type StatCardsChart = "line" | "bars";
 
-/** Tint of the footer variant's gradient icon tile. */
+/** Tint of the footer variant's icon tile. */
 export type StatTone = "blue" | "orange" | "purple" | "pink" | "sky" | "emerald";
 
 export type Stat = {
@@ -162,16 +158,15 @@ const DEFAULT_FOOTER_STATS: Stat[] = [
   },
 ];
 
-/** Soft tint stops for the footer variant's icon tile, keyed by tone. The
- *  daylight world keeps every tile in the periwinkle/coral families instead of
- *  a rainbow of hues. */
+/** Soft tint stops for the footer icon tile. Each tone maps to a status pair,
+ *  so the six tones stay inside the semantic palette and follow dark mode. */
 const TILE_TONES: Record<StatTone, string> = {
-  blue: "bg-accent-100 text-accent-700",
-  orange: "bg-coral-100 text-coral-700",
-  purple: "bg-accent-200 text-accent-800",
-  pink: "bg-coral-200 text-coral-800",
-  sky: "bg-accent-50 text-accent-600",
-  emerald: "bg-lime-100 text-lime-800",
+  blue: "bg-status-blue-background text-status-blue-text",
+  orange: "bg-status-orange-background text-status-orange-text",
+  purple: "bg-status-purple-background text-status-purple-text",
+  pink: "bg-status-rose-background text-status-rose-text",
+  sky: "bg-status-cyan-background text-status-cyan-text",
+  emerald: "bg-status-lime-background text-status-lime-text",
 };
 
 const DELTA_STYLES: Record<
@@ -195,34 +190,28 @@ const DELTA_STYLES: Record<
   },
 };
 
-/** Tinted pill with a direction glyph — the footer band's delta readout, in
- *  the same lime and rose the chart cards use for their trend chips. */
+/** Tinted pill with a direction glyph - the footer band's delta readout. */
 function DeltaPill({ delta, deltaColor, trend }: Pick<Stat, "delta" | "deltaColor" | "trend">) {
   const localize = useTemplateCopy();
   const { icon, className, pill } = DELTA_STYLES[deltaColor];
   const Icon = trend === "up" ? RiArrowUpCircleFill : trend === "down" ? RiArrowDownCircleFill : icon;
-  return localize((
-    <span
-      className={cx(
-        "flex shrink-0 items-center gap-1 rounded-full py-0.5 pe-2 ps-1",
-        pill,
-      )}
-    >
+
+  return localize(
+    <span className={cx("flex shrink-0 items-center gap-1 rounded-full py-0.5 pe-2 ps-1", pill)}>
       <Icon className={cx("size-4 shrink-0", className)} aria-hidden />
-      <span className={cx("text-body-medium whitespace-nowrap tabular-nums", className)}>
-        {delta}
-      </span>
-    </span>
-  ));
+      <span className={cx("text-body-medium whitespace-nowrap tabular-nums", className)}>{delta}</span>
+    </span>,
+  );
 }
 
-/** Bare info glyph with a tooltip — the footer header's trailing control.
+/** Bare info glyph with a tooltip - the footer header's trailing control.
  *  Opens on hover and focus as tooltips do, and on click as well, since a
  *  glyph this small reads as a button and gets tapped. */
 function StatHint({ label, hint }: { label: string; hint: string }) {
   const localize = useTemplateCopy();
   const [open, setOpen] = useState(false);
-  return localize((
+
+  return localize(
     <TooltipTrigger delay={200} isOpen={open} onOpenChange={setOpen}>
       <Focusable>
         <button
@@ -235,15 +224,16 @@ function StatHint({ label, hint }: { label: string; hint: string }) {
         </button>
       </Focusable>
       <Tooltip size="md">{hint}</Tooltip>
-    </TooltipTrigger>
-  ));
+    </TooltipTrigger>,
+  );
 }
 
 function PlainStatCard({ stat }: { stat: Stat }) {
   const localize = useTemplateCopy();
-  return localize((
-    <section className="flex h-[132px] min-w-0 flex-col items-start justify-between rounded-3xl border border-border-button-default bg-background-primary-default p-4">
-      <span className="flex items-center rounded-full bg-stat-card-icon-background p-1.5">
+
+  return localize(
+    <section className="flex min-h-32 min-w-0 flex-col items-start justify-between gap-3 rounded-3xl border border-border-button-default bg-background-primary-default p-4">
+      <span className="flex items-center rounded-full bg-background-secondary-default p-1.5">
         <stat.icon className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />
       </span>
       <div className="flex w-full flex-col gap-0.5">
@@ -255,15 +245,16 @@ function PlainStatCard({ stat }: { stat: Stat }) {
           </Chip>
         </div>
       </div>
-    </section>
-  ));
+    </section>,
+  );
 }
 
 function FooterStatCard({ stat }: { stat: Stat }) {
   const localize = useTemplateCopy();
-  return localize((
+
+  return localize(
     <section className="flex min-w-0 flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-2">
-      {/* Icon tile + optional info glyph, both hanging from the same top inset */}
+      {/* Icon tile and optional info glyph hang from the same top inset. */}
       <div className="flex w-full items-start justify-between gap-2.5 p-2">
         <span
           className={cx(
@@ -276,7 +267,7 @@ function FooterStatCard({ stat }: { stat: Stat }) {
         {stat.hint && <StatHint label={stat.label} hint={stat.hint} />}
       </div>
 
-      {/* Label sits directly over the number, as on the plain cards */}
+      {/* Label directly over the number, as on the plain cards. */}
       <div className="flex flex-col gap-0.5 px-2 pt-2.5 pb-3.5">
         <p className="truncate text-body-medium text-text-secondary">{stat.label}</p>
         <p className="text-display-4-medium whitespace-nowrap text-text-primary tabular-nums">
@@ -284,8 +275,8 @@ function FooterStatCard({ stat }: { stat: Stat }) {
         </p>
       </div>
 
-      {/* Footer band: comparison caption + delta pill on an inner tile. It
-       *  wraps instead of truncating the caption when the card is narrow. */}
+      {/* Footer band: comparison caption and delta pill on an inner tile. It
+          wraps instead of truncating the caption when the card is narrow. */}
       <div className="mt-auto flex w-full flex-wrap items-center gap-1 rounded-2xl bg-background-secondary-default py-1.5 pe-1.5 ps-2.5">
         <p className="min-w-0 truncate text-body-regular text-text-secondary">
           {stat.caption ?? "From last month"}
@@ -294,8 +285,8 @@ function FooterStatCard({ stat }: { stat: Stat }) {
           <DeltaPill delta={stat.delta} deltaColor={stat.deltaColor} trend={stat.trend} />
         </span>
       </div>
-    </section>
-  ));
+    </section>,
+  );
 }
 
 /* -------------------------------------------------------------- sparkline */
@@ -313,6 +304,7 @@ function sparkPoints(series: number[]) {
   const low = Math.min(...series);
   const high = Math.max(...series);
   const step = series.length > 1 ? SPARK_WIDTH / (series.length - 1) : 0;
+
   return series.map((value, index) => ({
     x: index * step,
     y:
@@ -323,16 +315,32 @@ function sparkPoints(series: number[]) {
 }
 
 /**
- * A smooth line through the points that never swings past one (a monotone
- * cubic), so a count that only ever grew is not drawn dipping on the way.
+ * A smooth path through the points that never overshoots a segment (a
+ * monotone cubic), so a count that only ever grew is not drawn dipping on the
+ * way between two rises.
+ *
+ * Slopes come from each segment; tangents start at their neighbours' average
+ * and are clamped where that would make the curve overshoot (the
+ * Fritsch-Carlson limit, expressed as the 3-unit radius on the tangent pair).
  */
 function sparkLine(points: { x: number; y: number }[]) {
   const last = points.length - 1;
   if (last < 1) return "";
-  const slope = points.slice(0, -1).map((point, i) => (points[i + 1].y - point.y) / (points[i + 1].x - point.x));
+
+  const slope = points
+    .slice(0, -1)
+    .map((point, i) => (points[i + 1].y - point.y) / (points[i + 1].x - point.x));
+
   const tangent = points.map((_, i) =>
-    i === 0 ? slope[0] : i === last ? slope[last - 1] : slope[i - 1] * slope[i] <= 0 ? 0 : (slope[i - 1] + slope[i]) / 2,
+    i === 0
+      ? slope[0]
+      : i === last
+        ? slope[last - 1]
+        : slope[i - 1] * slope[i] <= 0
+          ? 0
+          : (slope[i - 1] + slope[i]) / 2,
   );
+
   for (let i = 0; i < last; i++) {
     if (slope[i] === 0) {
       tangent[i] = 0;
@@ -343,22 +351,27 @@ function sparkLine(points: { x: number; y: number }[]) {
     const b = tangent[i + 1] / slope[i];
     const reach = a * a + b * b;
     if (reach > 9) {
-      tangent[i] = (3 / Math.sqrt(reach)) * a * slope[i];
-      tangent[i + 1] = (3 / Math.sqrt(reach)) * b * slope[i];
+      const scale = 3 / Math.sqrt(reach);
+      tangent[i] = scale * a * slope[i];
+      tangent[i + 1] = scale * b * slope[i];
     }
   }
+
   let path = `M${points[0].x} ${points[0].y.toFixed(2)}`;
   for (let i = 0; i < last; i++) {
     const third = (points[i + 1].x - points[i].x) / 3;
-    path += ` C${(points[i].x + third).toFixed(2)} ${(points[i].y + tangent[i] * third).toFixed(2)} ${(points[i + 1].x - third).toFixed(2)} ${(points[i + 1].y - tangent[i + 1] * third).toFixed(2)} ${points[i + 1].x.toFixed(2)} ${points[i + 1].y.toFixed(2)}`;
+    path +=
+      ` C${(points[i].x + third).toFixed(2)} ${(points[i].y + tangent[i] * third).toFixed(2)}` +
+      ` ${(points[i + 1].x - third).toFixed(2)} ${(points[i + 1].y - tangent[i + 1] * third).toFixed(2)}` +
+      ` ${points[i + 1].x.toFixed(2)} ${points[i + 1].y.toFixed(2)}`;
   }
   return path;
 }
 
 /**
- * The small chart: an accent line over a fade of the same colour, with a dot
- * on the latest point, or on the hovered one beside a hairline. Time runs
- * left to right in every language, as on the chart cards.
+ * The small chart as a line: an accent stroke over a fade of the same colour,
+ * with a dot on the latest point - or on the hovered one, beside a hairline.
+ * Time runs left to right in every language, as on the chart cards.
  */
 function Sparkline({
   series,
@@ -384,7 +397,7 @@ function Sparkline({
     <div
       aria-hidden
       dir="ltr"
-      className="relative mt-auto w-full text-accent-500"
+      className="relative mt-auto w-full text-chart-1"
       style={{ height: SPARK_HEIGHT }}
       onPointerEnter={follow}
       onPointerMove={follow}
@@ -413,12 +426,14 @@ function Sparkline({
           vectorEffect="non-scaling-stroke"
         />
       </svg>
+
       {active !== null && (
         <span
           className="absolute inset-y-0 w-px -translate-x-1/2 bg-border-button-default"
           style={{ left: `${marked.x}%` }}
         />
       )}
+
       <span
         className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current"
         style={{ left: `${marked.x}%`, top: `${(marked.y / SPARK_HEIGHT) * 100}%` }}
@@ -471,7 +486,7 @@ function SparkBars({
     <div
       aria-hidden
       dir="ltr"
-      className="mt-auto flex w-full flex-row-reverse flex-wrap-reverse justify-between overflow-hidden text-accent-500"
+      className="mt-auto flex w-full flex-row-reverse flex-wrap-reverse justify-between overflow-hidden text-chart-1"
       style={{ height: SPARK_HEIGHT, columnGap: SPARK_BAR_GAP }}
       onPointerEnter={follow}
       onPointerMove={follow}
@@ -482,7 +497,11 @@ function SparkBars({
         .map((value, index) => (
           // A full-height slot, so the line the pills share is the chart's
           // own height and the wrapped ones fall outside it.
-          <span key={index} className="flex shrink-0 items-end" style={{ width: SPARK_BAR, height: SPARK_HEIGHT }}>
+          <span
+            key={index}
+            className="flex shrink-0 items-end"
+            style={{ width: SPARK_BAR, height: SPARK_HEIGHT }}
+          >
             <span
               className={cx(
                 "w-full rounded-full bg-current transition-opacity duration-150 ease-out",
@@ -499,7 +518,15 @@ function SparkBars({
   );
 }
 
-function SparklineStatCard({ stat, chart, className }: { stat: Stat; chart: StatCardsChart; className?: string }) {
+function SparklineStatCard({
+  stat,
+  chart,
+  className,
+}: {
+  stat: Stat;
+  chart: StatCardsChart;
+  className?: string;
+}) {
   const localize = useTemplateCopy();
   const [active, setActive] = useState<number | null>(null);
   const series = stat.series ?? [];
@@ -512,9 +539,10 @@ function SparklineStatCard({ stat, chart, className }: { stat: Stat; chart: Stat
   const pointLabel = hovering ? stat.seriesLabels?.[active] : undefined;
   const bars = chart === "bars";
 
-  return localize((
-    // The chart keeps to the cell's foot (`mt-auto`), so a row's charts line up
-    // when one cell's delta chip wraps under its value and another's does not.
+  return localize(
+    // The chart keeps to the cell's foot (`mt-auto`), so a row's charts line
+    // up when one cell's delta chip wraps under its value and another's
+    // does not.
     <section className={cx("flex min-w-0 flex-col gap-3 border-separator-border p-4", className)}>
       <div className="flex w-full flex-col gap-0.5">
         {/* The hovered point's name sits at the cell's top corner, across
@@ -522,7 +550,10 @@ function SparklineStatCard({ stat, chart, className }: { stat: Stat; chart: Stat
         <div className="flex w-full items-baseline justify-between gap-2">
           <p className="min-w-0 truncate text-body-medium text-text-secondary">{stat.label}</p>
           {pointLabel && (
-            <span key={pointLabel} className="shrink-0 animate-number-fade text-body-medium whitespace-nowrap text-text-tertiary">
+            <span
+              key={pointLabel}
+              className="animate-number-fade shrink-0 text-body-medium whitespace-nowrap text-text-tertiary"
+            >
               {pointLabel}
             </span>
           )}
@@ -531,7 +562,8 @@ function SparklineStatCard({ stat, chart, className }: { stat: Stat; chart: Stat
           <p className="text-title-1-medium whitespace-nowrap text-text-primary tabular-nums">
             {resting ? stat.value : (stat.format ?? formatGrouped)(shown)}
           </p>
-          {/* The change is the latest value's, so it steps out while another is read. */}
+          {/* The change belongs to the latest value, so it steps out while
+              another point is being read. */}
           <Chip variant="bold" color={stat.deltaColor} className={hovering ? "invisible" : undefined}>
             {stat.delta}
           </Chip>
@@ -543,8 +575,8 @@ function SparklineStatCard({ stat, chart, className }: { stat: Stat; chart: Stat
         ) : (
           <Sparkline series={series} active={hovering ? active : null} onActiveChange={setActive} />
         ))}
-    </section>
-  ));
+    </section>,
+  );
 }
 
 export function StatCards({
@@ -569,12 +601,11 @@ export function StatCards({
   className?: string;
 } = {}) {
   const localize = useTemplateCopy();
-  const items =
-    stats ?? (variant === "footer" ? DEFAULT_FOOTER_STATS : DEFAULT_STATS);
+  const items = stats ?? (variant === "footer" ? DEFAULT_FOOTER_STATS : DEFAULT_STATS);
   const shownItems = items.slice(0, count ?? items.length);
 
   if (variant === "sparkline") {
-    return localize((
+    return localize(
       <div
         className={cx(
           "grid w-full overflow-hidden rounded-2xl border border-border-table",
@@ -598,16 +629,16 @@ export function StatCards({
             )}
           />
         ))}
-      </div>
-    ));
+      </div>,
+    );
   }
 
-  return localize((
+  return localize(
     <div
       className={cx(
         "grid w-full gap-4",
-        // The footer cards carry a display-size value, so they go one per
-        // row on phones where the plain cards still fit two up.
+        // Footer cards carry a display-size value, so they go one per row on
+        // phones where the plain cards still fit two up.
         columns === 1
           ? "grid-cols-1"
           : variant === "footer"
@@ -624,6 +655,6 @@ export function StatCards({
           <PlainStatCard key={stat.label} stat={stat} />
         ),
       )}
-    </div>
-  ));
+    </div>,
+  );
 }

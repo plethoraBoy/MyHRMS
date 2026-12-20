@@ -9,30 +9,29 @@ import {
   DisclosurePanel as AriaDisclosurePanel,
   Heading as AriaHeading,
 } from "react-aria-components";
-import type { DisclosureGroupProps as AriaDisclosureGroupProps, DisclosureProps as AriaDisclosureProps } from "react-aria-components";
+import type {
+  DisclosureGroupProps as AriaDisclosureGroupProps,
+  DisclosureProps as AriaDisclosureProps,
+} from "react-aria-components";
 import { RiAddLine, RiArrowDownSLine } from "@remixicon/react";
-import { cx, sortCx } from "@workspace/ui/utils/cx";
+import { cx } from "@workspace/ui/utils/cx";
 
 /**
- * Accordion — stacked sections that expand in place: FAQs, settings groups,
- * order details. Built on React Aria's DisclosureGroup and Disclosure, so
- * each header is a real button with aria-expanded, and a collapsed panel is
- * `hidden="until-found"`: find-in-page still reaches its text and opens it.
+ * Stacked sections that expand in place: FAQs, settings groups, order details.
+ * React Aria's DisclosureGroup gives each header real button semantics with
+ * aria-expanded, and a collapsed panel stays `hidden="until-found"`, so
+ * find-in-page still reaches its text and opens it.
  *
  *   <Accordion defaultExpandedKeys={["billing"]}>
  *     <AccordionItem id="billing" title="How does billing work?">…</AccordionItem>
- *     <AccordionItem id="seats" title="Can I add seats later?">…</AccordionItem>
  *   </Accordion>
  *
- * Variants: `divided` (hairlines between rows), `contained` (the landing
- * FAQ's tray of cards), and `separated` (one bordered card per item).
+ * Variants: `divided` (hairlines between rows), `contained` (a tray of cards),
+ * `separated` (one bordered card per item).
  *
- * Motion follows the agent limits card and Tree View: the panel's height
- * eases open over 300ms on cubic-bezier(0.22, 1, 0.36, 1) while its content
- * fades in, drops 4px into place and sharpens from a 4px blur; the indicator
- * turns with it (a chevron flips, a plus turns into a close). React Aria
- * measures the panel and exposes `--disclosure-panel-height`, so this is
- * all CSS. Reduced motion switches every transition off.
+ * The panel eases open on its measured height while the content fades, settles
+ * from a 4px lift and sharpens; the indicator turns with it. Reduced motion
+ * drops every transition.
  */
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -41,32 +40,31 @@ export type AccordionVariant = "divided" | "contained" | "separated";
 
 const EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";
 
-const styles = sortCx({
-  group: {
-    divided: "flex flex-col divide-y divide-separator-border",
-    // The landing FAQ: cards on a tray, inverted in dark mode so the cards
-    // stay a step lighter than the page.
-    contained: "flex flex-col gap-[3px] rounded-[26px] bg-background-secondary-default p-[3px] dark:bg-background-primary-default",
-    separated: "flex flex-col gap-2",
-  },
-  item: {
-    divided: "",
-    contained: "rounded-[23px] bg-background-primary-default dark:bg-background-secondary-default",
-    // Modal's ground rather than the card surface: in dark mode the inputs
-    // and switch tracks a settings group holds keep an edge against it.
-    separated: "rounded-2xl border border-border-button-default bg-background-full shadow-xs",
-  },
-  trigger: {
-    divided: "rounded-lg py-4",
-    contained: "rounded-[23px] px-5 py-4",
-    separated: "rounded-2xl px-4 py-3.5",
-  },
-  content: {
-    divided: "pb-4",
-    contained: "px-5 pb-5",
-    separated: "px-4 pb-4",
-  },
-});
+const groupClass: Record<AccordionVariant, string> = {
+  divided: "flex flex-col divide-y divide-separator-border",
+  contained: "flex flex-col gap-[3px] rounded-[26px] bg-background-secondary-default p-[3px] dark:bg-background-primary-default",
+  separated: "flex flex-col gap-2",
+};
+
+const itemClass: Record<AccordionVariant, string> = {
+  divided: "",
+  contained: "rounded-[23px] bg-background-primary-default dark:bg-background-secondary-default",
+  // Modal's ground, not the card surface: in dark mode the inputs and switch
+  // tracks a settings group holds keep their edge against it.
+  separated: "rounded-2xl border border-border-button-default bg-background-full shadow-xs",
+};
+
+const triggerClass: Record<AccordionVariant, string> = {
+  divided: "rounded-lg py-4",
+  contained: "rounded-[23px] px-5 py-4",
+  separated: "rounded-2xl px-4 py-3.5",
+};
+
+const contentClass: Record<AccordionVariant, string> = {
+  divided: "pb-4",
+  contained: "px-5 pb-5",
+  separated: "px-4 pb-4",
+};
 
 interface AccordionContextValue {
   variant: AccordionVariant;
@@ -77,7 +75,7 @@ const AccordionContext = createContext<AccordionContextValue>({ variant: "divide
 
 export interface AccordionProps extends Omit<AriaDisclosureGroupProps, "className" | "children"> {
   variant?: AccordionVariant;
-  /** `chevron` flips to point up; `plus` turns into a close. Default `chevron`. */
+  /** `chevron` flips up; `plus` turns into a close. Default `chevron`. */
   indicator?: "chevron" | "plus";
   className?: string;
   children: ReactNode;
@@ -86,7 +84,7 @@ export interface AccordionProps extends Omit<AriaDisclosureGroupProps, "classNam
 export function Accordion({ variant = "divided", indicator = "chevron", className, children, ...props }: AccordionProps) {
   return (
     <AccordionContext.Provider value={{ variant, indicator }}>
-      <AriaDisclosureGroup {...props} className={cx(styles.group[variant], className)}>
+      <AriaDisclosureGroup {...props} className={cx(groupClass[variant], className)}>
         {children}
       </AriaDisclosureGroup>
     </AccordionContext.Provider>
@@ -95,9 +93,8 @@ export function Accordion({ variant = "divided", indicator = "chevron", classNam
 
 export interface AccordionItemProps extends Omit<AriaDisclosureProps, "className" | "children"> {
   title: ReactNode;
-  /** Supporting line under the title, e.g. a summary of the settings inside. */
+  /** Supporting line under the title. */
   description?: ReactNode;
-  /** Remix Icon before the title. */
   icon?: IconComponent;
   /** Heading level of the title. Default 3. */
   headingLevel?: 2 | 3 | 4 | 5 | 6;
@@ -118,10 +115,7 @@ export function AccordionItem({
   const Indicator = indicator === "plus" ? RiAddLine : RiArrowDownSLine;
 
   return (
-    <AriaDisclosure
-      {...props}
-      className={cx("group/item data-[disabled]:opacity-50", styles.item[variant], className)}
-    >
+    <AriaDisclosure {...props} className={cx("group/item data-[disabled]:opacity-50", itemClass[variant], className)}>
       <AriaHeading level={headingLevel} className="flex">
         <AriaButton
           slot="trigger"
@@ -129,8 +123,8 @@ export function AccordionItem({
             cx(
               "group/trigger flex w-full cursor-pointer items-center gap-3 text-start outline-none",
               "disabled:cursor-not-allowed",
-              isFocusVisible && "ring-2 ring-border-focus-ring ring-inset",
-              styles.trigger[variant],
+              isFocusVisible && "ring-2 ring-inset ring-border-focus-ring",
+              triggerClass[variant],
             )
           }
         >
@@ -151,16 +145,19 @@ export function AccordionItem({
         </AriaButton>
       </AriaHeading>
       <AriaDisclosurePanel
-        className={cx("h-(--disclosure-panel-height) overflow-clip transition-[height] duration-300 motion-reduce:transition-none", EASE)}
+        className={cx(
+          "h-(--disclosure-panel-height) overflow-clip transition-[height] duration-300 motion-reduce:transition-none",
+          EASE,
+        )}
       >
         <div
           className={cx(
             "text-body-regular text-text-secondary",
-            "opacity-0 transition-[opacity,translate,filter] duration-300 motion-reduce:transition-none",
-            "motion-safe:-translate-y-1 motion-safe:blur-[4px]",
-            "group-data-[expanded]/item:translate-y-0 group-data-[expanded]/item:opacity-100 group-data-[expanded]/item:blur-[0px]",
+            "opacity-0 transition-[opacity,translate] duration-300 motion-reduce:transition-none",
+            "motion-safe:-translate-y-1",
+            "group-data-[expanded]/item:translate-y-0 group-data-[expanded]/item:opacity-100",
             EASE,
-            styles.content[variant],
+            contentClass[variant],
           )}
         >
           {children}

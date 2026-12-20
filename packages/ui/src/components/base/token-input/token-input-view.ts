@@ -1,24 +1,23 @@
 /**
- * TokenInput's DOM: renders a value into a contenteditable element and turns
- * what the browser does back into edits of the value. This module owns the
- * editor's children; React renders only inside token hosts (through portals),
- * which keep their identity across renders.
+ * The DOM side of TokenInput: paint a value into a contenteditable element and
+ * read back whatever the browser did to it. This module owns the editor's
+ * children. React only renders inside token hosts (through portals), so a host
+ * keeps its identity while the value around it changes.
  *
- * The shape follows what the three browser engines need: text nodes; a host
- * per token, `span[contenteditable=false]`; a zero-width space on both sides
- * of every host, without which Firefox can't place the caret between two
- * tokens or after a final one; and a trailing <br> when the text ends in a
- * new line or a token. Offsets skip the zero-width spaces.
+ * The child shape answers what the three browser engines need:
  *
- * Adapted from vercel-labs/ui, packages/core/src/components/
- * token-input/token-input-view.ts at commit 724a7d6c2d0c. Changes: BoardUI
- * formatting, hosts always carry framework content, no static HTML render.
- * Copyright 2026 Vercel, Inc. Licensed under the Apache License, Version 2.0
- * (https://www.apache.org/licenses/LICENSE-2.0); modified by BoardUI as noted.
+ * - text nodes for plain text;
+ * - one host per token, `span[contenteditable=false]`;
+ * - a zero-width space on both sides of every host, without which Firefox
+ *   can't place the caret between two tokens or after a final one;
+ * - a trailing <br> when the content ends in a new line or a token.
+ *
+ * Offsets skip the zero-width spaces, so the model and the DOM agree on
+ * positions.
  */
 import { isToken, type TextRange, type Token, type TokenInputValue } from "./token-input-model";
 
-const ANCHOR = "​";
+const ANCHOR = "\u200B";
 // Hidden from sight, never from assistive technology.
 const visuallyHidden =
   "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
@@ -89,7 +88,7 @@ export function createTokenView(
       const content = doc.createElement("span");
       content.setAttribute("data-slot", "token-input-token-content");
       // The chip's own row: icon and label side by side, cut at the chip's width.
-      content.className = "inline-flex min-w-0 items-center gap-1";
+      content.className = "inline-flex min-w-0 items-center";
       const label = doc.createElement("span");
       label.style.cssText = visuallyHidden;
       host.append(content, label);

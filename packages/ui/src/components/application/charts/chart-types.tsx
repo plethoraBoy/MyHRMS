@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** Time granule shared by every period-aware chart. */
+/** Time granularity shared by every period-aware chart. */
 export type ChartPeriod = "day" | "week" | "month" | "quarter" | "year" | "custom";
 
 export interface ChartPeriodOption {
@@ -12,7 +12,7 @@ export interface ChartPeriodOption {
 export interface ChartSeries {
   key: string;
   label: string;
-  /** CSS color; defaults to the semantic chart palette by index. */
+  /** CSS color; falls back to the semantic chart palette by index. */
   color?: string;
   /** Optional unit suffix shown in tooltips, e.g. "days". */
   unit?: string;
@@ -23,7 +23,7 @@ export interface CategoryPoint {
   id?: string;
   label: string;
   value: number;
-  /** Secondary value shown beside the primary one. */
+  /** Secondary value rendered beside the primary one. */
   secondary?: number;
   color?: string;
   description?: string;

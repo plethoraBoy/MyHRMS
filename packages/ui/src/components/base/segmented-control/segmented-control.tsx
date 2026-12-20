@@ -16,25 +16,15 @@ import { cx } from "@workspace/ui/utils/cx";
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 /**
- * Figma source: Board UI → dashboard 1 Weekly/Monthly/Yearly switch
- * (node 3731:3096).
+ * Single-select segmented control on React Aria's ToggleButtonGroup: arrow
+ * keys move focus, Space/Enter selects, and the selection can never be emptied.
  *
- * Single-select segmented control.
- *   track    bg background/tertiary/default, p 4, radius 10 (radius/2lg), gap 2
- *   segment  px 10, py 4, radius/md (6px)
- *     selected    bg segmented-control/selected (white in light), shadow/2xs, Body 1/Medium,
- *                 text/primary
- *     unselected  transparent, Body 1/Regular, text/secondary
- *
- * Built on react-aria ToggleButtonGroup with single selection that can't be
- * emptied — arrow keys move focus, Space/Enter selects.
+ * `solid` (default) is a tertiary track with a raised white thumb behind the
+ * selected segment; the thumb is measured from the live DOM so it slides and
+ * resizes with the labels. `plain` drops track and thumb: selection reads
+ * through text weight and colour alone.
  */
 
-/**
- * `solid` (default) is the Figma design — tertiary track, white thumb behind
- * the selected segment. `plain` drops the track background and the thumb; the
- * selected segment reads only through its text weight/color.
- */
 export type SegmentedControlVariant = "solid" | "plain";
 
 export interface SegmentedControlProps
@@ -66,15 +56,24 @@ export function SegmentedControl({ className, children, variant = "solid", ref, 
       }
     };
     measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    const observeItems = () => el.querySelectorAll("button").forEach(item => ro.observe(item));
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    const observeItems = () => el.querySelectorAll("button").forEach((item) => resize.observe(item));
     observeItems();
-    const mo = new MutationObserver(() => { observeItems(); measure(); });
-    mo.observe(el, { attributes: true, childList: true, characterData: true, subtree: true, attributeFilter: ["data-selected"] });
+    const mutation = new MutationObserver(() => {
+      observeItems();
+      measure();
+    });
+    mutation.observe(el, {
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true,
+      attributeFilter: ["data-selected"],
+    });
     return () => {
-      mo.disconnect();
-      ro.disconnect();
+      mutation.disconnect();
+      resize.disconnect();
     };
   }, [direction]);
 
@@ -119,12 +118,7 @@ export interface SegmentedControlItemProps extends Omit<AriaToggleButtonProps, "
   ref?: Ref<HTMLButtonElement>;
 }
 
-export function SegmentedControlItem({
-  className,
-  children,
-  ref,
-  ...props
-}: SegmentedControlItemProps) {
+export function SegmentedControlItem({ className, children, ref, ...props }: SegmentedControlItemProps) {
   return (
     <AriaToggleButton
       ref={ref}
