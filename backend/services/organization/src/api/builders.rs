@@ -636,7 +636,7 @@ pub(super) async fn list_workflows(
 ) -> ApiResult<Json<ApiResponse<Vec<WorkflowRow>>>> {
     require(&user, "documents.view")?;
     let rows = sqlx::query_as::<_, WorkflowRow>(
-        r#"SELECT id, name, subject_type, steps, is_active, created_at
+        r#"SELECT id, name, subject_type, steps, is_active, version, is_published, created_at
            FROM org.workflow_definitions WHERE tenant_id = $1 ORDER BY created_at DESC"#,
     )
     .bind(user.tenant_id())

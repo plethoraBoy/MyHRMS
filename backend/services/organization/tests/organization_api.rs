@@ -483,6 +483,20 @@ async fn builders_forms_reports_workflows_and_marketplace_gates(db: PgPool) {
     assert_eq!(status, StatusCode::CREATED, "{workflow}");
     let workflow_id = workflow["data"]["id"].as_str().unwrap().to_string();
 
+    // The list endpoint decodes every WorkflowRow field (version,
+    // is_published, ...), so it must select them - not just the create query.
+    // Regression: a short SELECT made GET /workflows a 500 while POST worked.
+    let (status, listed) = send(app(db.clone()), "GET", "/api/v1/workflows", &hr, None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let row = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == workflow_id.as_str())
+        .expect("created workflow is listed");
+    assert_eq!(row["is_published"], false);
+    assert!(row["version"].is_number());
+
     // Unpublished workflows cannot be started.
     let (status, _) = send(
         app(db.clone()),
