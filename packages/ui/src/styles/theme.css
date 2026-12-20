@@ -12,15 +12,50 @@
 
 @theme {
   /* ----- Color primitives ----------------------------------------------------
-   * Almost the entire palette matches Tailwind v4's OKLCH defaults. The four
-   * overrides below are the only intentional deviations (see Figma → variables
-   * → color/...).
+   * The palette is retinted to the "soft daylight" world (DESIGN.md):
+   * lavender-leaning greys, periwinkle blue and coral red. The neutral ramp is
+   * redefined in full so text, borders and surfaces share one temperature.
    * --------------------------------------------------------------------------*/
   --color-slate-200:   #ebeff5;
-  --color-neutral-100: #f7f7f7;
-  --color-neutral-200: #ebebeb;
-  --color-neutral-925: #121212;
-  --color-blue-400:    #3392ff;
+  --color-neutral-50:  #fafafc;
+  --color-neutral-100: #f3f4f8;
+  --color-neutral-200: #e7e8ee;
+  --color-neutral-300: #d5d7e0;
+  --color-neutral-400: #b4b7c4;
+  --color-neutral-500: #9396a3;
+  --color-neutral-600: #6e7180;
+  --color-neutral-700: #5c5f69;
+  --color-neutral-800: #3c3f49;
+  --color-neutral-900: #262932;
+  --color-neutral-925: #1a1c24;
+  --color-neutral-950: #10141a;
+  --color-blue-400:    #83a2db;
+
+  /* ----- Periwinkle ramp (primary accent of the new world) ------------------- */
+  --color-periwinkle-50:  #f0f3fb;
+  --color-periwinkle-100: #e1e7f7;
+  --color-periwinkle-200: #c6d2ee;
+  --color-periwinkle-300: #a9bce4;
+  --color-periwinkle-400: #83a2db;
+  --color-periwinkle-500: #6a8cd0;
+  --color-periwinkle-600: #5577be;
+  --color-periwinkle-700: #4462a3;
+  --color-periwinkle-800: #374f85;
+  --color-periwinkle-900: #2b3e68;
+  --color-periwinkle-950: #1e2c4b;
+
+  /* ----- Coral ramp (attention + second data series) ------------------------ */
+  --color-coral-50:  #fbf0f0;
+  --color-coral-100: #f6dddd;
+  --color-coral-200: #eebfbf;
+  --color-coral-300: #e19b9b;
+  --color-coral-400: #ce6969;
+  --color-coral-500: #bc5555;
+  --color-coral-600: #a34444;
+  --color-coral-700: #853737;
+  --color-coral-800: #6b2e2e;
+  --color-coral-900: #532525;
+  --color-coral-950: #3c1b1b;
 
   /* ----- Accent ramp ---------------------------------------------------------
    * The CTA hue. Interactive/selection surfaces (primary button gradient,
@@ -28,28 +63,27 @@
    * selected, focus ring, date-range selection) reference accent-* instead of
    * a raw hue, so the whole system re-tints by overriding these eleven
    * variables at runtime (see components/application/theme/accent.ts) or in
-   * a customer project after importing this file. Defaults to the blue
-   * primitives above. Content/data blues (charts, status chips, calendar
-   * events, info notifications) deliberately keep referencing blue-*.
+   * a customer project after importing this file. Defaults to periwinkle.
    * --------------------------------------------------------------------------*/
-  --color-accent-50:  var(--color-blue-50);
-  --color-accent-100: var(--color-blue-100);
-  --color-accent-200: var(--color-blue-200);
-  --color-accent-300: var(--color-blue-300);
-  --color-accent-400: var(--color-blue-400);
-  --color-accent-500: var(--color-blue-500);
-  --color-accent-600: var(--color-blue-600);
-  --color-accent-700: var(--color-blue-700);
-  --color-accent-800: var(--color-blue-800);
-  --color-accent-900: var(--color-blue-900);
-  --color-accent-950: var(--color-blue-950);
+  --color-accent-50:  var(--color-periwinkle-50);
+  --color-accent-100: var(--color-periwinkle-100);
+  --color-accent-200: var(--color-periwinkle-200);
+  --color-accent-300: var(--color-periwinkle-300);
+  --color-accent-400: var(--color-periwinkle-400);
+  --color-accent-500: var(--color-periwinkle-500);
+  --color-accent-600: var(--color-periwinkle-600);
+  --color-accent-700: var(--color-periwinkle-700);
+  --color-accent-800: var(--color-periwinkle-800);
+  --color-accent-900: var(--color-periwinkle-900);
+  --color-accent-950: var(--color-periwinkle-950);
 
   /* ----- Typography ----------------------------------------------------------
    * Font sizes, weights, line-heights, and tracking all match Tailwind v4
-   * defaults. The only override is the family: Inter, loaded via next/font
-   * in app/layout.tsx, which exposes --font-inter to the document.
+   * defaults. The only override is the family: Urbanist (the open geometric
+   * stand-in for the reference's Lufga), loaded via next/font in
+   * app/layout.tsx, which exposes --font-app-sans to the document.
    * --------------------------------------------------------------------------*/
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif,
+  --font-sans: var(--font-app-sans), ui-sans-serif, system-ui, sans-serif,
                "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
                "Noto Color Emoji";
 
@@ -193,7 +227,7 @@
   --color-text-white:           var(--color-white);
 
   /* Background */
-  --color-background-full:              var(--color-neutral-200);
+  --color-background-full:              #e6e6ea; /* daylight canvas (DESIGN.md) */
   /* Ticket detail, Figma 4509:12272. The raw #fafafa surface matches neutral/50. */
   --color-ticket-detail-surface: var(--color-white);
   --color-ticket-detail-low-background: var(--color-indigo-200);
@@ -213,14 +247,14 @@
   --color-project-board-empty-detail: var(--color-white);
   --color-background-primary-default:   var(--color-white);
   --color-background-inner-default:     var(--color-white);
-  --color-background-primary-hover:     var(--color-neutral-100);
-  --color-background-primary-active:    var(--color-neutral-200);
+  --color-background-primary-hover:     #f4f5fa;
+  --color-background-primary-active:    #eaecf5;
   --color-background-primary-disabled:  var(--color-neutral-100);
   --color-input-disabled-background:    var(--color-neutral-100);
-  --color-background-secondary-default: var(--color-neutral-100);
-  --color-background-secondary-hover:   var(--color-neutral-200);
-  --color-background-tertiary-default:  var(--color-neutral-200);
-  --color-background-tertiary-hover:    var(--color-neutral-300);
+  --color-background-secondary-default: #edeff7; /* lavender app panel */
+  --color-background-secondary-hover:   #e2e5f1;
+  --color-background-tertiary-default:  #e2e5f1;
+  --color-background-tertiary-hover:    #d5d9ea;
   --color-background-tertiary-error:    var(--color-red-100);
   --color-background-recent-hire-role:  var(--color-neutral-100);
   --color-avatar-neutral-background:    var(--color-neutral-300);
@@ -234,9 +268,9 @@
   --color-file-upload-icon-foreground-hover: var(--color-neutral-500);
 
   /* Border */
-  --color-border-button-default:   var(--color-neutral-200);
-  --color-border-button-hover:     var(--color-neutral-300);
-  --color-border-button-active:    var(--color-neutral-400);
+  --color-border-button-default:   #dfe1ea;
+  --color-border-button-hover:     #c9ccda;
+  --color-border-button-active:    #b2b6c6;
   --color-border-button-white:     var(--color-white);
   /* The system had no red border. Matches text/error/primary so an invalid
      field's edge and its message are the same red. */
@@ -247,11 +281,11 @@
   --color-border-checkbox-white:   var(--color-white);
   --color-border-component-detail-container: var(--color-neutral-200);
   --color-border-ai-profile-card:             var(--color-neutral-200);
-  --color-border-table:            var(--color-neutral-200);
-  --color-border-button-group:     var(--color-neutral-200);
+  --color-border-table:            #e6e7ee;
+  --color-border-button-group:     #dfe1ea;
   --color-border-sidebar-profile-hover: var(--color-neutral-300);
-  --color-separator-border:        var(--color-neutral-200);
-  --color-separator-border-strong: var(--color-neutral-200);
+  --color-separator-border:        #e2e3ea;
+  --color-separator-border-strong: #d5d7e0;
   --color-border-focus-ring:       var(--color-accent-500);
 
   /* State */
@@ -268,7 +302,7 @@
    * of neighbouring accent stops so the recipe survives a re-tint. */
   --color-switch-on-chip-start:                 color-mix(in oklab, var(--color-accent-500) 63%, var(--color-accent-600));
   --color-switch-on-chip-end:                   color-mix(in oklab, var(--color-accent-600) 16%, var(--color-accent-700));
-  --color-stat-card-icon-background:            var(--color-white);
+  --color-stat-card-icon-background:            var(--color-periwinkle-100);
   --color-segmented-control-background:          var(--color-neutral-100);
   --color-segmented-control-selected-background: var(--color-white);
   --color-theme-toggle-sidebar-background:       var(--color-neutral-200);
@@ -403,10 +437,10 @@
   --color-chart-track:    var(--color-neutral-200);
   --color-chart-cursor:   var(--color-neutral-300);
   --color-chart-neutral:  var(--color-neutral-300);
-  --color-chart-1:        var(--color-teal-400);
-  --color-chart-1-active: var(--color-teal-500);
-  --color-chart-2:        var(--color-lime-400);
-  --color-chart-2-active: var(--color-lime-500);
+  --color-chart-1:        var(--color-periwinkle-500);
+  --color-chart-1-active: var(--color-periwinkle-600);
+  --color-chart-2:        var(--color-coral-400);
+  --color-chart-2-active: var(--color-coral-500);
   --color-chart-3:        var(--color-pink-400);
   --color-chart-3-active: var(--color-pink-500);
   --color-chart-4:        var(--color-sky-400);
@@ -424,21 +458,23 @@
   --color-chart-agents-bar:        var(--color-purple-300);
   --color-chart-agents-bar-active: var(--color-purple-400);
 
-  /* Button gradients. White text needs the 800+ steps for WCAG AAA. */
-  --gradient-button-primary-default:  linear-gradient(180deg, var(--color-accent-800) 0%, var(--color-accent-900) 100%);
-  --gradient-button-primary-hover:    linear-gradient(180deg, var(--color-accent-700) 0%, var(--color-accent-800) 100%);
-  --gradient-button-primary-active:   linear-gradient(180deg, var(--color-accent-900) 0%, var(--color-accent-950) 100%);
+  /* Button gradients. The primary CTA is Ink in the daylight world (the
+   * reference's black pill); periwinkle stays the selection/data accent.
+   * White text needs the deep end of the ramp for WCAG AAA. */
+  --gradient-button-primary-default:  linear-gradient(180deg, #1c2029 0%, var(--color-neutral-950) 100%);
+  --gradient-button-primary-hover:    linear-gradient(180deg, #2c313c 0%, #1a1e27 100%);
+  --gradient-button-primary-active:   linear-gradient(180deg, var(--color-neutral-950) 0%, #05070a 100%);
   --gradient-button-primary-disabled: linear-gradient(180deg, var(--color-neutral-200) 0%, var(--color-neutral-300) 100%);
 
-  --gradient-button-danger-default:   linear-gradient(180deg, var(--color-red-800) 0%, var(--color-red-900) 100%);
-  --gradient-button-danger-hover:     linear-gradient(180deg, var(--color-red-700) 0%, var(--color-red-800) 100%);
-  --gradient-button-danger-active:    linear-gradient(180deg, var(--color-red-900) 0%, var(--color-red-950) 100%);
-  --gradient-button-danger-disabled:  linear-gradient(180deg, var(--color-red-100) 0%, var(--color-red-200) 100%);
+  --gradient-button-danger-default:   linear-gradient(180deg, var(--color-coral-500) 0%, var(--color-coral-600) 100%);
+  --gradient-button-danger-hover:     linear-gradient(180deg, var(--color-coral-600) 0%, var(--color-coral-700) 100%);
+  --gradient-button-danger-active:    linear-gradient(180deg, var(--color-coral-700) 0%, var(--color-coral-800) 100%);
+  --gradient-button-danger-disabled:  linear-gradient(180deg, var(--color-coral-100) 0%, var(--color-coral-200) 100%);
 }
 
 .dark {
   /* Foreground */
-  --color-text-secondary:             var(--color-neutral-200);
+  --color-text-secondary:             #c6c9d4;
   --color-state-success-text:         var(--color-lime-300);
   --color-state-success-base:         var(--color-lime-950);
   --color-foreground-full:            var(--color-neutral-700);
@@ -466,7 +502,7 @@
   --color-input-disabled-text: color-mix(in srgb, var(--color-neutral-500) 40%, transparent);
 
   /* Background */
-  --color-background-full:              var(--color-neutral-925);
+  --color-background-full:              #121318;
   --color-ticket-detail-surface: var(--color-neutral-925);
   --color-ticket-detail-low-background: var(--color-indigo-950);
   --color-ticket-detail-low-hover: color-mix(in srgb, var(--color-indigo-950) 80%, transparent);
@@ -481,18 +517,18 @@
   --color-project-board-empty-middle: var(--color-neutral-700);
   --color-project-board-empty-back: color-mix(in srgb, var(--color-neutral-600) 35%, var(--color-neutral-700));
   --color-project-board-empty-detail: var(--color-neutral-500);
-  --color-background-primary-default:   var(--color-neutral-800);
-  --color-background-inner-default:     color-mix(in srgb, var(--color-neutral-800) 60%, transparent);
-  --color-background-primary-hover:     color-mix(in srgb, var(--color-neutral-700) 60%, transparent);
-  --color-background-primary-active:    var(--color-neutral-800);
-  --color-background-primary-disabled:  var(--color-neutral-800);
-  --color-input-disabled-background:    color-mix(in srgb, var(--color-neutral-800) 30%, transparent);
+  --color-background-primary-default:   #23252f;
+  --color-background-inner-default:     #1d1f27;
+  --color-background-primary-hover:     #2a2d38;
+  --color-background-primary-active:    #30333f;
+  --color-background-primary-disabled:  #23252f;
+  --color-input-disabled-background:    color-mix(in srgb, #23252f 30%, transparent);
   --color-switch-off-chip-start:        var(--color-background-tertiary-default);
   --color-switch-off-chip-end:          var(--color-background-tertiary-default);
-  --color-background-secondary-default: var(--color-neutral-900);
-  --color-background-secondary-hover:   var(--color-neutral-800);
-  --color-background-tertiary-default:  var(--color-neutral-800);
-  --color-background-tertiary-hover:    var(--color-neutral-700);
+  --color-background-secondary-default: #1b1d25;
+  --color-background-secondary-hover:   #262932;
+  --color-background-tertiary-default:  #2b2e39;
+  --color-background-tertiary-hover:    #363947;
   --color-background-tertiary-error:    color-mix(in srgb, var(--color-red-950) 60%, transparent);
   --color-background-quaternary-default: var(--color-neutral-700);
   --color-background-quaternary-hover:   var(--color-neutral-600);
@@ -582,20 +618,20 @@
   --color-notification-center-background:      var(--color-neutral-900);
 
   /* Borders and separators */
-  --color-border-button-default:   var(--color-neutral-700);
-  --color-border-button-hover:     var(--color-neutral-500);
-  --color-border-button-active:    var(--color-neutral-600);
-  --color-border-button-white:     var(--color-zinc-800);
+  --color-border-button-default:   #333645;
+  --color-border-button-hover:     #4a4e60;
+  --color-border-button-active:    #5a5f73;
+  --color-border-button-white:     #2b2e39;
   --color-border-error-default:    var(--color-red-400);
   --color-border-checkbox-default: var(--color-neutral-700);
   --color-border-checkbox-hover:   var(--color-neutral-500);
   --color-border-checkbox-active:  var(--color-neutral-500);
   --color-border-component-detail-container: var(--color-neutral-800);
   --color-border-ai-profile-card:             var(--color-neutral-800);
-  --color-border-table:            var(--color-neutral-800);
+  --color-border-table:            #262933;
   --color-border-button-group:     color-mix(in srgb, var(--color-neutral-600) 60%, transparent);
   --color-border-sidebar-profile-hover: var(--color-neutral-600);
-  --color-separator-border:        var(--color-neutral-800);
+  --color-separator-border:        #2b2e39;
   --color-separator-border-strong: color-mix(in srgb, var(--color-neutral-700) 60%, transparent);
 
   /* Figma's dark table status pairs. */
@@ -653,9 +689,9 @@
   );
 
   /* Neutral graph structure; categorical and status colors stay unchanged. */
-  --color-chart-track:   var(--color-neutral-800);
-  --color-chart-cursor:  var(--color-neutral-700);
-  --color-chart-neutral: var(--color-neutral-800);
+  --color-chart-track:   #2b2e39;
+  --color-chart-cursor:  #3a3d4a;
+  --color-chart-neutral: #333645;
   --color-chart-agents-bar:        var(--color-purple-500);
   --color-chart-agents-bar-active: var(--color-purple-600);
 }

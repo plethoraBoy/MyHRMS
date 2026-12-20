@@ -62,6 +62,7 @@ export function WorkflowsView() {
   };
 
   const [error, setError] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
   const [stepDrafts, setStepDrafts] = useState<StepDraft[]>([
     { id: crypto.randomUUID(), label: "Manager approval", permission: "leave.approve" },
@@ -86,7 +87,7 @@ export function WorkflowsView() {
           permission: s.permission.trim(),
         })),
       }),
-    onSuccess: () => { setName(""); setError(null); toast.success("Workflow created."); refresh(); },
+    onSuccess: () => { setName(""); setError(null); setCreateOpen(false); toast.success("Workflow created."); refresh(); },
     onError: (err) => fail(err, "Unable to create workflow"),
   });
 
@@ -209,7 +210,7 @@ export function WorkflowsView() {
         description="Multi-step approval workflows. Each step requires its named permission, enforced by the server."
         actions={
           canManage ? (
-            <ModalTrigger>
+            <ModalTrigger isOpen={createOpen} onOpenChange={setCreateOpen}>
               <Button variant="primary" size="small" leadingIcon={RiAddLine}>New workflow</Button>
               <Modal size="md" aria-label="New workflow">
                 <ModalHeader title="New workflow" description="Approval steps in order. Each step requires its permission code." />

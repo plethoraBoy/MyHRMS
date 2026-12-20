@@ -69,8 +69,8 @@ function AcceptInviteForm() {
 export default function AcceptInvitePage() {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-background-full p-6">
-      <div className="flex w-full max-w-md flex-col items-center gap-6 rounded-3xl border border-border-button-default bg-background-primary-default p-8 shadow-card">
-        <span className="flex size-12 items-center justify-center rounded-2xl bg-accent-950 text-text-white">
+      <div className="flex w-full max-w-md flex-col items-center gap-6 rounded-[32px] border border-border-button-default bg-background-primary-default p-8">
+        <span className="flex size-12 items-center justify-center rounded-full bg-text-primary text-background-primary-default">
           <RiShieldKeyholeLine className="size-6" aria-hidden />
         </span>
         <div className="flex flex-col items-center gap-1 text-center">

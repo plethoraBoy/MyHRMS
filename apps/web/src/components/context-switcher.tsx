@@ -2,7 +2,6 @@
 
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
 import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
-import { Focusable } from "react-aria-components";
 import type { ComponentType, KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { cx } from "@workspace/ui/utils/cx";
@@ -80,33 +79,31 @@ export function ContextSwitcher({
           const isActive = area.id === areas[activeIndex].id;
           return (
             <TooltipTrigger key={area.id}>
-              <Focusable>
-                <button
-                  type="button"
-                  role="tab"
-                  tabIndex={0}
-                  aria-selected={isActive}
-              aria-label={area.label}
-              onClick={() => onPick(area.id)}
-              className={cx(
-                "flex size-9 cursor-pointer items-center justify-center rounded-2xl outline-none transition-colors duration-200 motion-reduce:transition-none",
-                "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-                isActive
-                  ? "bg-foreground-full shadow-sm"
-                  : "hover:bg-background-tertiary-hover/55",
-              )}
-            >
+              <button
+                type="button"
+                role="tab"
+                tabIndex={0}
+                aria-selected={isActive}
+                aria-label={area.label}
+                onClick={() => onPick(area.id)}
+                className={cx(
+                  "flex size-9 cursor-pointer items-center justify-center rounded-2xl outline-none transition-colors duration-200 motion-reduce:transition-none",
+                  "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                  isActive
+                    ? "bg-text-primary shadow-sm"
+                    : "hover:bg-background-tertiary-hover/55",
+                )}
+              >
                 <Icon
                   className={cx(
                     "size-5 shrink-0 transition-colors duration-150",
                     isActive
-                      ? "text-foreground-icon-sidebar-tab"
+                      ? "text-background-primary-default"
                       : "text-foreground-icon-tertiary",
                   )}
                   aria-hidden
                 />
-                </button>
-              </Focusable>
+              </button>
               <Tooltip placement="right">{area.label}</Tooltip>
             </TooltipTrigger>
           );
@@ -140,7 +137,7 @@ export function ContextSwitcher({
               "transition-[flex-grow,background-color] duration-200 ease-out motion-reduce:transition-none",
               "focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-inset",
               isActive
-                ? "bg-foreground-full shadow-sm"
+                ? "bg-text-primary shadow-sm"
                 : "hover:bg-background-tertiary-hover/55",
             )}
             style={{ flexGrow: isActive ? 1.6 : 1, flexShrink: 1, flexBasis: "0px" }}
@@ -149,7 +146,7 @@ export function ContextSwitcher({
               className={cx(
                 "size-5 shrink-0 transition-colors duration-150",
                 isActive
-                  ? "text-foreground-icon-sidebar-tab"
+                  ? "text-background-primary-default"
                   : "text-foreground-icon-tertiary group-hover:text-foreground-icon-secondary",
               )}
               aria-hidden
@@ -167,7 +164,7 @@ export function ContextSwitcher({
         if (isActive) return button;
         return (
           <TooltipTrigger key={area.id}>
-            <Focusable>{button}</Focusable>
+            {button}
             <Tooltip placement="bottom">{area.label}</Tooltip>
           </TooltipTrigger>
         );

@@ -146,7 +146,7 @@ export function ScheduleCard({
                     className={cx(
                       "flex size-7 items-center justify-center rounded-full text-caption-1-medium transition-colors",
                       isToday
-                        ? "bg-accent-800 text-text-white"
+                        ? "bg-text-primary text-background-primary-default"
                         : isSelected
                           ? "bg-background-tertiary-hover text-text-primary"
                           : "text-text-secondary",

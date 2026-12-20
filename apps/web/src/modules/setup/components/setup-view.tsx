@@ -34,7 +34,7 @@ function StepRow({
       <span
         className={
           step.done
-            ? "flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-950 text-body-2-medium text-text-white"
+            ? "flex size-9 shrink-0 items-center justify-center rounded-full bg-text-primary text-body-2-medium text-background-primary-default"
             : "flex size-9 shrink-0 items-center justify-center rounded-full border border-border-button-default text-body-2-medium text-text-secondary"
         }
         aria-hidden
@@ -120,7 +120,7 @@ export function SetupView() {
             className="h-2 w-full overflow-hidden rounded-full bg-background-tertiary-default"
           >
             <div
-              className="h-full rounded-full bg-accent-950 transition-[width] duration-300"
+              className="h-full rounded-full bg-accent-500 transition-[width] duration-300"
               style={{ width: `${percent}%` }}
             />
           </div>

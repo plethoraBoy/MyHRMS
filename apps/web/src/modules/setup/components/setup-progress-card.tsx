@@ -36,7 +36,7 @@ export function SetupProgressCard() {
           aria-label="Setup progress"
           className="h-2 w-full overflow-hidden rounded-full bg-background-tertiary-default"
         >
-          <div className="h-full rounded-full bg-accent-950" style={{ width: `${percent}%` }} />
+          <div className="h-full rounded-full bg-accent-500" style={{ width: `${percent}%` }} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-caption-1-regular text-text-tertiary">

@@ -44,7 +44,7 @@ const styles = sortCx({
   },
   color: {
     neutral: "bg-avatar-neutral-background text-text-secondary",
-    blue: "bg-blue-300 text-blue-950",
+    blue: "bg-accent-200 text-accent-900",
     lime: "bg-lime-200 text-lime-900",
     pink: "bg-pink-200 text-pink-900",
   },

@@ -162,14 +162,16 @@ const DEFAULT_FOOTER_STATS: Stat[] = [
   },
 ];
 
-/** Gradient stops for the footer variant's icon tile, keyed by tone. */
+/** Soft tint stops for the footer variant's icon tile, keyed by tone. The
+ *  daylight world keeps every tile in the periwinkle/coral families instead of
+ *  a rainbow of hues. */
 const TILE_TONES: Record<StatTone, string> = {
-  blue: "from-blue-500 to-blue-600",
-  orange: "from-orange-400 to-orange-500",
-  purple: "from-purple-500 to-purple-600",
-  pink: "from-pink-500 to-pink-600",
-  sky: "from-sky-400 to-sky-500",
-  emerald: "from-emerald-500 to-emerald-600",
+  blue: "bg-accent-100 text-accent-700",
+  orange: "bg-coral-100 text-coral-700",
+  purple: "bg-accent-200 text-accent-800",
+  pink: "bg-coral-200 text-coral-800",
+  sky: "bg-accent-50 text-accent-600",
+  emerald: "bg-lime-100 text-lime-800",
 };
 
 const DELTA_STYLES: Record<
@@ -240,8 +242,8 @@ function StatHint({ label, hint }: { label: string; hint: string }) {
 function PlainStatCard({ stat }: { stat: Stat }) {
   const localize = useTemplateCopy();
   return localize((
-    <section className="flex h-[132px] min-w-0 flex-col items-start justify-between rounded-3xl bg-background-secondary-default p-4">
-      <span className="flex items-center rounded-md bg-stat-card-icon-background p-1.5">
+    <section className="flex h-[132px] min-w-0 flex-col items-start justify-between rounded-3xl border border-border-button-default bg-background-primary-default p-4">
+      <span className="flex items-center rounded-full bg-stat-card-icon-background p-1.5">
         <stat.icon className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />
       </span>
       <div className="flex w-full flex-col gap-0.5">
@@ -260,16 +262,16 @@ function PlainStatCard({ stat }: { stat: Stat }) {
 function FooterStatCard({ stat }: { stat: Stat }) {
   const localize = useTemplateCopy();
   return localize((
-    <section className="flex min-w-0 flex-col rounded-3xl bg-background-secondary-default p-2">
+    <section className="flex min-w-0 flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-2">
       {/* Icon tile + optional info glyph, both hanging from the same top inset */}
       <div className="flex w-full items-start justify-between gap-2.5 p-2">
         <span
           className={cx(
-            "flex size-10 shrink-0 items-center justify-center rounded-2lg bg-linear-to-b",
+            "flex size-10 shrink-0 items-center justify-center rounded-full",
             TILE_TONES[stat.tone ?? "blue"],
           )}
         >
-          <stat.icon className="size-5 shrink-0 text-white" aria-hidden />
+          <stat.icon className="size-5 shrink-0" aria-hidden />
         </span>
         {stat.hint && <StatHint label={stat.label} hint={stat.hint} />}
       </div>
@@ -282,12 +284,15 @@ function FooterStatCard({ stat }: { stat: Stat }) {
         </p>
       </div>
 
-      {/* Footer band: comparison caption + delta pill on an inner tile */}
-      <div className="mt-auto flex w-full items-center justify-between gap-2 rounded-2lg bg-background-inner-default py-1.5 pe-1.5 ps-2.5 shadow-card">
-        <p className="truncate text-body-regular text-text-secondary">
+      {/* Footer band: comparison caption + delta pill on an inner tile. It
+       *  wraps instead of truncating the caption when the card is narrow. */}
+      <div className="mt-auto flex w-full flex-wrap items-center gap-1 rounded-2xl bg-background-secondary-default py-1.5 pe-1.5 ps-2.5">
+        <p className="min-w-0 truncate text-body-regular text-text-secondary">
           {stat.caption ?? "From last month"}
         </p>
-        <DeltaPill delta={stat.delta} deltaColor={stat.deltaColor} trend={stat.trend} />
+        <span className="ms-auto shrink-0">
+          <DeltaPill delta={stat.delta} deltaColor={stat.deltaColor} trend={stat.trend} />
+        </span>
       </div>
     </section>
   ));

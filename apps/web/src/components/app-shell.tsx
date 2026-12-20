@@ -29,7 +29,6 @@ import { Popover, PopoverTrigger } from "@workspace/ui/components/base/popover/p
 import { ScrollFade, useScrollFade } from "@workspace/ui/components/foundations/scroll-fade/scroll-fade";
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
 import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
-import { Focusable } from "react-aria-components";
 import { Toaster } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
 import { initials } from "@workspace/shared/format";
@@ -128,25 +127,26 @@ function NavList({
         aria-label={collapsed ? label : undefined}
         aria-current={active ? "page" : undefined}
         className={cx(
-          // Reference language: pill-shaped rows; the collapsed rail is a
-          // column of outlined circles, exactly like the CRM sidebar rail.
+          // Daylight language: pill rows on the lavender panel; the active
+          // row is a solid Ink pill (the reference's black nav pill), and the
+          // collapsed rail is a column of outlined circles.
           "group flex items-center rounded-full p-2 text-body-medium outline-none transition-[width,background-color] duration-300 ease-in-out motion-reduce:transition-none",
           "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
           // No gap when collapsed: with the label slot at max-w-0, a gap
           // would push the icon off-center inside the 36px circle.
           collapsed ? "size-9 shrink-0 justify-center gap-0" : "w-full gap-2",
           active
-            ? "bg-accent-800 text-text-white"
+            ? "bg-text-primary text-background-primary-default shadow-sm"
             : collapsed
-              ? "border border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover"
-              : "text-text-secondary hover:bg-background-secondary-hover",
+              ? "border border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-primary-hover"
+              : "text-text-secondary hover:bg-background-primary-default hover:text-text-primary",
         )}
       >
         <Icon
           className={cx(
             "size-5 shrink-0 transition-colors",
             active
-              ? "text-text-white"
+              ? "text-background-primary-default"
               : "text-foreground-icon-secondary group-hover:text-foreground-icon-primary",
           )}
           aria-hidden
@@ -165,12 +165,13 @@ function NavList({
       </Link>
     );
     if (!collapsed) return link;
-    // Collapsed rail: BoardUI tooltip on hover/focus. Focusable makes the
-    // Next Link a valid react-aria tooltip trigger (BoardUI data-grid
-    // pattern for non-Aria children).
+    // Collapsed rail: BoardUI tooltip on hover/focus. The Link renders a
+    // native anchor, which is already focusable, so it is the trigger
+    // directly - wrapping it in Focusable only produced "child must be
+    // focusable" warnings (react-aria can't see through the component).
     return (
       <TooltipTrigger key={href}>
-        <Focusable>{link}</Focusable>
+        {link}
         <Tooltip placement="right">{label}</Tooltip>
       </TooltipTrigger>
     );
@@ -192,7 +193,7 @@ function NavList({
                 type="button"
                 onClick={() => toggleGroup(section.label)}
                 aria-expanded={open}
-                className="flex h-8 items-center justify-between gap-2 rounded-full px-2.5 text-caption-1-semibold text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                className="flex h-8 items-center justify-between gap-2 rounded-full px-3 text-caption-1-semibold text-text-tertiary outline-none transition-colors hover:bg-background-primary-default hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
               >
                 <span className="truncate">{section.label}</span>
                 <RiArrowDownSLine
@@ -282,7 +283,7 @@ function NotificationBell() {
       {count > 0 && (
         <span
           aria-hidden
-          className="pointer-events-none absolute -end-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-accent-800 px-1 text-[10px] leading-4 font-semibold text-text-white ring-2 ring-background-primary-default"
+          className="pointer-events-none absolute -end-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-text-primary px-1 text-[10px] leading-4 font-semibold text-background-primary-default ring-2 ring-background-full"
         >
           {count > 9 ? "9+" : count}
         </span>
@@ -619,8 +620,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       <aside
         className={cx(
-          "sticky top-3 m-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col overflow-hidden rounded-3xl border border-border-button-white bg-background-secondary-default/70 backdrop-blur-xl p-[5px] shadow-sidebar transition-[width] duration-200 ease-out [contain:layout_paint] will-change-[width] lg:flex",
-          collapsed ? "w-[60px]" : "w-[260px]",
+          "sticky top-3 ms-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col overflow-hidden rounded-[28px] bg-background-secondary-default p-2 transition-[width] duration-200 ease-out [contain:layout_paint] will-change-[width] lg:flex",
+          collapsed ? "w-[64px]" : "w-[264px]",
         )}
       >
         {/* The tab row sits at the very top of the panel (BoardUI dashboard
@@ -634,12 +635,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div
           className={cx(
-            "flex items-center gap-3 px-1.5 pt-1.5",
+            "flex items-center gap-3 px-1 pt-1",
             collapsed ? "flex-col" : "justify-between",
           )}
         >
           <div className={cx("flex min-w-0 items-center gap-3", collapsed && "justify-center")}>
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-950 text-body-medium text-text-white">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-text-primary text-body-medium text-background-primary-default">
               {workspace.charAt(0)}
             </span>
             {!collapsed && (
@@ -656,17 +657,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
           <TooltipTrigger>
-            <Focusable>
-              <Button
-                variant="secondary"
-                size="xs"
-                iconOnly
-                tabIndex={0}
-                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
-                onClick={toggleSidebar}
-              />
-            </Focusable>
+            <Button
+              variant="secondary"
+              size="xs"
+              iconOnly
+              tabIndex={0}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
+              onClick={toggleSidebar}
+            />
             <Tooltip placement="right">
               {collapsed ? "Expand sidebar" : "Collapse sidebar"}
             </Tooltip>
@@ -675,7 +674,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <TenantPreviewSwitcher collapsed={collapsed} />
 
-        <div className="relative mt-3 min-h-0 flex-1 px-1.5">
+        <div className="relative mt-3 min-h-0 flex-1 px-1">
           <div
             onScroll={navFade.onScroll}
             className={cx(
@@ -695,11 +694,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col px-3">
         <header className="sticky top-0 z-20 bg-background-full/80 backdrop-blur">
-          <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <div className="flex h-16 items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-950 text-body-2-medium text-text-white lg:hidden">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-text-primary text-body-2-medium text-background-primary-default lg:hidden">
                 {workspace.charAt(0)}
               </span>
               <div className="min-w-0">
@@ -720,6 +719,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <PopoverTrigger isOpen={userMenuOpen} onOpenChange={setUserMenuOpen}>
                 <button
                   type="button"
+                  tabIndex={0}
                   aria-label="Open user menu"
                   aria-haspopup="menu"
                   aria-expanded={userMenuOpen}
@@ -769,11 +769,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        <main id="main-content" className={cx("flex-1 p-4 sm:p-5 lg:p-6 xl:p-8", "pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 xl:pb-8")}>
-          {/* Fluid content on every device: pages use the full available
-              width instead of a centered max-width column, so the main
-              content is never squeezed between empty margins. */}
-          <div className="w-full">
+        <main
+          id="main-content"
+          className={cx(
+            "flex-1 pb-3",
+            "pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-3",
+          )}
+        >
+          {/* The lavender workspace: white module cards read as objects on it,
+              the way the reference layers cards on its soft-blue panel. Fluid
+              width on every device, no centered max-width column. */}
+          <div className="min-h-full w-full rounded-[28px] bg-background-secondary-default p-3 sm:p-4 lg:p-5">
             <AnnouncementBanner />
             {children}
           </div>
@@ -786,13 +792,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <div className="mx-auto flex w-full max-w-md items-center gap-2">
           {mobileItemCount > 0 && (
-            <div className="relative flex flex-1 items-stretch rounded-full bg-accent-950 p-1 shadow-lg">
+            <div className="relative flex flex-1 items-stretch rounded-full border border-border-button-default bg-background-primary-default p-1 shadow-lg">
               {/* One sliding pill: transform only, on the compositor. Equal
                   min-w-0 flex items make the index arithmetic exact. */}
               <span
                 aria-hidden
                 className={cx(
-                  "absolute inset-y-1 start-1 rounded-full bg-text-white shadow-sm transition-transform duration-200 will-change-transform motion-reduce:transition-none",
+                  "absolute inset-y-1 start-1 rounded-full bg-text-primary shadow-sm transition-transform duration-200 will-change-transform motion-reduce:transition-none",
                   mobileActiveIndex < 0 && "opacity-0",
                 )}
                 style={{
@@ -815,7 +821,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       "relative z-10 flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-caption-2-medium outline-none",
                       "transition-[color,scale] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-colors",
                       "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-                      active ? "text-accent-950" : "text-text-white/65",
+                      active ? "text-background-primary-default" : "text-text-secondary",
                     )}
                   >
                     <Icon className="size-5 shrink-0" aria-hidden />

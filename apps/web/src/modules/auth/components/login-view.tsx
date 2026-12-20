@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { RiArrowRightLine, RiShieldCheckLine } from "@/lib/icons";
+import { RiShieldCheckLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { FormField } from "@workspace/ui/components/patterns/form-field";
@@ -107,169 +107,179 @@ export function LoginView({
   });
 
   return (
-    <div className="grid min-h-dvh grid-cols-1 bg-background-full lg:grid-cols-[1.1fr_1fr]">
-      <section className="relative hidden flex-col justify-between overflow-hidden border-e border-separator-border bg-background-primary-default p-10 lg:flex">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-accent-950 text-headline-semibold text-text-white">
-            D
-          </span>
-          <span className="text-title-3-semibold text-text-primary">MyHRMSAdmin</span>
-        </div>
-
-        <div className="max-w-xl">
-          <h1 className="text-display-3-medium text-text-primary">
-            One workforce platform, from hire to exit.
-          </h1>
-          <p className="mt-5 max-w-md text-body-medium text-text-secondary">
-            Employee records, organization structure, attendance, leave and approvals
-            in a single tenant-isolated system.
-          </p>
-          <ul className="mt-8 flex flex-col gap-3">
-            {[
-              "Role-based access enforced by the API, not the UI",
-              "Every tenant-owned record carries its tenant boundary",
-              "Approval history and audit trail on every action",
-            ].map((line) => (
-              <li key={line} className="flex items-start gap-3 text-body-regular text-text-secondary">
-                <RiShieldCheckLine className="mt-0.5 size-5 shrink-0 text-foreground-icon-primary" aria-hidden />
-                {line}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <p className="text-caption-1-regular text-text-tertiary">
-          MyHRMSAdmin · Enterprise Human Resource Management
-        </p>
-      </section>
-
-      <section className="flex items-center justify-center px-5 py-12 sm:px-10">
-        <div className="w-full max-w-md">
-          <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-accent-950 text-headline-semibold text-text-white">
+    <div className="min-h-dvh bg-background-full p-2 sm:p-3">
+      <div className="grid min-h-[calc(100dvh-1rem)] grid-cols-1 gap-3 lg:grid-cols-[1.05fr_1fr]">
+        <section className="relative hidden flex-col justify-between overflow-hidden rounded-[32px] bg-background-secondary-default p-10 lg:flex">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 items-center justify-center rounded-full bg-text-primary text-headline-semibold text-background-primary-default">
               D
             </span>
             <span className="text-title-3-semibold text-text-primary">MyHRMSAdmin</span>
           </div>
 
-          <h2 className="text-title-2-medium text-text-primary">
-            {variant === "platform" ? "Platform sign in" : "Sign in"}
-          </h2>
-          <p className="mt-1 text-body-regular text-text-secondary">
-            {variant === "platform"
-              ? "SaaS operator access: manage customer organizations and their databases."
-              : "Use your workspace credentials to continue."}
+          <div className="max-w-xl">
+            <h1 className="text-display-3-medium text-text-primary">
+              One workforce platform, from hire to exit.
+            </h1>
+            <p className="mt-5 max-w-md text-body-medium text-text-secondary">
+              Employee records, organization structure, attendance, leave and approvals
+              in a single tenant-isolated system.
+            </p>
+            <ul className="mt-8 flex flex-col gap-2">
+              {[
+                "Role-based access enforced by the API, not the UI",
+                "Every tenant-owned record carries its tenant boundary",
+                "Approval history and audit trail on every action",
+              ].map((line) => (
+                <li
+                  key={line}
+                  className="flex items-start gap-3 rounded-2xl bg-background-primary-default px-4 py-3 text-body-regular text-text-secondary"
+                >
+                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-100 text-accent-700">
+                    <RiShieldCheckLine className="size-3.5" aria-hidden />
+                  </span>
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <p className="text-caption-1-regular text-text-tertiary">
+            MyHRMSAdmin · Enterprise Human Resource Management
           </p>
+        </section>
 
-          <form className="mt-8 flex flex-col gap-5" onSubmit={onSubmit} noValidate>
-            {errors.root?.message && (
-              <p
-                role="alert"
-                className="rounded-xl border border-border-error-default bg-background-tertiary-error px-3 py-2 text-body-2-medium text-text-error-primary"
-              >
-                {errors.root.message}
-              </p>
-            )}
+        <section className="flex items-center justify-center rounded-[32px] bg-background-primary-default px-5 py-12 sm:px-10">
+          <div className="w-full max-w-md">
+            <div className="mb-8 flex items-center gap-3 lg:hidden">
+              <span className="flex size-10 items-center justify-center rounded-full bg-text-primary text-headline-semibold text-background-primary-default">
+                D
+              </span>
+              <span className="text-title-3-semibold text-text-primary">MyHRMSAdmin</span>
+            </div>
 
-            <FormField
-              control={control}
-              name="tenant_slug"
-              label="Workspace"
-              placeholder="your-workspace"
-              enterKeyHint="next"
-              isRequired
-            />
-            <FormField
-              control={control}
-              name="email"
-              label="Work email"
-              type="email"
-              placeholder="you@company.com"
-              autoComplete="email"
-              inputMode="email"
-              enterKeyHint="next"
-              isRequired
-            />
-            <FormField
-              control={control}
-              name="password"
-              label="Password"
-              type="password"
-              placeholder="Your password"
-              autoComplete="current-password"
-              enterKeyHint="go"
-              isRequired
-            />
+            <h2 className="text-title-1-medium text-text-primary">
+              {variant === "platform" ? "Platform sign in" : "Sign in"}
+            </h2>
+            <p className="mt-1 text-body-regular text-text-secondary">
+              {variant === "platform"
+                ? "SaaS operator access: manage customer organizations and their databases."
+                : "Use your workspace credentials to continue."}
+            </p>
 
-            {mfaRequired && (
-              <FormField
-                control={control}
-                name="totp_code"
-                label="Authenticator code"
-                placeholder="123456 or a recovery code"
-                autoComplete="one-time-code"
-                inputMode="numeric"
-                enterKeyHint="done"
-                hint="6-digit code from your authenticator app, or a recovery code."
-              />
-            )}
-
-            <Button
-              type="submit"
-              variant="primary"
-              size="medium"
-              className="mt-2 w-full"
-              disabled={isSubmitting}
-              trailingIcon={RiArrowRightLine}
-            >
-              {isSubmitting ? "Signing in…" : "Sign in"}
-            </Button>
-          </form>
-
-          {sso?.enabled && variant === "tenant" && (
-            <div className="mt-6 flex flex-col gap-3">
-              <div className="flex items-center gap-3" aria-hidden>
-                <span className="h-px flex-1 bg-separator-border" />
-                <span className="text-caption-1-regular text-text-tertiary">or</span>
-                <span className="h-px flex-1 bg-separator-border" />
-              </div>
-              <Button
-                variant="secondary"
-                size="medium"
-                className="w-full"
-                disabled={!workspace.trim()}
-                onClick={startSso}
-              >
-                Continue with {sso.display_name}
-              </Button>
-              {!workspace.trim() && (
-                <p className="text-caption-1-regular text-text-tertiary">
-                  Enter your workspace to use single sign-on.
+            <form className="mt-8 flex flex-col gap-5" onSubmit={onSubmit} noValidate>
+              {errors.root?.message && (
+                <p
+                  role="alert"
+                  className="rounded-2xl border border-border-error-default bg-background-tertiary-error px-3 py-2 text-body-2-medium text-text-error-primary"
+                >
+                  {errors.root.message}
                 </p>
               )}
-            </div>
-          )}
 
-          <p className="mt-6 text-caption-1-regular text-text-tertiary">
-            {variant === "platform" ? (
-              <Link href="/login" className="underline underline-offset-2 hover:text-text-secondary">
-                Customer workspace sign in
-              </Link>
-            ) : (
-              <Link
-                href="/platform/login"
-                className="underline underline-offset-2 hover:text-text-secondary"
+              <FormField
+                control={control}
+                name="tenant_slug"
+                label="Workspace"
+                placeholder="your-workspace"
+                enterKeyHint="next"
+                fieldClassName="rounded-full"
+                isRequired
+              />
+              <FormField
+                control={control}
+                name="email"
+                label="Work email"
+                type="email"
+                placeholder="you@company.com"
+                autoComplete="email"
+                inputMode="email"
+                enterKeyHint="next"
+                fieldClassName="rounded-full"
+                isRequired
+              />
+              <FormField
+                control={control}
+                name="password"
+                label="Password"
+                type="password"
+                placeholder="Your password"
+                autoComplete="current-password"
+                enterKeyHint="go"
+                fieldClassName="rounded-full"
+                isRequired
+              />
+
+              {mfaRequired && (
+                <FormField
+                  control={control}
+                  name="totp_code"
+                  label="Authenticator code"
+                  placeholder="123456 or a recovery code"
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  enterKeyHint="done"
+                  fieldClassName="rounded-full"
+                  hint="6-digit code from your authenticator app, or a recovery code."
+                />
+              )}
+
+              <Button
+                type="submit"
+                variant="primary"
+                size="medium"
+                className="mt-2 w-full"
+                disabled={isSubmitting}
               >
-                Platform operator sign in
-              </Link>
+                {isSubmitting ? "Signing in…" : "Sign in"}
+              </Button>
+            </form>
+
+            {sso?.enabled && variant === "tenant" && (
+              <div className="mt-6 flex flex-col gap-3">
+                <div className="flex items-center gap-3" aria-hidden>
+                  <span className="h-px flex-1 bg-separator-border" />
+                  <span className="text-caption-1-regular text-text-tertiary">or</span>
+                  <span className="h-px flex-1 bg-separator-border" />
+                </div>
+                <Button
+                  variant="secondary"
+                  size="medium"
+                  className="w-full"
+                  disabled={!workspace.trim()}
+                  onClick={startSso}
+                >
+                  Continue with {sso.display_name}
+                </Button>
+                {!workspace.trim() && (
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    Enter your workspace to use single sign-on.
+                  </p>
+                )}
+              </div>
             )}
-          </p>
-          <p className="mt-4 text-caption-1-regular text-text-tertiary">
-            Sessions expire after 15 minutes. Repeated failed attempts lock the account
-            for 15 minutes.
-          </p>
-        </div>
-      </section>
+
+            <p className="mt-6 text-caption-1-regular text-text-tertiary">
+              {variant === "platform" ? (
+                <Link href="/login" className="underline underline-offset-2 hover:text-text-secondary">
+                  Customer workspace sign in
+                </Link>
+              ) : (
+                <Link
+                  href="/platform/login"
+                  className="underline underline-offset-2 hover:text-text-secondary"
+                >
+                  Platform operator sign in
+                </Link>
+              )}
+            </p>
+            <p className="mt-4 text-caption-1-regular text-text-tertiary">
+              Sessions expire after 15 minutes. Repeated failed attempts lock the account
+              for 15 minutes.
+            </p>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

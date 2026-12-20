@@ -765,7 +765,7 @@ export function StockView() {
                       "rounded-lg px-3 py-1.5 text-body-2-medium capitalize outline-none transition-colors",
                       "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
                       tab === mode
-                        ? "bg-accent-800 text-text-white"
+                        ? "bg-text-primary text-background-primary-default"
                         : "border border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
                     )}
                   >
@@ -919,7 +919,7 @@ export function StockView() {
                         "rounded-full border px-2.5 py-1 text-caption-1-medium outline-none transition-colors",
                         "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
                         reason === preset
-                          ? "border-accent-800 bg-accent-800 text-text-white"
+                          ? "border-text-primary bg-text-primary text-background-primary-default"
                           : "border-border-button-default text-text-secondary hover:bg-background-secondary-hover",
                       )}
                     >

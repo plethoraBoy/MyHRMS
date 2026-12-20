@@ -138,7 +138,7 @@ export function FilterChips<T extends string>({
               "rounded-lg px-3 py-1.5 text-body-2-medium outline-none transition-colors",
               "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
               active
-                ? "bg-accent-800 text-text-white"
+                ? "bg-text-primary text-background-primary-default"
                 : "text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary",
             )}
           >
