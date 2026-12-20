@@ -92,6 +92,9 @@ pub(super) async fn list_platform_organizations(
         .search
         .as_ref()
         .map(|s| format!("%{}%", s.to_lowercase()));
+    // The platform workspace is the SaaS owner, not a customer tenant: it is
+    // never listed as an organisation to manage.
+    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
     let total: i64 = sqlx::query_scalar(
         r#"SELECT count(*) FROM org.tenants t
            LEFT JOIN shared.tenant_databases d ON d.tenant_id = t.id
@@ -99,12 +102,14 @@ pub(super) async fn list_platform_organizations(
            WHERE ($1::text IS NULL OR t.status = $1)
              AND ($2::text IS NULL OR sp.plan = $2)
              AND ($3::text IS NULL OR d.status = $3)
-             AND ($4::text IS NULL OR lower(t.name) LIKE $4 OR lower(t.slug) LIKE $4)"#,
+             AND ($4::text IS NULL OR lower(t.name) LIKE $4 OR lower(t.slug) LIKE $4)
+             AND t.slug <> $5"#,
     )
     .bind(&query.status)
     .bind(&query.plan)
     .bind(&query.db_status)
     .bind(&search)
+    .bind(&platform_slug)
     .fetch_one(&db)
     .await
     .map_err(map_db_error)?;
@@ -114,6 +119,7 @@ pub(super) async fn list_platform_organizations(
            AND ($2::text IS NULL OR sp.plan = $2)
            AND ($3::text IS NULL OR d.status = $3)
            AND ($4::text IS NULL OR lower(t.name) LIKE $4 OR lower(t.slug) LIKE $4)
+           AND t.slug <> $7
          ORDER BY t.created_at DESC LIMIT $5 OFFSET $6"
     )))
     .bind(&query.status)
@@ -122,6 +128,7 @@ pub(super) async fn list_platform_organizations(
     .bind(&search)
     .bind(per_page)
     .bind((page - 1) * per_page)
+    .bind(&platform_slug)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
