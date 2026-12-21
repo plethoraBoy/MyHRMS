@@ -1,0 +1,57 @@
+name: Cross-platform checks
+
+# Validates the native shell and the static export on every OS without
+# requiring signing credentials. Release bundles are built by release.yml.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  native-check:
+    name: Native check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/native/src-tauri
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Cargo check
+        working-directory: apps/native/src-tauri
+        run: cargo check --all-targets
+
+  static-export:
+    name: Native static export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: yarn install --immutable
+      - name: Build static bundle
+        run: node scripts/build-native.mjs
+      - name: Verify route manifest
+        run: |
+          test -f apps/native/dist/index.html
+          test -f apps/native/dist/login/index.html
+          test -d apps/native/dist/employees
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-static-export
+          path: apps/native/dist
+          retention-days: 7

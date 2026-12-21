@@ -1,0 +1,105 @@
+name: Desktop release
+
+# Builds genuine desktop bundles on their native runners. Runs on version
+# tags (v1.2.3) or manually. Signing secrets are optional: without them the
+# bundles are unsigned, which is reported in the job summary rather than
+# silently treated as signed.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-version:
+    name: Version consistency
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          conf=$(node -p "require('./apps/native/src-tauri/tauri.conf.json').version")
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/native/src-tauri/Cargo.toml | head -n1)
+          native_pkg=$(node -p "require('./apps/native/package.json').version")
+          echo "tauri.conf.json=$conf Cargo.toml=$cargo package.json=$native_pkg"
+          test "$conf" = "$cargo"
+          test "$conf" = "$native_pkg"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF#refs/tags/v}"
+            test "$tag" = "$conf" || { echo "::error::tag v$tag does not match app version $conf"; exit 1; }
+          fi
+          echo "version=$conf" >> "$GITHUB_OUTPUT"
+
+  bundle:
+    name: Bundle (${{ matrix.os }})
+    needs: validate-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis,msi
+          - os: ubuntu-latest
+            bundles: appimage,deb,rpm
+          - os: macos-latest
+            bundles: app,dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/native/src-tauri
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: corepack enable
+      - run: yarn install --immutable
+      - name: Build static bundle
+        run: node scripts/build-native.mjs
+      - name: Build desktop bundles
+        working-directory: apps/native
+        env:
+          # Optional signing material; empty when the repo has no secrets.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: yarn tauri build --bundles ${{ matrix.bundles }}
+      - name: Report signing status
+        shell: bash
+        run: |
+          if [[ "${{ runner.os }}" == "macOS" && -z "${{ secrets.APPLE_SIGNING_IDENTITY }}" ]]; then
+            echo "::warning::macOS bundles are unsigned (APPLE_SIGNING_IDENTITY not configured)"
+          fi
+          if [[ "${{ runner.os }}" == "Windows" && -z "${{ secrets.WINDOWS_CERTIFICATE }}" ]]; then
+            echo "::warning::Windows installers are unsigned (WINDOWS_CERTIFICATE not configured)"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: myhrms-${{ matrix.os }}-${{ needs.validate-version.outputs.version }}
+          path: |
+            apps/native/src-tauri/target/release/bundle/**/*.exe
+            apps/native/src-tauri/target/release/bundle/**/*.msi
+            apps/native/src-tauri/target/release/bundle/**/*.AppImage
+            apps/native/src-tauri/target/release/bundle/**/*.deb
+            apps/native/src-tauri/target/release/bundle/**/*.rpm
+            apps/native/src-tauri/target/release/bundle/**/*.dmg
+            apps/native/src-tauri/target/release/bundle/**/*.app.tar.gz
+          if-no-files-found: error
+          retention-days: 30
