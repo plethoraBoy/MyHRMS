@@ -1,7 +1,12 @@
 node_modules/
 .next/
+out/
 dist/
 target/
+.native-stash/
+apps/native/dist/
+apps/native/src-tauri/target/
+apps/native/src-tauri/gen/
 .env
 .env.*
 !.env.example

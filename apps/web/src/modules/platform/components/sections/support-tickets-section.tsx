@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiInboxLine } from "@/lib/icons";
+import { detailHref } from "@/lib/native-target";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -89,7 +90,7 @@ export function SupportTicketsSection() {
                 <span className="capitalize">{ticket.status}</span>
               </StatusBadge>
               <div className="min-w-0 flex-1">
-                <Link href={`/platform/support/tickets/${ticket.id}`} className="block truncate text-body-2-medium text-text-primary hover:underline">
+                <Link href={detailHref("/platform/support/tickets", ticket.id)} className="block truncate text-body-2-medium text-text-primary hover:underline">
                   {ticket.title}
                 </Link>
                 <p className="text-caption-1-regular text-text-tertiary">

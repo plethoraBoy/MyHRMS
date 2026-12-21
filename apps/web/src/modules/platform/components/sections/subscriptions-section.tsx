@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiBuilding2Line } from "@/lib/icons";
+import { detailHref } from "@/lib/native-target";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
@@ -105,7 +106,7 @@ export function SubscriptionsSection() {
                 <span className="capitalize">{subscription.status}</span>
               </StatusBadge>
               <div className="min-w-0 flex-1">
-                <Link href={`/platform/organizations/${subscription.tenant_id}`} className="block truncate text-body-2-medium text-text-primary hover:underline">
+                <Link href={detailHref("/platform/organizations", subscription.tenant_id)} className="block truncate text-body-2-medium text-text-primary hover:underline">
                   {subscription.organisation}
                 </Link>
                 <p className="text-caption-1-regular text-text-tertiary">Plan: {subscription.plan}</p>

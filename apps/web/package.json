@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:native": "node ../../scripts/build-native.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.mts\"",
@@ -18,7 +19,9 @@
     "@internationalized/date": "^3.12.1",
     "@remixicon/react": "^4.9.0",
     "@tanstack/react-query": "^5.60.0",
+    "@tauri-apps/api": "^2.9.1",
     "@workspace/api-client": "workspace:*",
+    "@workspace/platform": "workspace:*",
     "@workspace/shared": "workspace:*",
     "@workspace/ui": "workspace:*",
     "motion": "^12.42.2",

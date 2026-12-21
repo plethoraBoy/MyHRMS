@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiDatabase2Line } from "@/lib/icons";
+import { detailHref } from "@/lib/native-target";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -135,7 +136,7 @@ export function DatabaseServersSection() {
                 <span className="capitalize">{server.status}</span>
               </StatusBadge>
               <div className="min-w-0 flex-1">
-                <Link href={`/platform/organizations/${server.tenant_id}`} className="block truncate text-body-2-medium text-text-primary hover:underline">
+                <Link href={detailHref("/platform/organizations", server.tenant_id)} className="block truncate text-body-2-medium text-text-primary hover:underline">
                   {server.organisation}
                 </Link>
                 <p className="text-caption-1-regular text-text-tertiary">

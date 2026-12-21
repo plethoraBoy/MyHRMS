@@ -5,8 +5,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DirectionProvider } from "@workspace/ui/components/foundations/direction/direction";
 import { useEffect, useState } from "react";
 
+import { PwaUpdate } from "@/components/pwa-update";
+
 import { useAuth } from "@/stores/auth-store";
 import { apiBaseUrl } from "@/lib/api-base";
+import { ensurePlatform } from "@/lib/platform-bootstrap";
 import { activePreviewGrant } from "@/stores/preview-store";
 
 let inFlightRefresh: Promise<string | null> | null = null;
@@ -58,6 +61,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     });
   });
 
+  // Install the platform adapter once (browser, Tauri desktop or mobile).
+  useEffect(() => {
+    void ensurePlatform();
+  }, []);
+
   // Never reuse one user's cached data for another session.
   useEffect(() => {
     let previousUserId = useAuth.getState().user?.userId ?? null;
@@ -73,6 +81,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <DirectionProvider locale="en-US">
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <PwaUpdate />
     </DirectionProvider>
   );
 }

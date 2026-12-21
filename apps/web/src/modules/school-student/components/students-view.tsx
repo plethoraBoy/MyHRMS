@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { detailHref } from "@/lib/native-target";
 
 import {
   RiAddLine,
@@ -313,7 +314,7 @@ export function StudentsView() {
           <LinkButton
             variant="primary"
             size="small"
-            onClick={() => router.push(`/my-work/students/${row.id}`)}
+            onClick={() => router.push(detailHref("/my-work/students", row.id))}
             className="max-w-full truncate text-left"
           >
             {`${row.first_name} ${row.last_name}`.trim()}
@@ -377,7 +378,7 @@ export function StudentsView() {
               leadingIcon={RiEyeLine}
               aria-label={`View ${row.first_name} ${row.last_name}`}
               title={`View ${row.first_name} ${row.last_name}`}
-              onClick={() => router.push(`/my-work/students/${row.id}`)}
+              onClick={() => router.push(detailHref("/my-work/students", row.id))}
             />
           </PermissionGate>
           <PermissionGate permissions={permissions} require={PERMISSIONS.schoolStudentsUpdate} fallback={null}>

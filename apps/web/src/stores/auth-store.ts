@@ -1,9 +1,11 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 
 import type { SessionUser } from "@workspace/shared/types";
+
+import { sessionStorageAdapter } from "@/lib/session-storage";
 
 interface AuthState {
   accessToken: string | null;
@@ -22,6 +24,6 @@ export const useAuth = create<AuthState>()(
       setSession: (accessToken, refreshToken, user) => set({ accessToken, refreshToken, user }),
       clear: () => set({ accessToken: null, refreshToken: null, user: null }),
     }),
-    { name: "dorcos-hrms-session" },
+    { name: "dorcos-hrms-session", storage: createJSONStorage(() => sessionStorageAdapter) },
   ),
 );

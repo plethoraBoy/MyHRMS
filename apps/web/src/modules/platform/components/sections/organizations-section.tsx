@@ -22,6 +22,7 @@ import { usePlatformOrganizations } from "@workspace/api-client/hooks";
 
 import { toastApiError } from "../../lib/errors";
 import { PLATFORM_TENANT_SLUG } from "@/lib/navigation/items";
+import { detailHref } from "@/lib/native-target";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -226,7 +227,7 @@ export function OrganizationsSection({ showStats = true }: { showStats?: boolean
       cell: (row) => (
         <div className="flex flex-wrap items-center justify-end gap-1">
           <Link
-            href={`/platform/organizations/${row.id}`}
+            href={detailHref("/platform/organizations", row.id)}
             className="rounded-lg px-2 py-1 text-body-2-medium text-text-secondary underline-offset-2 outline-none hover:text-text-primary hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
           >
             Open

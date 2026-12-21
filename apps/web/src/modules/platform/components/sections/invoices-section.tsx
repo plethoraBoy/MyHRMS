@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiDownloadLine, RiInboxLine } from "@/lib/icons";
+import { detailHref } from "@/lib/native-target";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -122,7 +123,7 @@ export function InvoicesSection() {
                 <span className="capitalize">{invoice.status}</span>
               </StatusBadge>
               <div className="min-w-0 flex-1">
-                <Link href={`/platform/billing/invoices/${invoice.id}`} className="block truncate text-body-2-medium text-text-primary hover:underline">
+                <Link href={detailHref("/platform/billing/invoices", invoice.id)} className="block truncate text-body-2-medium text-text-primary hover:underline">
                   {invoice.organisation}
                 </Link>
                 <p className="text-caption-1-regular text-text-tertiary">

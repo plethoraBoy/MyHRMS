@@ -25,12 +25,24 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   const token = useAuth((state) => state.accessToken);
   const user = useAuth((state) => state.user);
   const [mounted, setMounted] = useState(false);
+  // Native shells persist the session in async OS secure storage, so the
+  // store may still be rehydrating on first paint. Never redirect before it
+  // finishes or a returning native user is bounced to /login.
+  const [hydrated, setHydrated] = useState(() => useAuth.persist.hasHydrated());
 
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (mounted && !token) router.replace("/login");
-  }, [mounted, token, router]);
+    if (useAuth.persist.hasHydrated()) {
+      setHydrated(true);
+      return;
+    }
+    return useAuth.persist.onFinishHydration(() => setHydrated(true));
+  }, []);
+
+  useEffect(() => {
+    if (mounted && hydrated && !token) router.replace("/login");
+  }, [mounted, hydrated, token, router]);
 
   // Tenant branding: apply the stored primary colour to accent tokens.
   // Tenant workspaces only — the platform console keeps platform styling.
