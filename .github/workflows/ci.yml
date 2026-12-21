@@ -61,6 +61,19 @@ jobs:
       - run: yarn workspace web test
       - run: yarn workspace web build
 
+  links:
+    name: Link validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Internal links (routes, Markdown, assets)
+        run: node scripts/check-links.mjs
+      - name: External links (eligible URLs)
+        run: node scripts/check-links.mjs --external-only
+
   # Full-stack Playwright run (apps/web/e2e/workflow.spec.ts): boots the
   # backend deployables on the docker-compose ports, bootstraps a platform
   # administrator, serves a production web build and drives the real UI + API.

@@ -1,0 +1,24 @@
+name: Link audit (external)
+
+# Weekly audit of external URLs: a link that was reachable when it was added
+# can disappear later. Internal links are validated on every push/PR by the
+# `links` job in ci.yml.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  external-links:
+    name: External link audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Audit external URLs
+        run: node scripts/check-links.mjs --external-only
