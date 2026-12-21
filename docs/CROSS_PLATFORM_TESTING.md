@@ -72,8 +72,10 @@ node scripts/check-links.mjs --external-only
 |---|---|---|
 | `cargo check` (shell) | PASS | Windows x64 |
 | Static export | PASS | Every route prerendered into `apps/native/dist` |
-| Debug launch | PASS | Window "MyHRMS" stays alive (loads devUrl in debug) |
-| Release bundle | see final report | `yarn tauri build` (NSIS + MSI) |
+| Debug launch | PASS | Window "MyHRMS" stays alive (debug builds load `devUrl`) |
+| Release launch + UI render | PASS | Release EXE shows the embedded MyHRMS login screen in a native window |
+| Windows installers | PASS | `MyHRMS_0.1.0_x64-setup.exe` (NSIS) and `MyHRMS_0.1.0_x64_en-US.msi` (WiX) built |
+| Installer installation test | NOT VERIFIED | Silent install needs elevation; see final report |
 
 ## 6. Web E2E (Playwright)
 

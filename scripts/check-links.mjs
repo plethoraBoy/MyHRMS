@@ -178,6 +178,18 @@ function lineOf(text, index) {
   return line;
 }
 
+/**
+ * Blanks out fenced code blocks and inline code spans, preserving newlines so
+ * reported line numbers stay correct. URLs and Markdown links inside code are
+ * examples, not navigation claims (e.g. the dead-domain fixture documented in
+ * docs/LINK_VALIDATION.md).
+ */
+function maskCode(text) {
+  return text
+    .replace(/```[\s\S]*?```/g, (block) => block.replace(/[^\n]/g, " "))
+    .replace(/`[^`\n]*`/g, (span) => " ".repeat(span.length));
+}
+
 /** `${id}` -> `x`, so template literals match dynamic route patterns. */
 function normalizeTemplate(target) {
   return target.replace(/\$\{[^}]*\}/g, "x");
@@ -226,7 +238,7 @@ if (RUN_INTERNAL) {
   }
 
   for (const file of byExt([".md", ".mdx"])) {
-    const text = await readFile(file, "utf8");
+    const text = maskCode(await readFile(file, "utf8"));
     const linkPattern = /\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
     for (const match of text.matchAll(linkPattern)) {
       const target = match[1].trim();
@@ -271,7 +283,7 @@ const externalTargets = [];
 const seenExternal = new Set();
 
 for (const file of byExt([".md", ".mdx"])) {
-  const text = await readFile(file, "utf8");
+  const text = maskCode(await readFile(file, "utf8"));
   for (const match of text.matchAll(/https?:\/\/[^\s<>"'`)\]]+/g)) {
     collectExternal(match[0], file, lineOf(text, match.index), seenExternal);
   }

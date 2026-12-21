@@ -222,15 +222,31 @@ async fn save_file(
 
 #[tauri::command]
 fn window_minimize(window: tauri::Window) -> Result<(), String> {
-    window.minimize().map_err(|e| e.to_string())
+    #[cfg(desktop)]
+    {
+        window.minimize().map_err(|e| e.to_string())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = window;
+        Err("window controls are not available on mobile".into())
+    }
 }
 
 #[tauri::command]
 fn window_toggle_maximize(window: tauri::Window) -> Result<(), String> {
-    if window.is_maximized().map_err(|e| e.to_string())? {
-        window.unmaximize().map_err(|e| e.to_string())
-    } else {
-        window.maximize().map_err(|e| e.to_string())
+    #[cfg(desktop)]
+    {
+        if window.is_maximized().map_err(|e| e.to_string())? {
+            window.unmaximize().map_err(|e| e.to_string())
+        } else {
+            window.maximize().map_err(|e| e.to_string())
+        }
+    }
+    #[cfg(mobile)]
+    {
+        let _ = window;
+        Err("window controls are not available on mobile".into())
     }
 }
 
@@ -241,7 +257,15 @@ fn window_close(window: tauri::Window) -> Result<(), String> {
 
 #[tauri::command]
 fn window_set_fullscreen(window: tauri::Window, fullscreen: bool) -> Result<(), String> {
-    window.set_fullscreen(fullscreen).map_err(|e| e.to_string())
+    #[cfg(desktop)]
+    {
+        window.set_fullscreen(fullscreen).map_err(|e| e.to_string())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (window, fullscreen);
+        Err("window controls are not available on mobile".into())
+    }
 }
 
 #[tauri::command]

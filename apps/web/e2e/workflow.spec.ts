@@ -107,7 +107,7 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
 
   await page.getByRole("button", { name: "Add department" }).click();
   const deptDialog = page.getByRole("dialog", { name: "Create department" });
-  await deptDialog.getByLabel("Company").selectOption({ label: companyName });
+  await pickOption(page, deptDialog, /Company/, companyName);
   await deptDialog.getByLabel("Department name").fill("Engineering");
   await deptDialog.getByLabel("Code").fill(`ENG${unique.slice(-5)}`);
   await deptDialog.getByRole("button", { name: "Create department" }).click();

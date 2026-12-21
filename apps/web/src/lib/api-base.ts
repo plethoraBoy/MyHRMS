@@ -13,7 +13,12 @@ export function apiBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_BASE_URL;
   if (process.env.NEXT_PUBLIC_APP_TARGET === "native") {
     if (configured) return configured;
-    if (process.env.NODE_ENV !== "production") return "http://localhost:8080";
+    // During prerender (static export) no request is made: the placeholder is
+    // never used server-side. In the browser, a production native app without
+    // a configured API origin fails loudly instead of calling the device.
+    if (typeof window === "undefined" || process.env.NODE_ENV !== "production") {
+      return "http://localhost:8080";
+    }
     throw new Error(
       "NEXT_PUBLIC_API_BASE_URL is required for production native builds",
     );

@@ -44,6 +44,9 @@ jobs:
       - run: corepack enable
       - run: yarn install --immutable
       - name: Build static bundle
+        env:
+          # Compile check only: the real endpoint is supplied per deployment.
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:8080
         run: node scripts/build-native.mjs
       - name: Verify route manifest
         run: |
