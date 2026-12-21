@@ -5,133 +5,6 @@ __metadata:
   version: 8
   cacheKey: 10c0
 
-"@ai-sdk/anthropic@npm:4.0.47":
-  version: 4.0.47
-  resolution: "@ai-sdk/anthropic@npm:4.0.47"
-  dependencies:
-    "@ai-sdk/provider": "npm:4.0.10"
-    "@ai-sdk/provider-utils": "npm:5.0.35"
-  peerDependencies:
-    zod: ^3.25.76 || ^4.1.8
-  checksum: 10c0/4cab21153d85e063e76bb491e768c31f618cddaff2ca4187ab5726a53614582269164cf42cd4cc991d87e59f6345f8d8398f95a9fbc280f88fe5331941990faa
-  languageName: node
-  linkType: hard
-
-"@ai-sdk/gateway@npm:4.0.70":
-  version: 4.0.70
-  resolution: "@ai-sdk/gateway@npm:4.0.70"
-  dependencies:
-    "@ai-sdk/provider": "npm:4.0.9"
-    "@ai-sdk/provider-utils": "npm:5.0.34"
-    "@vercel/oidc": "npm:3.2.0"
-  peerDependencies:
-    zod: ^3.25.76 || ^4.1.8
-  checksum: 10c0/72988870c5c02ebd076d21bac404db4d0b4a52f38d65e94a2c48e26366ae9adfaa84563d294a96bcb09e5d83d36646a819af104c8afb4dd196607b3d52765864
-  languageName: node
-  linkType: hard
-
-"@ai-sdk/google@npm:4.0.61":
-  version: 4.0.61
-  resolution: "@ai-sdk/google@npm:4.0.61"
-  dependencies:
-    "@ai-sdk/provider": "npm:4.0.10"
-    "@ai-sdk/provider-utils": "npm:5.0.35"
-  peerDependencies:
-    zod: ^3.25.76 || ^4.1.8
-  checksum: 10c0/5e7cdce9dfa3bb801c74adf4141ee5832fce1a198f42318922b5146a409e08f513ccc3408ebed804eeeb337cedb6c73f9295b5366aa5f9d0575dc2a056098066
-  languageName: node
-  linkType: hard
-
-"@ai-sdk/mcp@npm:2.0.41":
-  version: 2.0.41
-  resolution: "@ai-sdk/mcp@npm:2.0.41"
-  dependencies:
-    "@ai-sdk/provider": "npm:4.0.9"
-    "@ai-sdk/provider-utils": "npm:5.0.34"
-    cross-spawn: "npm:^7.0.6"
-    pkce-challenge: "npm:^5.0.1"
-  peerDependencies:
-    zod: ^3.25.76 || ^4.1.8
-  checksum: 10c0/fa5a38d03c07999e9411bb264d05d7c645301daf91c5c2fbe053c1ba1f6f9a311ada190b5d8cfa2034d8f402f6d8c8fab47752e4a7973863c05cf33e067b637c
-  languageName: node
-  linkType: hard
-
-"@ai-sdk/openai@npm:4.0.53":
-  version: 4.0.53
-  resolution: "@ai-sdk/openai@npm:4.0.53"
-  dependencies:
-    "@ai-sdk/provider": "npm:4.0.9"
-    "@ai-sdk/provider-utils": "npm:5.0.34"
-  peerDependencies:
-    zod: ^3.25.76 || ^4.1.8
-  checksum: 10c0/8c3db2db5062a5664afd2f133f7c30c74b0d41c5e39bd8a82e5cfc644820f6b7fc48aed1d616e1b2a5e5366b73952f7b6ffd24405c8e8c44b628fd62d2b83f42
-  languageName: node
-  linkType: hard
-
-"@ai-sdk/provider-utils@npm:5.0.34":
-  version: 5.0.34
-  resolution: "@ai-sdk/provider-utils@npm:5.0.34"
-  dependencies:
-    "@ai-sdk/provider": "npm:4.0.9"
-    "@standard-schema/spec": "npm:^1.1.0"
-    "@workflow/serde": "npm:4.1.0"
-    eventsource-parser: "npm:^3.0.8"
-    undici: "npm:^7.28.0"
-  peerDependencies:
-    zod: ^3.25.76 || ^4.1.8
-  checksum: 10c0/5dc03e0424de6131d512821f7b734cdab4c0aa66baa0bb472d5aab731e550e13d12ad1164e2cdd658db1726b5509de7c746191170fe7f13e163a604ad965da28
-  languageName: node
-  linkType: hard
-
-"@ai-sdk/provider-utils@npm:5.0.35":
-  version: 5.0.35
-  resolution: "@ai-sdk/provider-utils@npm:5.0.35"
-  dependencies:
-    "@ai-sdk/provider": "npm:4.0.10"
-    "@standard-schema/spec": "npm:^1.1.0"
-    "@workflow/serde": "npm:4.1.0"
-    eventsource-parser: "npm:^3.0.8"
-    undici: "npm:^7.28.0"
-  peerDependencies:
-    zod: ^3.25.76 || ^4.1.8
-  checksum: 10c0/f1e2b9f428b3a56ad63d14bb2a8937c0a7c3504b087d6fc3ed6e091b62618a0ed1f1731dc07e825ac21166b2e39a34e8099df34095c87cbd61676eb2b0305501
-  languageName: node
-  linkType: hard
-
-"@ai-sdk/provider@npm:4.0.10":
-  version: 4.0.10
-  resolution: "@ai-sdk/provider@npm:4.0.10"
-  dependencies:
-    json-schema: "npm:^0.4.0"
-  checksum: 10c0/20e9cc820a90296469180d929ac9051cd71399e46073d829517ccda75d2406f86ad9f0ee554a1d1a34126c56dad40c223c761c4ca9a24cd00dbcb7c1e808434f
-  languageName: node
-  linkType: hard
-
-"@ai-sdk/provider@npm:4.0.9":
-  version: 4.0.9
-  resolution: "@ai-sdk/provider@npm:4.0.9"
-  dependencies:
-    json-schema: "npm:^0.4.0"
-  checksum: 10c0/e7433df83c955657a441618138c99f85dd109d33169d808b981737ee9687efcb5b450b9da4611777d1920dd0924633430d8205b821a2c711e6301d95a176f2c4
-  languageName: node
-  linkType: hard
-
-"@ai-sdk/react@npm:4.0.90":
-  version: 4.0.90
-  resolution: "@ai-sdk/react@npm:4.0.90"
-  dependencies:
-    "@ai-sdk/mcp": "npm:2.0.41"
-    "@ai-sdk/provider": "npm:4.0.9"
-    "@ai-sdk/provider-utils": "npm:5.0.34"
-    ai: "npm:7.0.87"
-    swr: "npm:^2.4.1"
-    throttleit: "npm:2.1.0"
-  peerDependencies:
-    react: ^18 || ~19.0.1 || ~19.1.2 || ^19.2.1
-  checksum: 10c0/f05429dfaa8d0a84708eb64f0d953323c2da3e7a63f85e2d2819e63b0a8f36670df5d2c8c5f89f6708cd08decb97da86967b4fd97be8e0d0681c3888aa9047c8
-  languageName: node
-  linkType: hard
-
 "@alloc/quick-lru@npm:^5.2.0":
   version: 5.3.0
   resolution: "@alloc/quick-lru@npm:5.3.0"
@@ -840,7 +713,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@standard-schema/spec@npm:^1.0.0, @standard-schema/spec@npm:^1.1.0":
+"@standard-schema/spec@npm:^1.0.0":
   version: 1.1.0
   resolution: "@standard-schema/spec@npm:1.1.0"
   checksum: 10c0/d90f55acde4b2deb983529c87e8025fa693de1a5e8b49ecc6eb84d1fd96328add0e03d7d551442156c7432fd78165b2c26ff561b970a9a881f046abb78d6a526
@@ -1178,20 +1051,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@vercel/oidc@npm:3.2.0":
-  version: 3.2.0
-  resolution: "@vercel/oidc@npm:3.2.0"
-  checksum: 10c0/98318d3236f58c296616c8c2e1655b268c7bf58525bcd985adac7af6d900e05fc610f6f03ce2ff4bdcd3df7885a40c0ca44fdc761f122dcfe15a78c2756b0243
-  languageName: node
-  linkType: hard
-
-"@workflow/serde@npm:4.1.0":
-  version: 4.1.0
-  resolution: "@workflow/serde@npm:4.1.0"
-  checksum: 10c0/8ec68cd9448b486bc8244d1f2b33d64d4af4b0fc18d33417699ce29345b21e4359d880c5ea5d66872def4576c0cddcfa2a63282d1f4d661c455663c075595e81
-  languageName: node
-  linkType: hard
-
 "@workspace/api-client@workspace:*, @workspace/api-client@workspace:packages/api-client":
   version: 0.0.0-use.local
   resolution: "@workspace/api-client@workspace:packages/api-client"
@@ -1211,16 +1070,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@workspace/ui@workspace:packages/ui"
   dependencies:
-    "@ai-sdk/anthropic": "npm:4.0.47"
-    "@ai-sdk/google": "npm:4.0.61"
-    "@ai-sdk/openai": "npm:4.0.53"
-    "@ai-sdk/react": "npm:4.0.90"
     "@internationalized/date": "npm:^3.12.1"
     "@remixicon/react": "npm:^4.9.0"
     "@tailwindcss/postcss": "npm:^4.0.0"
     "@tanstack/react-table": "npm:8.21.3"
     "@workspace/shared": "workspace:*"
-    ai: "npm:7.0.87"
     clsx: "npm:^2.1.1"
     motion: "npm:^12.42.2"
     react-aria-components: "npm:^1.23.0"
@@ -1235,19 +1089,6 @@ __metadata:
     react-dom: ^19.0.0
   languageName: unknown
   linkType: soft
-
-"ai@npm:7.0.87":
-  version: 7.0.87
-  resolution: "ai@npm:7.0.87"
-  dependencies:
-    "@ai-sdk/gateway": "npm:4.0.70"
-    "@ai-sdk/provider": "npm:4.0.9"
-    "@ai-sdk/provider-utils": "npm:5.0.34"
-  peerDependencies:
-    zod: ^3.25.76 || ^4.1.8
-  checksum: 10c0/92e68efc7e1718419c59c4e6b858cb0de385ac8e23a9ac68f24f3e4da674db94467d4634226616c7d3010a691516882475dd8c6a72431481f61eda1be0ff1fa3
-  languageName: node
-  linkType: hard
 
 "aria-hidden@npm:^1.2.3":
   version: 1.2.6
@@ -1285,17 +1126,6 @@ __metadata:
   version: 2.1.1
   resolution: "clsx@npm:2.1.1"
   checksum: 10c0/c4c8eb865f8c82baab07e71bfa8897c73454881c4f99d6bc81585aecd7c441746c1399d08363dc096c550cceaf97bd4ce1e8854e1771e9998d9f94c4fe075839
-  languageName: node
-  linkType: hard
-
-"cross-spawn@npm:^7.0.6":
-  version: 7.1.2
-  resolution: "cross-spawn@npm:7.1.2"
-  dependencies:
-    path-key: "npm:^3.1.0"
-    shebang-command: "npm:^2.0.0"
-    which: "npm:^2.0.1"
-  checksum: 10c0/cecdc14aceff68436dd7472d0a64dc26c7e60bdd976089380c0ec2fccb8fe6ac31a9c4832f573f28b4b6e4c8c091baae8ea93ce4254ad26934b590cad26680d1
   languageName: node
   linkType: hard
 
@@ -1406,13 +1236,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dequal@npm:^2.0.3":
-  version: 2.0.3
-  resolution: "dequal@npm:2.0.3"
-  checksum: 10c0/f98860cdf58b64991ae10205137c0e97d384c3a4edc7f807603887b7c4b850af1224a33d88012009f150861cbee4fa2d322c4cc04b9313bee312e47f6ecaa888
-  languageName: node
-  linkType: hard
-
 "detect-libc@npm:^2.0.3, detect-libc@npm:^2.1.2":
   version: 2.1.2
   resolution: "detect-libc@npm:2.1.2"
@@ -1450,13 +1273,6 @@ __metadata:
   version: 5.0.4
   resolution: "eventemitter3@npm:5.0.4"
   checksum: 10c0/575b8cac8d709e1473da46f8f15ef311b57ff7609445a7c71af5cd42598583eee6f098fa7a593e30f27e94b8865642baa0689e8fa97c016f742abdb3b1bf6d9a
-  languageName: node
-  linkType: hard
-
-"eventsource-parser@npm:^3.0.8":
-  version: 3.1.1
-  resolution: "eventsource-parser@npm:3.1.1"
-  checksum: 10c0/dd3236c61140587253dcaaf947de528ac0e7371caffdc53c77afaeee36a17661f00e251a6ea16af56c99be5ac138303e67b5d750630e7c41b02e3564e8ad8c44
   languageName: node
   linkType: hard
 
@@ -1503,13 +1319,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"isexe@npm:^2.0.0":
-  version: 2.0.0
-  resolution: "isexe@npm:2.0.0"
-  checksum: 10c0/228cfa503fadc2c31596ab06ed6aa82c9976eec2bfd83397e7eaf06d0ccf42cd1dfd6743bf9aeb01aebd4156d009994c5f76ea898d2832c1fe342da923ca457d
-  languageName: node
-  linkType: hard
-
 "jiti@npm:^2.7.0":
   version: 2.7.0
   resolution: "jiti@npm:2.7.0"
@@ -1523,13 +1332,6 @@ __metadata:
   version: 4.0.0
   resolution: "js-tokens@npm:4.0.0"
   checksum: 10c0/e248708d377aa058eacf2037b07ded847790e6de892bbad3dac0abba2e759cb9f121b00099a65195616badcb6eca8d14d975cb3e89eb1cfda644756402c8aeed
-  languageName: node
-  linkType: hard
-
-"json-schema@npm:^0.4.0":
-  version: 0.4.0
-  resolution: "json-schema@npm:0.4.0"
-  checksum: 10c0/d4a637ec1d83544857c1c163232f3da46912e971d5bf054ba44fdb88f07d8d359a462b4aec46f2745efbc57053365608d88bc1d7b1729f7b4fc3369765639ed3
   languageName: node
   linkType: hard
 
@@ -1787,24 +1589,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"path-key@npm:^3.1.0":
-  version: 3.1.1
-  resolution: "path-key@npm:3.1.1"
-  checksum: 10c0/748c43efd5a569c039d7a00a03b58eecd1d75f3999f5a28303d75f521288df4823bc057d8784eb72358b2895a05f29a070bc9f1f17d28226cc4e62494cc58c4c
-  languageName: node
-  linkType: hard
-
 "picocolors@npm:^1.1.1":
   version: 1.1.1
   resolution: "picocolors@npm:1.1.1"
   checksum: 10c0/e2e3e8170ab9d7c7421969adaa7e1b31434f789afb9b3f115f6b96d91945041ac3ceb02e9ec6fe6510ff036bcc0bf91e69a1772edc0b707e12b19c0f2d6bcf58
-  languageName: node
-  linkType: hard
-
-"pkce-challenge@npm:^5.0.1":
-  version: 5.0.2
-  resolution: "pkce-challenge@npm:5.0.2"
-  checksum: 10c0/d34c349220fa4205c256c0160d91a7983bbda6ff31a469f59fccfd759010955fc9f43a26736da84066ee705b7c8d9ba0e3616f1c3d5e2451b8aa03b849f9f86b
   languageName: node
   linkType: hard
 
@@ -2173,22 +1961,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"shebang-command@npm:^2.0.0":
-  version: 2.0.0
-  resolution: "shebang-command@npm:2.0.0"
-  dependencies:
-    shebang-regex: "npm:^3.0.0"
-  checksum: 10c0/a41692e7d89a553ef21d324a5cceb5f686d1f3c040759c50aab69688634688c5c327f26f3ecf7001ebfd78c01f3c7c0a11a7c8bfd0a8bc9f6240d4f40b224e4e
-  languageName: node
-  linkType: hard
-
-"shebang-regex@npm:^3.0.0":
-  version: 3.0.0
-  resolution: "shebang-regex@npm:3.0.0"
-  checksum: 10c0/1dbed0726dd0e1152a92696c76c7f06084eb32a90f0528d11acd764043aacf76994b2fb30aa1291a21bd019d6699164d048286309a278855ee7bec06cf6fb690
-  languageName: node
-  linkType: hard
-
 "source-map-js@npm:^1.2.1, source-map-js@npm:^1.2.4":
   version: 1.3.0
   resolution: "source-map-js@npm:1.3.0"
@@ -2212,18 +1984,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"swr@npm:^2.4.1":
-  version: 2.5.1
-  resolution: "swr@npm:2.5.1"
-  dependencies:
-    dequal: "npm:^2.0.3"
-    use-sync-external-store: "npm:^1.6.0"
-  peerDependencies:
-    react: ^16.11.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-  checksum: 10c0/46a815a8abaf38378c6febc3beacedf4d7e1fafce0656ff6ed23561cfa9e380de3831d708b36d516f70bd3d0decac824108bce96d0826f258c33cf56e1e837b6
-  languageName: node
-  linkType: hard
-
 "tailwind-merge@npm:^3.0.0":
   version: 3.7.3
   resolution: "tailwind-merge@npm:3.7.3"
@@ -2242,13 +2002,6 @@ __metadata:
   version: 2.3.6
   resolution: "tapable@npm:2.3.6"
   checksum: 10c0/68452c4d7aa5c43d7fca2e6ae6e34681f6a82aa6f3aaf1ce3d61d56aa1450ee3bd1c3d5d6abb515b498ab1bcb5edc7ef433d016373b55ea6f8f34dabab34064a
-  languageName: node
-  linkType: hard
-
-"throttleit@npm:2.1.0":
-  version: 2.1.0
-  resolution: "throttleit@npm:2.1.0"
-  checksum: 10c0/1696ae849522cea6ba4f4f3beac1f6655d335e51b42d99215e196a718adced0069e48deaaf77f7e89f526ab31de5b5c91016027da182438e6f9280be2f3d5265
   languageName: node
   linkType: hard
 
@@ -2290,13 +2043,6 @@ __metadata:
   version: 6.21.0
   resolution: "undici-types@npm:6.21.0"
   checksum: 10c0/c01ed51829b10aa72fc3ce64b747f8e74ae9b60eafa19a7b46ef624403508a54c526ffab06a14a26b3120d055e1104d7abe7c9017e83ced038ea5cf52f8d5e04
-  languageName: node
-  linkType: hard
-
-"undici@npm:^7.28.0":
-  version: 7.30.5
-  resolution: "undici@npm:7.30.5"
-  checksum: 10c0/3000e8484da4425ebd5bdef83f9af3c6a0aef8e42186ffb61adaae4cb64040a3806c838c8d36f320e65d825865c0d33d150778265f451f5000a729481787662c
   languageName: node
   linkType: hard
 
@@ -2363,17 +2109,6 @@ __metadata:
     zustand: "npm:^5.0.0"
   languageName: unknown
   linkType: soft
-
-"which@npm:^2.0.1":
-  version: 2.0.2
-  resolution: "which@npm:2.0.2"
-  dependencies:
-    isexe: "npm:^2.0.0"
-  bin:
-    node-which: ./bin/node-which
-  checksum: 10c0/66522872a768b60c2a65a57e8ad184e5372f5b6a9ca6d5f033d4b0dc98aff63995655a7503b9c0a2598936f532120e81dd8cc155e2e92ed662a2b9377cc4374f
-  languageName: node
-  linkType: hard
 
 "xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz":
   version: 0.20.3
