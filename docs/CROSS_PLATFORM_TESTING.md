@@ -1,0 +1,99 @@
+# Cross-Platform Testing
+
+Test strategy, commands and current evidence. A result is only listed as PASS
+when the command was actually run in this environment.
+
+## 1. Frontend (web)
+
+```bash
+yarn install --immutable
+yarn workspace web typecheck
+yarn workspace web test
+yarn workspace web build
+```
+
+| Check | Status | Evidence |
+|---|---|---|
+| Immutable install | PASS | Yarn 4.10.3, lockfile up to date |
+| Typecheck | PASS | `tsc --noEmit`, no errors |
+| Unit tests | PASS | 16/16 (`node --test`) |
+| Production build | PASS | Next.js 16.5.1, all routes compiled |
+
+## 2. Shared platform package
+
+```bash
+yarn workspace @workspace/platform test
+# or: cd packages/platform && node --test "src/**/*.test.mts"
+```
+
+| Check | Status | Evidence |
+|---|---|---|
+| Deep-link security tests | PASS | 5/5 |
+
+## 3. Backend (Rust)
+
+```bash
+cd backend
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+python ../scripts/api_inventory.py
+cargo test --workspace
+```
+
+Requires `DATABASE_URL` (PostgreSQL) for the `#[sqlx::test]` integration
+suites and the usual `JWT_SECRET`, `INTERNAL_SERVICE_TOKEN`, `HRMS_SECRET_KEY`,
+`PLATFORM_TENANT_SLUG` variables.
+
+| Check | Status | Evidence |
+|---|---|---|
+| `cargo fmt --check` | PASS | Clean |
+| Clippy `-D warnings` | PASS | Clean |
+| OpenAPI drift | PASS | 25 services, 583 operations, no drift |
+| Test suite | PASS (one flake) | Full workspace run: one SAML test failed under parallel env-var load, then the complete auth suite passed 38/38 and the isolated test passed. |
+
+## 4. Link validation
+
+```bash
+node scripts/check-links.mjs
+node scripts/check-links.mjs --external-only
+```
+
+| Check | Status | Evidence |
+|---|---|---|
+| Internal links | PASS | 92 routes, 137 references, no broken links |
+| External links | PASS | 0 eligible URLs (1 localhost placeholder excluded) |
+| Invalid internal fixture | PASS | Detected `/route-that-does-not-exist` and `./missing.md`, exit 1 |
+| Invalid external fixture | PASS | Detected dead domain, exit 1 |
+| Fixtures removed | PASS | Real repo passes afterwards |
+
+## 5. Native shell (Windows)
+
+| Check | Status | Evidence |
+|---|---|---|
+| `cargo check` (shell) | PASS | Windows x64 |
+| Static export | PASS | Every route prerendered into `apps/native/dist` |
+| Debug launch | PASS | Window "MyHRMS" stays alive (loads devUrl in debug) |
+| Release bundle | see final report | `yarn tauri build` (NSIS + MSI) |
+
+## 6. Web E2E (Playwright)
+
+Runs in CI (`ci.yml` → `e2e`) against the real backend and a production web
+build. Local execution requires the backend services and a seeded admin.
+
+## 7. Platform matrix
+
+| Platform | Automated coverage |
+|---|---|
+| Web | typecheck, unit, build, Playwright (CI) |
+| PWA | build + manifest; install/offline manual |
+| Windows | cargo check, release bundle, launch |
+| Linux | CI `cargo check` + release bundle on ubuntu |
+| macOS | CI `cargo check` + release bundle on macOS; runtime not available locally |
+| Android | build requires SDK/NDK/JDK; see ANDROID_BUILD.md |
+| iOS | requires macOS/Xcode; see IOS_BUILD.md |
+
+## 8. Regression rules
+
+Every change runs the checks relevant to its area (see `AGENTS.md`). Native
+changes additionally require the shell `cargo check`, and routing changes
+require `node scripts/check-links.mjs`.
