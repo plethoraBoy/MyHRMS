@@ -109,7 +109,7 @@ export function LoginView({
 
   return (
     <div className="relative min-h-dvh bg-background-full p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3">
-      <div className="absolute end-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10">
+      <div className="absolute end-6 top-[max(1.25rem,env(safe-area-inset-top))] z-10">
         <ThemeToggle />
       </div>
       <div className="grid min-h-[calc(100dvh-1rem)] grid-cols-1 gap-3 lg:grid-cols-[1.05fr_1fr]">
