@@ -1139,6 +1139,14 @@ async fn store_entitlement(key: (Uuid, String), value: bool) {
     );
 }
 
+/// Drops every cached entitlement for one tenant. Call after changing module
+/// assignments or subscription state so a dependency enabled in one request
+/// is visible in the next, instead of waiting for the short TTL.
+pub async fn invalidate_module_entitlements(tenant_id: Uuid) {
+    let mut cache = entitlement_cache().write().await;
+    cache.retain(|(cached_tenant, _), _| *cached_tenant != tenant_id);
+}
+
 /// Centralized effective-module evaluation. Fail-closed: database errors
 /// propagate as Err; unknown tenant/module and every unmet condition are
 /// Ok(false). Global disablement (enabled=false or non-published lifecycle)

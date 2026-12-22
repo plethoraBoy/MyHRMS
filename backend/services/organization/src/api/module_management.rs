@@ -142,6 +142,11 @@ async fn set_module_for_tenant(
     .await
     .map_err(map_db_error)?;
 
+    // A dependency enabled by the previous request must be visible to the
+    // next one immediately (the entitlement cache would otherwise answer
+    // from stale state for up to its TTL).
+    hrms_database::invalidate_module_entitlements(tenant_id).await;
+
     let action = if enabled {
         "platform.tenant_module.enabled"
     } else {

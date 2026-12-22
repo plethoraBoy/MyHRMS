@@ -880,6 +880,7 @@ pub(super) async fn set_tenant_module_assignment(
     .execute(&db)
     .await
     .map_err(map_db_error)?;
+    hrms_database::invalidate_module_entitlements(tenant_id).await;
     platform_audit(
         &db,
         user.user_id(),
