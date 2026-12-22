@@ -102,6 +102,18 @@ docs/                    architecture, structure, API, standards, deployment, te
 docker-compose.yml       Postgres, Redis, gateway and all services
 ```
 
+## Cross-platform clients
+
+The same Next.js frontend ships as the web/PWA deployment and inside a Tauri 2
+shell (`apps/native`) for Windows, Linux, macOS, Android and iOS. All clients use
+the same API gateway, authentication, tenancy and business logic. See:
+
+- [docs/CROSS_PLATFORM_ARCHITECTURE.md](docs/CROSS_PLATFORM_ARCHITECTURE.md)
+- [docs/CROSS_PLATFORM_IMPLEMENTATION.md](docs/CROSS_PLATFORM_IMPLEMENTATION.md)
+- [docs/CROSS_PLATFORM_TESTING.md](docs/CROSS_PLATFORM_TESTING.md) (verified results)
+- [docs/PLATFORM_BUILD_GUIDE.md](docs/PLATFORM_BUILD_GUIDE.md)
+- [docs/APP_SECURITY.md](docs/APP_SECURITY.md)
+
 ## Security notes
 
 - Argon2id password hashing; generic login errors (no account enumeration).

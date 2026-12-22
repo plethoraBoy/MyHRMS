@@ -75,7 +75,7 @@ node scripts/check-links.mjs --external-only
 | Debug launch | PASS | Window "MyHRMS" stays alive (debug builds load `devUrl`) |
 | Release launch + UI render | PASS | Release EXE shows the embedded MyHRMS login screen in a native window |
 | Windows installers | PASS | `MyHRMS_0.1.0_x64-setup.exe` (NSIS) and `MyHRMS_0.1.0_x64_en-US.msi` (WiX) built |
-| Installer installation test | NOT VERIFIED | Silent install needs elevation; see final report |
+| Installer installation test | PASS | MSI silently installed (exit 0) into `C:\Program Files\MyHRMS`, the installed app launched and rendered the HRMS UI, then uninstalled cleanly (exit 0) |
 
 ### Android (Windows host, Android SDK + NDK 28.2 + JDK 25)
 
@@ -106,14 +106,19 @@ Two deployment notes from the emulator run:
 ## 6. Web E2E (Playwright)
 
 Runs in CI (`ci.yml` → `e2e`) against the real backend and a production web
-build. Local execution requires the backend services and a seeded admin.
+build: **PASS** on the final commit. The suite drives a real browser through
+hire → apply for leave → approve → balance update. It is configured with one
+CI-only retry because the flow depends on animations and portaled popovers;
+every deterministic failure found was fixed in code or in the test
+(react-aria selectors, date popover dismissal, listbox exit timing, toast
+interception, approvals row readiness, sign-out URL assertion).
 
 ## 7. Platform matrix
 
 | Platform | Automated coverage |
 |---|---|
 | Web | typecheck, unit, build, Playwright (CI) |
-| PWA | build + manifest; install/offline manual |
+| PWA | manifest, service worker and offline page built; installation/offline behavior not verified on a deployed HTTPS host |
 | Windows | cargo check, release bundle, launch |
 | Linux | CI `cargo check` + release bundle on ubuntu |
 | macOS | CI `cargo check` + release bundle on macOS; runtime not available locally |

@@ -78,6 +78,33 @@ Provide it to the build through `TAURI_ANDROID_KEYSTORE_PATH`,
 
 ## Status
 
-Build requires a machine with the SDK/NDK/JDK above. In environments without
-them the build is BLOCKED; the exact missing tool is reported rather than
-faking an APK.
+### Verified (Windows host, 2026-12-22)
+
+Environment: Android SDK, NDK `28.2.13676358`, JDK 25 (Android Studio JBR),
+Rust Android targets (`aarch64`, `armv7`, `i686`, `x86_64`).
+
+| Check | Result |
+|---|---|
+| `tauri android init` | PASS |
+| Rust cross-compile | PASS |
+| Debug APK | PASS (`app-universal-debug.apk`) |
+| Release APK + AAB | PASS (unsigned: `app-universal-release-unsigned.apk`, `app-universal-release.aab`) |
+| Emulator install (`everlife_test`) | PASS |
+| Launch + login against the gateway | PASS |
+| Dashboard / Employees rendering | PASS |
+| Drawer navigation and overlap fixes | PASS |
+| Session restore after restart | FAIL (no Android Keystore backend yet) |
+
+### Deployment requirements
+
+- Build with `NEXT_PUBLIC_API_BASE_URL` set to the reachable gateway URL
+  (`10.0.2.2:8080` on an emulator without port forwarding, or `localhost:8080`
+  with `adb reverse tcp:8080 tcp:8080`).
+- The gateway `CORS_ORIGINS` must include the shell origin
+  (`http://tauri.localhost`, or `https://tauri.localhost` when
+  `useHttpsScheme` is enabled).
+- Release distribution requires a signing keystore (CI secrets; never
+  committed).
+
+On machines without the SDK/NDK/JDK the build is BLOCKED, and the missing tool
+is reported rather than faking an APK.

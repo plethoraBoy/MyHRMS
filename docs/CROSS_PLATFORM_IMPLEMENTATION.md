@@ -73,6 +73,9 @@ Plugins: official `dialog`, `notification`, `opener`.
 - Web: existing localhost/tunnel behavior.
 - Native: configured URL only; development falls back to localhost, production
   throws a clear error instead of assuming the device is the backend.
+- `scripts/build-native.mjs` refuses to build a native bundle without
+  `NEXT_PUBLIC_API_BASE_URL`, because such a bundle starts into a fatal error
+  page.
 
 ## 7. PWA
 

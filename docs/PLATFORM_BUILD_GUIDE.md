@@ -55,7 +55,12 @@ node scripts/build-native.mjs
 - Moves the four path-param route folders aside, exports, restores.
 - Copies `apps/web/out` to `apps/native/dist`.
 - Set `NEXT_PUBLIC_API_BASE_URL` for anything that is not local development; a
-  production native build without it fails at startup by design.
+  production native build without it fails at startup by design, and
+  `build-native.mjs` refuses to produce such a bundle.
+- The gateway's `CORS_ORIGINS` must include the shell origin
+  (`http://tauri.localhost`, plus `https://tauri.localhost` if
+  `useHttpsScheme` is enabled; `tauri://localhost` on macOS/Linux), otherwise
+  every API call from the native shell fails CORS.
 
 ## Desktop
 
@@ -91,6 +96,21 @@ yarn tauri ios init && yarn tauri ios build
 See [RELEASE_GUIDE.md](RELEASE_GUIDE.md) and
 [APP_STORE_RELEASE.md](APP_STORE_RELEASE.md). Desktop bundles are produced by
 `.github/workflows/desktop-release.yml` on a `v*` tag.
+
+## Verification status
+
+Evidence is recorded in [CROSS_PLATFORM_TESTING.md](CROSS_PLATFORM_TESTING.md).
+Only what was actually built and run is marked PASS.
+
+| Platform | Build | Install | Runtime | Where verified |
+|---|---|---|---|---|
+| Web | PASS | N/A | PASS | Local + GitHub CI (Playwright) |
+| PWA | PASS (manifest, SW, offline page) | NOT VERIFIED | NOT VERIFIED | Local build; needs HTTPS deployment |
+| Windows desktop | PASS (NSIS + MSI) | PASS | PASS | Local Windows machine |
+| Linux desktop | CI native check PASS; bundles via release workflow | NOT VERIFIED | NOT VERIFIED | Needs Linux runner |
+| macOS desktop | CI native check PASS; bundles via release workflow | NOT VERIFIED | NOT VERIFIED | Needs Apple hardware |
+| Android | PASS (debug APK, release AAB) | PASS (emulator) | PASS (login/dashboard) | Local Windows + emulator |
+| iOS | BLOCKED | BLOCKED | BLOCKED | Needs macOS + Xcode + signing |
 
 ## What can be built where
 
