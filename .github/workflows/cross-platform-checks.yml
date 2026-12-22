@@ -31,7 +31,10 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - name: Cargo check
         working-directory: apps/native/src-tauri
-        run: cargo check --all-targets
+        run: cargo fmt --check
+      - name: Clippy
+        working-directory: apps/native/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
 
   static-export:
     name: Native static export

@@ -77,6 +77,15 @@ node scripts/check-links.mjs --external-only
 | Windows installers | PASS | `MyHRMS_0.1.0_x64-setup.exe` (NSIS) and `MyHRMS_0.1.0_x64_en-US.msi` (WiX) built |
 | Installer installation test | NOT VERIFIED | Silent install needs elevation; see final report |
 
+### Android (Windows host, Android SDK + NDK 28.2 + JDK 25)
+
+| Check | Status | Evidence |
+|---|---|---|
+| Project generation (`tauri android init`) | PASS | Gradle project generated |
+| Rust cross-compile (aarch64/armv7/i686/x86_64) | PASS | Fixed desktop-only window APIs |
+| Debug APK | PASS | `app-universal-debug.apk` produced by Gradle |
+| AAB | NOT BUILT | release bundle pending |
+
 ## 6. Web E2E (Playwright)
 
 Runs in CI (`ci.yml` → `e2e`) against the real backend and a production web
@@ -91,7 +100,7 @@ build. Local execution requires the backend services and a seeded admin.
 | Windows | cargo check, release bundle, launch |
 | Linux | CI `cargo check` + release bundle on ubuntu |
 | macOS | CI `cargo check` + release bundle on macOS; runtime not available locally |
-| Android | build requires SDK/NDK/JDK; see ANDROID_BUILD.md |
+| Android | debug APK built; AAB pending; emulator/device install not run |
 | iOS | requires macOS/Xcode; see IOS_BUILD.md |
 
 ## 8. Regression rules

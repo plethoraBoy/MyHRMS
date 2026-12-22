@@ -13,10 +13,7 @@ const MAX_SECRET_BYTES: usize = 64 * 1024;
 
 fn validate_key(key: &str) -> Result<&str, String> {
     let key = key.trim();
-    if key.is_empty()
-        || key.len() > 256
-        || key.chars().any(|c| c.is_control())
-    {
+    if key.is_empty() || key.len() > 256 || key.chars().any(|c| c.is_control()) {
         return Err("invalid secret key".into());
     }
     Ok(key)
@@ -208,7 +205,12 @@ async fn save_file(
         .and_then(|n| n.to_str())
         .unwrap_or("download")
         .to_string();
-    let Some(target) = app.dialog().file().set_file_name(&safe_name).blocking_save_file() else {
+    let Some(target) = app
+        .dialog()
+        .file()
+        .set_file_name(&safe_name)
+        .blocking_save_file()
+    else {
         return Ok(false);
     };
     let path = target.into_path().map_err(|e| e.to_string())?;
