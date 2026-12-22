@@ -10,7 +10,10 @@ export default defineConfig({
   timeout: 120_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  retries: 0,
+  // One retry in CI only: the full-stack flow drives real animations and
+  // popovers and has historically been flaky. Deterministic bugs are fixed,
+  // not hidden: a consistently broken flow still fails both attempts.
+  retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",

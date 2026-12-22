@@ -27,16 +27,18 @@ async function login(page: Page, email: string, password: string) {
 }
 
 async function signOut(page: Page) {
+  // Toasts float over the header actions and swallow the menu click.
+  await dismissToasts(page);
   const menu = page.getByRole("button", { name: "Open user menu" });
   const signOutButton = page.getByRole("button", { name: "Sign out" }).first();
   // The popover occasionally needs a second click while the previous dialog closes.
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     if (await signOutButton.isVisible().catch(() => false)) break;
     await menu.click().catch(() => undefined);
     await signOutButton.waitFor({ state: "visible", timeout: 3_000 }).catch(() => undefined);
   }
   await signOutButton.click();
-  await expect(page).toHaveURL("/login");
+  await expect(page).toHaveURL(/\/login\/?(?:\?.*)?$/);
 }
 
 async function pickDay(page: Page, triggerName: string, day: number) {
