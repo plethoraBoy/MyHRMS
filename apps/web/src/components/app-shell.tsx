@@ -12,10 +12,8 @@ import {
   RiMenuFoldLine,
   RiMenuLine,
   RiMenuUnfoldLine,
-  RiMoonLine,
   RiNotification3Line,
   RiSettings3Line,
-  RiSunLine,
 } from "@/lib/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -44,39 +42,7 @@ import { ContextSwitcher } from "@/components/context-switcher";
 import { LinkButton } from "@/components/link-button";
 import { AnnouncementBanner } from "@/components/announcement-banner";
 import { GlobalSearch } from "@/components/global-search";
-
-function ThemeToggle() {
-  const [dark, setDark] = useState(false);
-
-  useEffect(() => {
-    // Legacy key fallback keeps saved preferences after the rename; first
-    // visit follows the operating system preference.
-    const stored = localStorage.getItem("myhrms-theme") ?? localStorage.getItem("dorcos-theme");
-    const isDark = stored
-      ? stored === "dark"
-      : window.matchMedia("(prefers-color-scheme: dark)").matches;
-    setDark(isDark);
-    document.documentElement.classList.toggle("dark", isDark);
-  }, []);
-
-  const toggle = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("myhrms-theme", next ? "dark" : "light");
-  };
-
-  return (
-    <Button
-      variant="secondary"
-      size="small"
-      iconOnly
-      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
-      leadingIcon={dark ? RiSunLine : RiMoonLine}
-      onClick={toggle}
-    />
-  );
-}
+import { ThemeToggle } from "@/components/theme-toggle";
 
 function NavList({
   pathname,

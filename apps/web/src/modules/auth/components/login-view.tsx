@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { RiShieldCheckLine } from "@/lib/icons";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { FormField } from "@workspace/ui/components/patterns/form-field";
@@ -107,7 +108,10 @@ export function LoginView({
   });
 
   return (
-    <div className="min-h-dvh bg-background-full p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3">
+    <div className="relative min-h-dvh bg-background-full p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3">
+      <div className="absolute end-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10">
+        <ThemeToggle />
+      </div>
       <div className="grid min-h-[calc(100dvh-1rem)] grid-cols-1 gap-3 lg:grid-cols-[1.05fr_1fr]">
         <section className="relative hidden flex-col justify-between overflow-hidden rounded-[32px] bg-background-secondary-default p-10 lg:flex">
           <div className="flex items-center gap-3">
