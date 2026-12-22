@@ -84,7 +84,21 @@ node scripts/check-links.mjs --external-only
 | Project generation (`tauri android init`) | PASS | Gradle project generated |
 | Rust cross-compile (aarch64/armv7/i686/x86_64) | PASS | Fixed desktop-only window APIs |
 | Debug APK | PASS | `app-universal-debug.apk` produced by Gradle |
-| AAB | NOT BUILT | release bundle pending |
+| Release APK + AAB | PASS | `app-universal-release-unsigned.apk`, `app-universal-release.aab` |
+| Emulator install | PASS | `adb install` on `everlife_test` (Android WebView 124) |
+| App launch + login | PASS | Signed in to tenant `e2elocal` against the real gateway (via `adb reverse`), dashboard rendered |
+| Responsive mobile layout | PASS | Bottom navigation and card layout render |
+| Safe-area handling | FIXED | Header now pads `env(safe-area-inset-top)` |
+| Session restore after force-stop | **FAIL** | Returns to login: `keyring` has no Android Keystore backend, so the session is not persisted; a mobile secure-storage plugin is required |
+| Push notifications | NOT IMPLEMENTED | Requires FCM credentials and a push transport |
+
+Two deployment notes from the emulator run:
+
+- The gateway's `CORS_ORIGINS` must include the shell origin
+  (`http://tauri.localhost`, and `https://tauri.localhost` when
+  `useHttpsScheme` is enabled). Without it every API call fails CORS.
+- For local testing, `adb reverse tcp:8080 tcp:8080` lets the device reach the
+  host gateway; the APK must be built with `NEXT_PUBLIC_API_BASE_URL` set.
 
 ## 6. Web E2E (Playwright)
 

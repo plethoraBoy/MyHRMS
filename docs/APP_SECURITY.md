@@ -88,6 +88,11 @@ server-side checks.
 
 - Biometric unlock is not implemented yet: the shell reports it unavailable
   rather than pretending to authenticate.
+- Android session persistence is not implemented: the current secure-storage
+  backend has no Android Keystore implementation, so a restart returns to the
+  login screen. iOS has the same gap. A Tauri mobile plugin backed by
+  EncryptedSharedPreferences/Keystore (Android) and Keychain (iOS) is the
+  required next step.
 - Push notifications (APNs/FCM) require provider credentials and are not
   configured in this repository.
 - CSP allows inline scripts because of Next.js static export; nonce-based CSP

@@ -33,6 +33,15 @@ const DYNAMIC_ROUTES = [
   "my-work/students/[studentId]",
 ];
 
+// A native bundle without an API endpoint starts into a fatal error page:
+// the device's localhost is not the backend. Refuse to build one.
+if (!process.env.NEXT_PUBLIC_API_BASE_URL) {
+  console.error(
+    "NEXT_PUBLIC_API_BASE_URL is required for a native build (e.g. https://api.myhrms.example or http://localhost:8080 for local testing with adb reverse).",
+  );
+  process.exit(1);
+}
+
 async function stash() {
   await rm(STASH, { recursive: true, force: true });
   for (const route of DYNAMIC_ROUTES) {

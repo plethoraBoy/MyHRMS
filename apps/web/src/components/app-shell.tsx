@@ -695,7 +695,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col px-3">
-        <header className="sticky top-0 z-20 bg-background-full/80 backdrop-blur">
+        <header className="sticky top-0 z-20 bg-background-full/80 pt-[env(safe-area-inset-top)] backdrop-blur">
           <div className="flex h-16 items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-text-primary text-body-2-medium text-background-primary-default lg:hidden">
