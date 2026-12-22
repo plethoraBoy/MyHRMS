@@ -87,8 +87,11 @@ node scripts/check-links.mjs --external-only
 | Release APK + AAB | PASS | `app-universal-release-unsigned.apk`, `app-universal-release.aab` |
 | Emulator install | PASS | `adb install` on `everlife_test` (Android WebView 124) |
 | App launch + login | PASS | Signed in to tenant `e2elocal` against the real gateway (via `adb reverse`), dashboard rendered |
+| Module navigation | PASS | Employees page loads real data; drawer lists all areas |
 | Responsive mobile layout | PASS | Bottom navigation and card layout render |
-| Safe-area handling | FIXED | Header now pads `env(safe-area-inset-top)` |
+| Safe-area handling | FIXED | Header, login card and bottom bar respect system insets |
+| Drawer/nav overlap | FIXED | Floating nav hidden while the drawer is open (verified on emulator and in a 393x851 touch viewport) |
+| Hardware back button | LIMITATION | Back exits the app instead of closing the drawer or walking history; requires a mobile back-button plugin |
 | Session restore after force-stop | **FAIL** | Returns to login: `keyring` has no Android Keystore backend, so the session is not persisted; a mobile secure-storage plugin is required |
 | Push notifications | NOT IMPLEMENTED | Requires FCM credentials and a push transport |
 
