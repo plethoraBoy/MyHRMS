@@ -130,7 +130,6 @@ export function DatePicker({
         onOpenChange={setIsOpen}
         offset={4}
         placement="bottom end"
-        isNonModal
         className={cx(popoverClassName, "w-auto")}
       >
         <Dialog aria-label={ariaLabel} className="outline-none">

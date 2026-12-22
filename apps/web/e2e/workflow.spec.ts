@@ -63,16 +63,33 @@ async function pickDay(page: Page, triggerName: string, day: number) {
 
 async function pickOption(page: Page, dialog: ReturnType<Page["getByRole"]>, trigger: RegExp, option: string) {
   const target = page.getByRole("option", { name: option });
-  await dialog.getByRole("button", { name: trigger }).click();
-  try {
-    // The first click can land while the parent modal is still animating and
-    // only focus the trigger; retry once if the listbox did not open.
-    await target.waitFor({ state: "visible", timeout: 2_000 });
-  } catch {
-    await dialog.getByRole("button", { name: trigger }).click();
-    await target.waitFor({ state: "visible", timeout: 5_000 });
+  const triggerButton = dialog.getByRole("button", { name: trigger });
+  await triggerButton.waitFor({ state: "visible" });
+  // The modal entrance animation can swallow the first click, so retry until
+  // the listbox is actually visible instead of clicking blindly once.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (await target.isVisible().catch(() => false)) break;
+    await triggerButton.click();
+    await target.waitFor({ state: "visible", timeout: 3_000 }).catch(() => undefined);
   }
+  await target.waitFor({ state: "visible", timeout: 5_000 });
   await target.click();
+  // The listbox plays an exit animation; interacting before it unmounts sends
+  // the next click to the closing overlay (which dismisses the parent modal).
+  await target.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => undefined);
+}
+
+/**
+ * Success toasts float over the top-right header actions and intercept
+ * clicks for their 5s lifetime. Dismiss them before the next action.
+ */
+async function dismissToasts(page: Page) {
+  const dismiss = page.getByRole("button", { name: "Dismiss notification" });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if ((await dismiss.count()) === 0) return;
+    await dismiss.first().click({ force: true }).catch(() => undefined);
+    await page.waitForTimeout(150);
+  }
 }
 
 /** Two consecutive weekdays late in the current month, so ranges never span a month boundary. */
@@ -105,6 +122,7 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   await page.getByRole("dialog", { name: "Create company" }).getByRole("button", { name: "Create company" }).click();
   await expect(page.getByText(companyName)).toBeVisible();
 
+  await dismissToasts(page);
   await page.getByRole("button", { name: "Add department" }).click();
   const deptDialog = page.getByRole("dialog", { name: "Create department" });
   await pickOption(page, deptDialog, /Company/, companyName);
@@ -113,6 +131,7 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   await deptDialog.getByRole("button", { name: "Create department" }).click();
 
   // 3. Create an employee with a login account.
+  await dismissToasts(page);
   await page.getByRole("link", { name: "Employees" }).first().click();
   await page.getByRole("button", { name: "Add employee" }).click();
   const empDialog = page.getByRole("dialog", { name: "Add employee" });
@@ -129,9 +148,11 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   await expect(empDialog).toBeHidden();
 
   // 4. Employee signs in and applies for leave.
+  await dismissToasts(page);
   await signOut(page);
   await login(page, employeeEmail, EMPLOYEE_PASSWORD);
   await page.getByRole("link", { name: "Leave" }).first().click();
+  await dismissToasts(page);
   await page.getByRole("button", { name: "Apply for leave" }).click();
   const leaveDialog = page.getByRole("dialog", { name: "Apply for leave" });
   await pickOption(page, leaveDialog, /Leave type/, "Annual leave");
@@ -148,6 +169,7 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   await page.getByRole("link", { name: "Leave" }).first().click();
   await page.getByRole("tab", { name: /Approvals/ }).click();
   const row = page.getByRole("row").filter({ hasText: leaveReason });
+  await expect(row).toBeVisible();
   await row.getByRole("button", { name: "Review" }).click();
   const reviewDialog = page.getByRole("dialog", { name: "Review leave request" });
   await reviewDialog.getByLabel("Comment").fill("Approved in E2E");
