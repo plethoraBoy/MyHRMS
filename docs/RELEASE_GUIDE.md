@@ -39,8 +39,10 @@ that does not match the app version.
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `ci.yml` | push/PR | Backend checks and tests, frontend checks, link validation, Playwright E2E |
-| `cross-platform-checks.yml` | push/PR | `cargo check` of the native shell on Windows/Linux/macOS + static export |
+| `cross-platform-checks.yml` | push/PR | Native shell fmt/Clippy on Windows/Linux/macOS + static export |
 | `desktop-release.yml` | `v*` tag / manual | Genuine desktop installers on native runners |
+| `android-build.yml` | manual | Debug APK (and signed AAB on request) |
+| `ios-build.yml` | manual | iOS simulator build; signed IPA when `IOS_SIGNING_ENABLED` is set |
 | `link-audit.yml` | weekly / manual | External URL availability audit |
 
 ## Signing secrets
