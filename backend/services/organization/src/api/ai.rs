@@ -175,19 +175,57 @@ pub(super) async fn get_usage(
     ))))
 }
 
-/// Redacts email-shaped tokens before anything is written to audit metadata.
+/// Redacts sensitive-looking tokens before anything is written to audit
+/// metadata or sent to an external provider: emails, card/long numbers
+/// (bank accounts, tax/government ids, IBAN digit runs), single-token
+/// phone numbers, and the value following salary/passport/account
+/// keywords. Dates (`YYYY-MM-DD`) are kept. This is a heuristic floor,
+/// not a complete DLP classifier — see docs/SECURITY_HARDENING_STATUS.md.
 fn redact_pii(text: &str) -> String {
-    text.split_whitespace()
-        .map(|word| {
-            let core = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '@' && c != '.');
-            if core.contains('@') && core.split('@').nth(1).is_some_and(|d| d.contains('.')) {
-                word.replace(core, "[redacted-email]")
-            } else {
-                word.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut out: Vec<String> = Vec::new();
+    let mut redact_next = false;
+    for word in text.split_whitespace() {
+        if redact_next {
+            out.push("[redacted]".into());
+            redact_next = false;
+            continue;
+        }
+        let core = word.trim_matches(|c: char| {
+            !c.is_alphanumeric() && c != '@' && c != '.' && c != '+' && c != '-'
+        });
+        let lower = core.to_lowercase();
+        if matches!(
+            lower.as_str(),
+            "salary" | "compensation" | "ctc" | "passport" | "bank-account" | "account-number"
+        ) {
+            redact_next = true;
+            out.push(word.to_string());
+            continue;
+        }
+        out.push(redact_token(word, core));
+    }
+    out.join(" ")
+}
+
+fn redact_token(word: &str, core: &str) -> String {
+    if core.contains('@') && core.split('@').nth(1).is_some_and(|d| d.contains('.')) {
+        return word.replace(core, "[redacted-email]");
+    }
+    let digits = core.chars().filter(|c| c.is_ascii_digit()).count();
+    let bytes = core.as_bytes();
+    let is_date = core.len() == 10 && bytes.get(4) == Some(&b'-') && bytes.get(7) == Some(&b'-');
+    if !core.is_empty() && !is_date {
+        if digits >= 12 {
+            return word.replace(core, "[redacted-number]");
+        }
+        let phone_chars = core
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '(' | ')' | '.'));
+        if digits >= 7 && phone_chars {
+            return word.replace(core, "[redacted-phone]");
+        }
+    }
+    word.to_string()
 }
 
 fn redact_value(value: &mut Value) {
@@ -392,11 +430,16 @@ pub(super) async fn policy_ask(
     let (answer, provider) = match &ai_url {
         None => (Value::Null, "none".to_string()),
         Some(base) => {
-            let context: String = scored
-                .iter()
-                .map(|(_, name, snippet)| format!("[{name}] {snippet}"))
-                .collect::<Vec<_>>()
-                .join("\n\n");
+            // Document excerpts are untrusted and may carry personal data:
+            // redact before anything leaves for an external provider. The
+            // excerpts returned to the caller below stay untouched.
+            let context: String = redact_pii(
+                &scored
+                    .iter()
+                    .map(|(_, name, snippet)| format!("[{name}] {snippet}"))
+                    .collect::<Vec<_>>()
+                    .join("\n\n"),
+            );
             match chat_completion(
                 &settings,
                 base,
@@ -1945,6 +1988,36 @@ mod provider_url_tests {
     fn plain_http_is_dev_only() {
         assert!(validate_ai_base_url("http://localhost:11434", false).is_some());
         assert!(validate_ai_base_url("http://api.example.com", true).is_none());
+    }
+
+    #[test]
+    fn pii_redaction_covers_email_cards_phones_and_keyword_values() {
+        use super::redact_pii;
+        assert_eq!(
+            redact_pii("mail jane@example.com now"),
+            "mail [redacted-email] now"
+        );
+        assert_eq!(
+            redact_pii("card 4111-1111-1111-1111 ok"),
+            "card [redacted-number] ok"
+        );
+        assert_eq!(
+            redact_pii("iban GB29NWBK60161331926819 end"),
+            "iban [redacted-number] end"
+        );
+        assert_eq!(
+            redact_pii("call 9876543210 today"),
+            "call [redacted-phone] today"
+        );
+        assert_eq!(
+            redact_pii("salary 900000 per year"),
+            "salary [redacted] per year"
+        );
+        // Dates and ordinary short numbers survive.
+        assert_eq!(
+            redact_pii("on 2026-03-31 room 404"),
+            "on 2026-03-31 room 404"
+        );
     }
 
     #[test]
