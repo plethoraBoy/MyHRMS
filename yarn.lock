@@ -121,10 +121,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@hugeicons/core-free-icons@npm:^4.5.0":
-  version: 4.5.0
-  resolution: "@hugeicons/core-free-icons@npm:4.5.0"
-  checksum: 10c0/4eb6d781e71fe8579c4d7d8867ef82c20b29063dec19fb498e1e819612bad69ff0fdc284a4db79389580911f7290e40cfac21794b2c8230689ca049e521930d1
+"@hugeicons/core-free-icons@npm:^4.5.2":
+  version: 4.5.2
+  resolution: "@hugeicons/core-free-icons@npm:4.5.2"
+  checksum: 10c0/9083cf3acbdbc429ee57f7937ae7088995e53e65e442dd3b38dd4dc3bfbdcd37a9daf292a50c1809d5d2b74b96c3db4b22d33b60dfee1d6951621ef0bcdf3a2b
   languageName: node
   linkType: hard
 
@@ -2253,7 +2253,7 @@ __metadata:
   resolution: "web@workspace:apps/web"
   dependencies:
     "@hookform/resolvers": "npm:^7.0.37"
-    "@hugeicons/core-free-icons": "npm:^4.5.0"
+    "@hugeicons/core-free-icons": "npm:^4.5.2"
     "@hugeicons/react": "npm:^1.1.11"
     "@internationalized/date": "npm:^3.12.1"
     "@playwright/test": "npm:^1.49.0"
