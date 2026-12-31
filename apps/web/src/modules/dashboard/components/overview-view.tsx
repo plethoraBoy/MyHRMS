@@ -210,8 +210,25 @@ function TenantOverview() {
       {canManageOrg && <SetupProgressCard />}
 
       {stats.length > 0 && ((employees.isLoading || leave.isLoading || (!canViewWorkforce && (leaveBalances.isLoading || attendanceSummary.isLoading || payslips.isLoading))) ? (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="flex min-w-0 flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-2"
+            >
+              <div className="flex w-full items-start justify-between gap-2.5 p-2">
+                <Skeleton className="size-10 rounded-full" />
+              </div>
+              <div className="flex flex-col gap-2 px-2 pt-2.5 pb-3.5">
+                <Skeleton shape="text" className="w-24" />
+                <Skeleton className="h-8 w-20 rounded-lg" />
+              </div>
+              <div className="mt-auto flex w-full items-center gap-2 rounded-2xl bg-background-secondary-default px-2.5 py-2">
+                <Skeleton shape="text" className="w-20" />
+                <Skeleton className="ms-auto h-6 w-14 rounded-full" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
         <StatCards variant="footer" stats={stats} columns={4} />

@@ -90,6 +90,7 @@ function NavList({
       <Link
         key={href}
         href={href}
+        prefetch
         aria-label={collapsed ? label : undefined}
         aria-current={active ? "page" : undefined}
         className={cx(
@@ -784,6 +785,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={href}
                     href={href}
+                    prefetch
                     aria-label={label}
                     aria-current={active ? "page" : undefined}
                     className={cx(

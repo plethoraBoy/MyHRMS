@@ -18,7 +18,8 @@ use crate::policy::is_manager_only;
 /// employee create that ultimately failed. Failures are logged, never hidden.
 pub(super) async fn compensate_login(clients: &Clients, user_id: Option<Uuid>, tenant_id: Uuid) {
     let Some(uid) = user_id else { return };
-    let result = reqwest::Client::new()
+    let result = clients
+        .http
         .delete(format!(
             "{}/internal/users/{}?tenant_id={}",
             clients.auth_url, uid, tenant_id
@@ -180,12 +181,19 @@ pub(super) async fn create_employee(
     let first = validated.first_name;
     let last = validated.last_name;
     let designation = validated.designation;
+    let tenant_id = user.tenant_id();
 
-    // Validate the company across the organization service boundary.
-    let client = reqwest::Client::new();
-    ensure_company_in_tenant(&client, &clients, user.tenant_id(), body.company_id).await?;
-    let max_employees: Option<i64> =
-        fetch_max_employees(&client, &clients, user.tenant_id()).await?;
+    // The company validation and seat-cap read are independent, so run them
+    // concurrently on the shared HTTP client instead of serially with a
+    // throwaway client each. This cuts the pre-transaction round-trips from
+    // two sequential HTTP calls to one parallel step.
+    let company_id = body.company_id;
+    let (company_ok, max_employees) = tokio::join!(
+        ensure_company_in_tenant(&clients.http, &clients, tenant_id, company_id),
+        fetch_max_employees(&clients.http, &clients, tenant_id),
+    );
+    company_ok?;
+    let max_employees: Option<i64> = max_employees?;
     if let Some(manager) = body.manager_id {
         let found: Option<Uuid> =
             sqlx::query_scalar("SELECT id FROM emp.employees WHERE id = $1 AND tenant_id = $2")
@@ -221,7 +229,7 @@ pub(super) async fn create_employee(
     // no shared transaction), so every failure below compensates by deleting it.
     let mut user_id = None;
     if let Some(uid) =
-        provision_login(&client, &clients, user.tenant_id(), &body, &first, &last).await?
+        provision_login(&clients.http, &clients, tenant_id, &body, &first, &last).await?
     {
         user_id = Some(uid);
     }

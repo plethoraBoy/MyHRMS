@@ -12,8 +12,12 @@ use axum::routing::{get, patch, post};
 use hrms_database::Db;
 use hrms_security::{InternalToken, JwtConfig};
 
+/// Shared HTTP client for service-to-service calls. Reusing one client
+/// (with its internal connection pool) across the handler's outbound calls
+/// keeps TCP/TLS connections warm instead of tearing them down per request.
 #[derive(Clone)]
 pub(super) struct Clients {
+    pub(super) http: reqwest::Client,
     pub(super) auth_url: String,
     pub(super) org_url: String,
     pub(super) internal_token: String,
@@ -21,6 +25,11 @@ pub(super) struct Clients {
 
 pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
     let clients = Clients {
+        http: reqwest::Client::builder()
+            .pool_max_idle_per_host(8)
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .expect("reqwest client builds"),
         auth_url: std::env::var("AUTH_URL").unwrap_or_else(|_| "http://auth:8081".into()),
         org_url: std::env::var("ORG_URL").unwrap_or_else(|_| "http://organization:8082".into()),
         internal_token,

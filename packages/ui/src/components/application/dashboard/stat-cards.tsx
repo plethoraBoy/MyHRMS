@@ -77,86 +77,7 @@ export type Stat = {
   format?: (value: number) => string;
 };
 
-/** The last eight months, for the demo metrics' charts. */
-const DEMO_MONTHS = ["May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const DEFAULT_STATS: Stat[] = [
-  {
-    icon: RiGroupLine,
-    label: "Customers",
-    value: "14,592",
-    delta: "+5.3%",
-    deltaColor: "lime",
-    series: [11_840, 12_210, 12_480, 12_950, 13_120, 13_610, 13_858, 14_592],
-    seriesLabels: DEMO_MONTHS,
-  },
-  {
-    icon: RiBox3Line,
-    label: "Unit sold",
-    value: "385",
-    delta: "-2.1%",
-    deltaColor: "rose",
-    series: [352, 371, 364, 398, 412, 388, 393, 385],
-    seriesLabels: DEMO_MONTHS,
-  },
-  {
-    icon: RiShoppingBasketLine,
-    label: "Orders",
-    value: "1,394",
-    delta: "0.00%",
-    deltaColor: "neutral",
-    series: [1_288, 1_342, 1_310, 1_365, 1_401, 1_372, 1_394, 1_394],
-    seriesLabels: DEMO_MONTHS,
-  },
-  {
-    icon: RiChatSmile2Line,
-    label: "Support tickets",
-    value: "708",
-    delta: "+12.8%",
-    deltaColor: "lime",
-    series: [540, 566, 601, 588, 634, 652, 628, 708],
-    seriesLabels: DEMO_MONTHS,
-  },
-];
-
-const DEFAULT_FOOTER_STATS: Stat[] = [
-  {
-    icon: RiCoinsFill,
-    label: "Total revenue",
-    value: "$152,313.92",
-    delta: "16%",
-    deltaColor: "lime",
-    tone: "blue",
-    hint: "Gross revenue across every channel this month, before refunds. The change is against the same days last month.",
-  },
-  {
-    icon: RiShoppingBasket2Fill,
-    label: "Total orders",
-    value: "25,162",
-    delta: "20%",
-    deltaColor: "lime",
-    tone: "orange",
-    hint: "Checkouts completed this month, repeat purchases included. The change is against the same days last month.",
-  },
-  {
-    icon: RiGroupFill,
-    label: "New customers",
-    value: "3,847",
-    delta: "8.1%",
-    deltaColor: "lime",
-    tone: "purple",
-    hint: "People who bought for the first time this month. The change is against the same days last month.",
-  },
-  {
-    icon: RiRefund2Fill,
-    label: "Refunds",
-    value: "$4,209.44",
-    delta: "2.4%",
-    deltaColor: "rose",
-    tone: "pink",
-    hint: "Value of orders refunded this month. Down is good here, so the change reads in red when refunds rise.",
-  },
-];
 
 /** Soft tint stops for the footer icon tile. Each tone maps to a status pair,
  *  so the six tones stay inside the semantic palette and follow dark mode. */
@@ -590,7 +511,7 @@ export function StatCards({
   variant?: StatCardsVariant;
   /** Sparkline variant: draw `series` as a line (default) or as thin bars. */
   chart?: StatCardsChart;
-  /** KPI cards to render; defaults to demo metrics matching the variant. */
+  /** KPI cards to render. */
   stats?: Stat[];
   /** How many KPI cards to render (from the start of the list). */
   count?: number;
@@ -601,7 +522,7 @@ export function StatCards({
   className?: string;
 } = {}) {
   const localize = useTemplateCopy();
-  const items = stats ?? (variant === "footer" ? DEFAULT_FOOTER_STATS : DEFAULT_STATS);
+  const items = stats ?? [];
   const shownItems = items.slice(0, count ?? items.length);
 
   if (variant === "sparkline") {
