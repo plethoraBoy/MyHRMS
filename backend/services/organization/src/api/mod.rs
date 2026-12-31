@@ -361,6 +361,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/internal/companies/{id}", get(internal_company))
         .route("/internal/tenant-limits", get(internal_tenant_limits))
         .route(
+            "/internal/tenants/{id}/context",
+            get(internal_tenant_context),
+        )
+        .route(
             "/api/v1/platform/organizations",
             get(list_platform_organizations).post(create_platform_organization),
         )

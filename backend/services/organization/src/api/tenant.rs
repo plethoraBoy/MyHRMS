@@ -431,6 +431,88 @@ pub(super) async fn internal_tenant_limits(
     }))))
 }
 
+/// Gateway edge context for one tenant (Item 7). Returns the tenant's
+/// lifecycle status, plan, the EFFECTIVE entitled module codes (computed by
+/// the same entitlement engine the downstream services use, so the gateway
+/// cannot drift from handler-level enforcement), the plan-derived rate budget,
+/// region and subdomain. Internal network + `x-internal-token` only.
+pub(super) async fn internal_tenant_context(
+    _auth: InternalAuth,
+    Extension(db): Extension<Db>,
+    Path(tenant_id): Path<Uuid>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    let tenant: Option<(Uuid, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, slug, status, lifecycle_state, region FROM org.tenants WHERE id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let Some((id, slug, status, lifecycle_state, region)) = tenant else {
+        return Err(ApiError::NotFound);
+    };
+
+    let plan: String = sqlx::query_scalar(
+        "SELECT plan FROM shared.tenant_subscription_plans WHERE tenant_id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    .unwrap_or_else(|| "standard".to_string());
+
+    // Effective module set: global product state, dependencies, explicit
+    // assignments, plan modules and the legacy no-plan default all live in the
+    // shared evaluator. Iterating the catalogue keeps this endpoint a thin
+    // projection of that single source of truth; results are cached there.
+    let codes: Vec<String> =
+        sqlx::query_scalar("SELECT code FROM shared.product_modules WHERE enabled ORDER BY code")
+            .fetch_all(&db)
+            .await
+            .map_err(map_db_error)?;
+    let mut modules = Vec::with_capacity(codes.len());
+    for code in codes {
+        if hrms_database::evaluate_module_entitlement(&db, id, &code).await? {
+            modules.push(code);
+        }
+    }
+
+    let effective_status = if status == "suspended" || lifecycle_state == "suspended" {
+        "suspended"
+    } else if lifecycle_state == "decommissioned" {
+        "decommissioned"
+    } else {
+        "active"
+    };
+    let platform_slug =
+        std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".to_string());
+
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "tenant_id": id,
+        "subdomain": slug,
+        "status": effective_status,
+        "lifecycle_state": lifecycle_state,
+        "plan": plan,
+        "modules": modules,
+        "rate_limit_profile": plan,
+        "rate_limit_per_minute": plan_rate_limit(&plan),
+        "region": region,
+        "platform": slug == platform_slug,
+    }))))
+}
+
+/// Per-tenant request budget by plan tier (brief: Starter 1k, Enterprise 10k).
+/// Unknown/custom plans get the standard budget rather than unlimited.
+fn plan_rate_limit(plan: &str) -> i64 {
+    match plan.trim().to_ascii_lowercase().as_str() {
+        "starter" => 1_000,
+        "standard" => 2_000,
+        "pro" | "professional" => 5_000,
+        "enterprise" | "scale" => 10_000,
+        _ => 2_000,
+    }
+}
+
 pub(super) async fn internal_company(
     _auth: InternalAuth,
     Extension(db): Extension<Db>,
