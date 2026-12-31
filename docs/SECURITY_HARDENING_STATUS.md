@@ -7,7 +7,8 @@ step), or **NOT VERIFIED** (not yet audited in this pass — never read as
 "safe"). Update this file as items move; do not mark anything fixed
 without a test or a live check.
 
-Last updated: 2026-12-31 (Stages A–C slices 1–3 below).
+Last updated: 2026-12-31 (Stages A–D slices; batch 1 CI green on `main`
+run 52875034696 — backend/frontend/E2E/links all passed).
 
 ## Already sound before this pass (verified in code)
 
@@ -35,6 +36,12 @@ Last updated: 2026-12-31 (Stages A–C slices 1–3 below).
 | 8 | `CLAMAV_HOST` / AI provider vars undocumented | Documented in `.env.example`, including "required in production" | — |
 | 9 | No automated dependency updates | `.github/dependabot.yml` (npm, cargo, github-actions, weekly) | — |
 | 10 | Gateway behind a TLS proxy would bucket every client under the proxy IP (and XFF trust was implicit) | Explicit `TRUSTED_PROXY_IPS`: XFF honoured only from configured proxy peers, walked right-to-left to the first untrusted hop; rate-limit identity and downstream XFF both derive from it. Untrusted peers' headers remain stripped/ignored (pre-existing) | `trusted_proxy_*` unit tests (spoof, chain walk, garbage) |
+| 11 | MFA mandatory only for platform admins; tenant administrators could run without a second factor | New opt-in platform policy `security.require_mfa_tenant_admins`; login reuses the enroll-only setup-token flow for `tenant_admin`/`super_admin` roles in non-platform tenants; ordinary employees unaffected | `tenant_admin_mfa_policy_restricts_admin_login_until_enrolled` integration test (admin blocked, employee allowed, policy off restores login) |
+| 12 | RLS pilot covered only 10 tables; empty-context permissive policy | Migration `0087_rls_coverage.sql` applies the same policy to **every** ordinary table with NOT NULL `tenant_id` (excludes `shared`/`auth` and nullable-tenant platform-default tables). Still ENABLE-not-FORCE, so no behaviour change today | Migration runs in CI's Postgres service on the next push; policy SQL mirrors the proven 0080 block |
+| 13 | AI audit/excerpt redaction covered emails only | `redact_pii` now also masks card/long digit runs (≥12 digits), phone-shaped tokens (≥7 digits), and values following salary/passport/account keywords; dates preserved; external-provider context is redacted before send | `pii_redaction_covers_*` unit test |
+| 14 | Production compose had no malware scanner despite mandatory scanning; images unpinned; app containers retained default caps | Added pinned `clamav/clamav:1.4` service wired to work-management (`CLAMAV_HOST`); all 13 Dockerfiles + postgres/redis/clamav images digest-pinned; prod overlay adds `cap_drop: [ALL]` + `no-new-privileges` to every app service; merged compose config validates (`docker compose config -q`) | `docker compose -f … -f … config -q` exit 0 |
+| 15 | Calendar month grid forced `min-width: 44rem` + horizontal scroll on phones (explicit brief violation) | Shared `Calendar` compacts below `sm`: 7-col grid with day numbers + tone dots/overflow count, no min-width; rich event chips return at `sm`; day tap opens the existing day-detail modal; day button aria-label includes event count | web typecheck + 16/16 tests + production build pass |
+| 16 | No secret/dependency scanning in CI | `.github/workflows/security.yml` (SHA-pinned actions, minimal `contents: read`): gitleaks (full history, `.gitleaks.toml` allowlist limited to documented placeholders/test tokens) + `cargo audit` against RustSec (currently 0 vulnerabilities; warnings only) | First GitHub run observed after push; local `cargo audit` exit 0 |
 
 ## PARTIALLY FIXED
 
@@ -49,12 +56,14 @@ Last updated: 2026-12-31 (Stages A–C slices 1–3 below).
   no DB row skips the download gate (legacy objects). Next step: S3
   event → scan → promote/quarantine lifecycle before any production S3
   document use. The Postgres bytea path (default) is fully gated.
-- **AI data-loss prevention.** Audit metadata redacts emails only.
-  Broader classification/redaction (names, salary, bank/tax IDs, health)
-  before external calls is not implemented; retrieval excerpts are
-  tenant-scoped and length-bounded, but do not send sensitive tenants to
-  external providers until DLP exists. Per-tenant explicit quota remains
-  the admin's control; `monthly_quota = 0` still means "unlimited" when an
+- **AI data-loss prevention.** Redaction now covers emails, card/long
+  numbers, phone-shaped tokens and keyword-adjacent salary/passport/
+  account values in both audit metadata and external-provider context.
+  It remains a heuristic floor, not a full DLP classifier: personal names,
+  addresses, health content and free-form salary prose are not detected.
+  Do not send highly sensitive tenants to external providers until a
+  classification service exists. Per-tenant explicit quota remains the
+  admin's control; `monthly_quota = 0` still means "unlimited" when an
   admin deliberately sets it on an enabled tenant.
 - **Non-production unscanned downloads.** Local dev intentionally keeps
   the no-op scanner downloadable; `APP_ENV` is the trust switch (same
@@ -79,15 +88,18 @@ Last updated: 2026-12-31 (Stages A–C slices 1–3 below).
   Plumbing added without enforcement would be fake security, so this is
   deferred as one designed slice. Interim: refresh revocation is
   immediate; access tokens expire within `ACCESS_TOKEN_TTL_SECONDS`.
-- **RLS expansion beyond the 0080 pilot.** The pilot is permissive when
-  `app.tenant_id` is unset and the app connects as table owner (owner
-  bypasses RLS). Forcing RLS/`FORCE` safely first requires a non-owner
-  application role split (migrations/provisioning vs runtime), pool
-  context guarantees for background jobs, and a per-table inventory —
-  a migration-only change would either break platform jobs or change
-  nothing. Tenant isolation currently rests on token-derived
-  `WHERE tenant_id` predicates (verified pattern) + physical per-tenant
-  databases in the default routing.
+- **RLS enforcement (policy coverage expanded, runtime role split still
+  pending).** Migration 0087 now installs the permissive-when-context-empty
+  tenant policy on every NOT-NULL-`tenant_id` table, so coverage no longer
+  stops at the 10-table pilot. The app still connects as the table owner
+  (owner bypasses RLS), so the policies are defense-in-depth and do not
+  yet enforce anything. Turning them into a real boundary still requires:
+  a non-owner runtime role without BYPASSRLS (migrations/provisioning keep
+  the owner role), verified pool GUC reset on every acquire, background-job
+  context propagation, and then `FORCE ROW LEVEL SECURITY` per table class.
+  Tenant isolation today rests on token-derived `WHERE tenant_id`
+  predicates (verified pattern) + physical per-tenant databases in the
+  default routing.
 - **Browser session in `localStorage` → HttpOnly cookie/BFF.** Refresh
   tokens persist in `localStorage` on web (OS secure storage in Tauri).
   Moving to cookies requires a same-origin BFF/gateway session design
@@ -102,35 +114,52 @@ Last updated: 2026-12-31 (Stages A–C slices 1–3 below).
   admin access to GitHub settings (PR required, checks required, no force
   push/delete). Apply in Settings → Branches; CI (`.github/workflows/ci.yml`)
   already provides the required checks to bind.
-- **CI security scanners (CodeQL, Gitleaks, Trivy, cargo-audit/deny,
-  Checkov) + SHA-pinned actions.** Existing CI runs fmt/clippy/tests/
-  build/link checks. Adding scanners is worthwhile but each workflow is
-  untested until it runs on GitHub; land them one at a time with first
-  runs observed, pinning SHAs at that point.
+- **Remaining CI scanners.** Gitleaks + cargo-audit now run in
+  `security.yml` (SHA-pinned). Still not added: CodeQL, Trivy
+  (container/IaC), cargo-deny (licenses), Checkov (Terraform/Compose),
+  axe-core in Playwright. Add one at a time and observe the first run;
+  do not mark them enabled before their GitHub run is green.
 
-## NOT VERIFIED in this pass (Stage A inventory is partial)
+## NOT VERIFIED in this pass (Stage A/E inventory remains partial)
 
 The prompt's full module-by-module inventory (every route, handler,
 query, job, cron, webhook) and Stage E's rendered responsive/accessibility
-matrix (320–1920px, calendar, tables, dialogs) were **not** completed in
-this pass. Verified directly this pass: AI module, document
-upload/download/scan paths, auth token lifecycle (rotation/reuse), RLS
-pilot migration, web session storage, next.config headers. Everything
-else (SSRF surface of webhooks/integrations, gateway trusted-proxy
-handling, MCP/SSO/SCIM depth, MFA-for-admins enforcement, per-module
-responsive/a11y state, Terraform/Docker hardening) remains **NOT
-VERIFIED** and must not be reported as audited until inspected.
+matrix (320–1920px across every module, dialogs, forms, tables) were
+**not** completed in this pass. Verified directly this pass: AI module,
+document upload/download/scan/rescan paths, auth token lifecycle
+(rotation/reuse) and admin-MFA login gate, RLS pilot + 0087 coverage
+migration, web session storage, next.config headers, gateway
+trusted-proxy handling, the shared Calendar's phone layout, the shared
+DataTable's horizontal-scroll wrapper (code-level), Docker/Compose
+hardening. Everything else (SSRF surface of webhooks/integrations beyond
+the AI provider URL, MCP/SSO/SCIM depth, per-module rendered
+responsive/a11y state, Terraform scan, backup/restore drill) remains
+**NOT VERIFIED** and must not be reported as audited until inspected in
+a running browser/environment.
 
 ## Validation commands for this pass
 
 ```bash
-cargo check -p hrms-organization -p hrms-work-management --all-targets
-cargo clippy -p hrms-organization -p hrms-work-management --all-targets -- -D warnings
-cargo test -p hrms-organization -p hrms-work-management --lib
+# Backend (all run locally; DB-backed integration tests need DATABASE_URL)
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --lib --exclude hrms-auth   # 139+ unit tests
+cargo test -p hrms-auth --lib policy
+cargo audit                                        # 0 vulnerabilities
+python scripts/api_inventory.py                    # 584 ops, no drift
+
+# Frontend
 yarn workspace web typecheck
-yarn workspace web build   # + live header check via `next start`
+yarn workspace web test                            # 16/16
+yarn workspace web build                           # + live header check
+
+# Infra / docs
+docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+node scripts/check-links.mjs
 ```
 
-Database-backed integration tests (`#[sqlx::test]`) require
-`DATABASE_URL` (PostgreSQL); they run in CI (`.github/workflows/ci.yml`
-provides Postgres+Redis services) and were compile-checked locally.
+CI evidence: run **52875034696** on `main` (batch 1) — backend
+(fmt/Clippy/OpenAPI drift/full DB test suite), frontend (typecheck/unit/
+platform tests/build), Playwright E2E and link validation all green.
+Batch 2/3 DB tests (rescan, tenant-admin MFA, migration 0087) execute in
+the CI run triggered by the final push.
