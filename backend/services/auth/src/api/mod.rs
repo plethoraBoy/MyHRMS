@@ -113,6 +113,10 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             "/internal/users/{id}",
             axum::routing::delete(internal::internal_delete_user),
         )
+        .route(
+            "/internal/users/{id}/token-version",
+            axum::routing::get(internal::internal_token_version),
+        )
         // Innermost layer: swaps Db for the authenticated tenant's pool after
         // the Extension layers below have inserted the master database.
         .layer(axum::middleware::from_fn(

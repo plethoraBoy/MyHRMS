@@ -46,6 +46,19 @@ pub struct Claims {
     /// issued before this field existed.
     #[serde(default)]
     pub ver: i32,
+    /// Unique token id. The gateway denylists this in Redis on logout so an
+    /// otherwise-valid access token can be revoked before its exp. Defaults to
+    /// empty for tokens issued before this field existed (those skip the
+    /// jti check and remain bounded by their short TTL).
+    #[serde(default)]
+    pub jti: String,
+}
+
+/// Redis key holding the denylisted `jti` of a revoked access token. The
+/// gateway checks this and auth writes it on logout, so the format lives here
+/// to keep both sides identical.
+pub fn revocation_key(jti: &str) -> String {
+    format!("hrms:rev:jti:{jti}")
 }
 
 pub fn issue(
@@ -58,6 +71,7 @@ pub fn issue(
     ttl_seconds: i64,
 ) -> ApiResult<String> {
     let exp = chrono::Utc::now().timestamp().saturating_add(ttl_seconds) as usize;
+    let jti = Uuid::new_v4().to_string();
     let key = EncodingKey::from_secret(cfg.secret.as_bytes()).map_err(|e| {
         tracing::error!(error = %e, "invalid signing key");
         ApiError::Internal
@@ -72,6 +86,7 @@ pub fn issue(
             iss: cfg.issuer.clone(),
             exp,
             ver,
+            jti,
         },
         &key,
     )

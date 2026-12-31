@@ -637,9 +637,38 @@ pub(super) async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Best-effort immediate access-token revocation: denylist this token's `jti`
+/// in Redis until its natural expiry. The gateway checks the same key. This
+/// never fails logout — the refresh family is already revoked and Redis is an
+/// optimization with a short timeout.
+async fn denylist_access_jti(user: &AuthUser) {
+    if user.0.jti.is_empty() {
+        return;
+    }
+    let outcome = tokio::time::timeout(std::time::Duration::from_millis(800), async {
+        let url = std::env::var("REDIS_URL").ok()?;
+        let client = redis::Client::open(url).ok()?;
+        let mut conn = client.get_multiplexed_async_connection().await.ok()?;
+        let ttl = (user.0.exp as i64 - chrono::Utc::now().timestamp()).max(1);
+        let key = hrms_security::revocation_key(&user.0.jti);
+        let _: () = redis::cmd("SETEX")
+            .arg(key)
+            .arg(ttl)
+            .arg("1")
+            .query_async(&mut conn)
+            .await
+            .ok()?;
+        Some(())
+    })
+    .await;
+    if outcome.is_err() {
+        tracing::warn!(user_id = %user.user_id(), "timed out denylisting access token jti");
+    }
+}
+
 pub(super) async fn logout(user: AuthUser, Extension(db): Extension<Db>) -> ApiResult<StatusCode> {
-    // The access token stays valid until expiry (stateless JWT), but the
-    // refresh token family is revoked so the session cannot be renewed.
+    // The refresh token family is revoked so the session cannot be renewed; the
+    // current access token's jti is denylisted at the gateway until expiry.
     sqlx::query(
         "UPDATE auth.refresh_tokens SET revoked_at = now()
          WHERE user_id = $1 AND revoked_at IS NULL",
@@ -648,6 +677,7 @@ pub(super) async fn logout(user: AuthUser, Extension(db): Extension<Db>) -> ApiR
     .execute(&db)
     .await
     .map_err(map_db_error)?;
+    denylist_access_jti(&user).await;
     tracing::info!(user_id = %user.user_id(), "logout");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -675,6 +705,9 @@ pub(super) async fn logout_all(
     .execute(&db)
     .await
     .map_err(map_db_error)?;
+    // Revoke the current access token immediately too; other outstanding
+    // tokens are bounded by TTL until gateway token_version checks exist.
+    denylist_access_jti(&user).await;
     write_audit(
         &db,
         user.tenant_id(),

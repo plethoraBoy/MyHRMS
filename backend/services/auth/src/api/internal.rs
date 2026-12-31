@@ -76,6 +76,32 @@ pub(super) async fn internal_create_user(
     ))
 }
 
+/// Current credential/token version for a user. The gateway compares a JWT's
+/// `ver` claim against this to reject tokens issued before a password change,
+/// admin session revoke or suspension. Lives in the tenant database (auth
+/// schema is per-tenant); the caller supplies the tenant from the verified
+/// JWT, never from a client body. Internal token only.
+pub(super) async fn internal_token_version(
+    _auth: InternalAuth,
+    Extension(db): Extension<Db>,
+    Path(user_id): Path<Uuid>,
+    Query(query): Query<DeleteUserQuery>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    let db = hrms_database::pool_for_tenant(&db, query.tenant_id, 5).await?;
+    let token_version: i32 =
+        sqlx::query_scalar("SELECT token_version FROM auth.users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .ok_or(ApiError::NotFound)?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "user_id": user_id,
+        "tenant_id": query.tenant_id,
+        "token_version": token_version,
+    }))))
+}
+
 /// Compensating delete for employee-create: the employee service provisions a
 /// login first, so if its own insert then fails it can remove the orphaned
 /// account here. Tenant-scoped; user_roles/refresh tokens cascade.

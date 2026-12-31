@@ -9,6 +9,8 @@ use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
 use uuid::Uuid;
 
+mod edge;
+
 /// Matches the per-service `DefaultBodyLimit` (2 MB) so the gateway never
 /// rejects a request a downstream service would accept (e.g. document upload).
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
@@ -18,6 +20,8 @@ const RATE_LIMIT_PER_MINUTE: i64 = 120;
 struct AppState {
     http: reqwest::Client,
     redis: redis::Client,
+    /// Edge authz / tenant-context / plan-rate-limit policy (item 1).
+    edge: edge::Edge,
     routes: Arc<Vec<(&'static str, String)>>,
     /// Per-instance limiter used only while Redis is unreachable.
     fallback: Arc<std::sync::Mutex<std::collections::HashMap<String, (i64, i64)>>>,
@@ -34,11 +38,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_max_level(tracing::Level::INFO)
         .init();
 
+    let http = reqwest::Client::new();
+    let redis = redis::Client::open(
+        std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379".into()),
+    )?;
+    let jwt = hrms_security::JwtConfig::from_env();
+    let edge = edge::Edge::new(jwt, http.clone(), Some(redis.clone()));
     let state = AppState {
-        http: reqwest::Client::new(),
-        redis: redis::Client::open(
-            std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379".into()),
-        )?,
+        edge,
+        http,
+        redis,
         routes: Arc::new(vec![
             ("auth", env_or("AUTH_URL", "http://auth:8081")),
             ("sessions", env_or("AUTH_URL", "http://auth:8081")),
@@ -213,7 +222,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/health/live", any(|| async { StatusCode::OK }))
         .route("/readyz", any(readyz))
         .route("/health/ready", any(readyz))
-        .route("/metrics", any(|| async { "hrms_gateway_up 1\n" }))
+        .route("/metrics", axum::routing::get(gateway_metrics))
         .route("/openapi.json", axum::routing::get(openapi_aggregate))
         .route("/api/openapi.json", axum::routing::get(openapi_aggregate))
         .route(
@@ -222,6 +231,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/", any(proxy))
         .route("/{*path}", any(proxy))
+        // Edge JWT/revocation/tenant/entitlement/plan-rate gate. Added before
+        // with_state; it carries its own AppState clone via from_fn_with_state.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            edge::gate,
+        ))
         .with_state(state)
         .layer(cors);
 
@@ -258,6 +273,15 @@ async fn readyz(State(state): State<AppState>) -> StatusCode {
 
 fn env_or(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_owned())
+}
+
+/// Prometheus text metrics. The gateway is a proxy, so the only gateway-local
+/// counter today is how often the stale tenant-context fallback served a request.
+async fn gateway_metrics(State(state): State<AppState>) -> String {
+    format!(
+        "hrms_gateway_up 1\n# HELP hrms_gateway_stale_context_serves_total Requests served from the stale tenant-context fallback cache.\n# TYPE hrms_gateway_stale_context_serves_total counter\nhrms_gateway_stale_context_serves_total {}\n",
+        state.edge.stale_serves()
+    )
 }
 
 async fn proxy(
