@@ -34,6 +34,20 @@ async fn seed_tenant(db: &PgPool, slug: &str) -> Uuid {
         .unwrap()
 }
 
+/// Explicitly enables AI for a tenant. AI now fails closed: a tenant with no
+/// settings row is disabled until an administrator enables it.
+async fn enable_ai(db: &PgPool, tenant: Uuid) {
+    sqlx::query(
+        "INSERT INTO org.ai_settings (tenant_id, enabled, provider, model, monthly_quota) \
+         VALUES ($1, true, 'none', '', 0) \
+         ON CONFLICT (tenant_id) DO UPDATE SET enabled = true",
+    )
+    .bind(tenant)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
 fn token(tenant: Uuid, roles: &[&str], perms: &[&str]) -> String {
     issue(
         &jwt_config(),
@@ -98,6 +112,20 @@ async fn ai_policy_gates_are_tenant_scoped(db: PgPool) {
     let hr = token(tenant, &["hr_manager"], &["ai.use"]);
     let no_ai = token(tenant, &["hr_manager"], &[]);
 
+    // Fail closed: no settings row means AI is disabled for the tenant, even
+    // for a caller holding ai.use.
+    let (status, _) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/ai/policy-ask",
+        &hr,
+        Some(serde_json::json!({ "question": "how much annual leave?" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    enable_ai(&db, tenant).await;
+
     // Without ai.use -> 403.
     let (status, _) = send(
         app(db.clone()),
@@ -135,6 +163,7 @@ async fn ai_policy_gates_are_tenant_scoped(db: PgPool) {
 
     // Cross-tenant: another tenant's token gets no excerpts.
     let other = seed_tenant(&db, "ai-other").await;
+    enable_ai(&db, other).await;
     let other_hr = token(other, &["hr_manager"], &["ai.use"]);
     let (status, other_answer) = send(
         app(db.clone()),
@@ -193,6 +222,7 @@ async fn ai_policy_gates_are_tenant_scoped(db: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn ai_module_and_feature_entitlement_gates(db: PgPool) {
     let tenant = seed_tenant(&db, "ai-ent").await;
+    enable_ai(&db, tenant).await;
     sqlx::query(
         "INSERT INTO shared.tenant_subscription_plans (tenant_id, plan, status, limits) \
          VALUES ($1, 'standard', 'active', '{}')",

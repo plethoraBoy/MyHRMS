@@ -4,7 +4,8 @@
 //! Quota semantics: every call through the AI gate is counted, including the
 //! deterministic endpoints (resume-extract, letter, ...). A monthly_quota of 0
 //! means unlimited but calls are still metered. Managing the quota itself
-//! (GET/PUT /ai/settings, GET /ai/usage) never consumes it.
+//! (GET/PUT /ai/settings, GET /ai/usage) never consumes it. AI fails closed:
+//! a tenant with no settings row is disabled until an admin enables it.
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -33,6 +34,20 @@ async fn seed_tenant(db: &PgPool, slug: &str) -> Uuid {
         .fetch_one(db)
         .await
         .unwrap()
+}
+
+/// Explicitly enables AI for a tenant. AI fails closed: no settings row
+/// means disabled (see the quota-other block, which pins that behaviour).
+async fn enable_ai(db: &PgPool, tenant: Uuid) {
+    sqlx::query(
+        "INSERT INTO org.ai_settings (tenant_id, enabled, provider, model, monthly_quota) \
+         VALUES ($1, true, 'none', '', 0) \
+         ON CONFLICT (tenant_id) DO UPDATE SET enabled = true",
+    )
+    .bind(tenant)
+    .execute(db)
+    .await
+    .unwrap();
 }
 
 async fn seed_company(db: &PgPool, tenant: Uuid) -> Uuid {
@@ -130,7 +145,7 @@ async fn ai_quota_is_metered_and_enforced(db: PgPool) {
         "PUT",
         "/api/v1/ai/settings",
         &admin,
-        Some(json!({ "monthly_quota": 1 })),
+        Some(json!({ "monthly_quota": 1, "enabled": true })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -165,16 +180,17 @@ async fn ai_quota_is_metered_and_enforced(db: PgPool) {
     assert_eq!(usage["data"]["remaining"], 0);
     assert_eq!(usage["data"]["unlimited"], false);
 
-    // Usage is per tenant: another tenant's counter is untouched.
+    // Usage is per tenant — and a tenant with no settings row is fail-closed
+    // disabled: the gated call is refused and nothing is metered.
     let other = seed_tenant(&db, "quota-other").await;
     let other_hr = token(other, &["hr_manager"], &["ai.use"]);
     let (status, _) = resume_extract_call(db.clone(), &other_hr).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, other_usage) =
         send(app(db.clone()), "GET", "/api/v1/ai/usage", &other_hr, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(other_usage["data"]["used"], 1);
-    assert_eq!(other_usage["data"]["unlimited"], true);
+    assert_eq!(other_usage["data"]["used"], 0);
+    assert_eq!(other_usage["data"]["enabled"], false);
 
     // Raising the quota re-opens the surface (and never consumes it itself).
     let (status, body) = send(
@@ -198,9 +214,10 @@ async fn ai_usage_endpoint_reports_limit_and_remaining(db: PgPool) {
     let tenant = seed_tenant(&db, "usage-co").await;
     let hr = token(tenant, &["hr_manager"], &["ai.use"]);
 
-    // No settings row: unlimited, nothing used.
+    // No settings row: disabled (fail closed), nothing used.
     let (status, usage) = send(app(db.clone()), "GET", "/api/v1/ai/usage", &hr, None).await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(usage["data"]["enabled"], false);
     assert_eq!(usage["data"]["used"], 0);
     assert_eq!(usage["data"]["limit"], Value::Null);
     assert_eq!(usage["data"]["remaining"], Value::Null);
@@ -219,7 +236,7 @@ async fn ai_usage_endpoint_reports_limit_and_remaining(db: PgPool) {
         "PUT",
         "/api/v1/ai/settings",
         &admin,
-        Some(json!({ "monthly_quota": 5 })),
+        Some(json!({ "monthly_quota": 5, "enabled": true })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -245,6 +262,7 @@ async fn ai_usage_endpoint_reports_limit_and_remaining(db: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn attendance_insight_is_deterministic_and_tenant_scoped(db: PgPool) {
     let tenant = seed_tenant(&db, "att-co").await;
+    enable_ai(&db, tenant).await;
     let company = seed_company(&db, tenant).await;
     let asha = seed_employee(&db, tenant, company, "EMP-1", "Asha").await;
     let ravi = seed_employee(&db, tenant, company, "EMP-2", "Ravi").await;
@@ -299,6 +317,7 @@ async fn attendance_insight_is_deterministic_and_tenant_scoped(db: PgPool) {
 
     // Tenant isolation: the other tenant sees an empty month.
     let other = seed_tenant(&db, "att-other").await;
+    enable_ai(&db, other).await;
     let other_hr = token(other, &["hr_manager"], &["ai.use", "attendance.view"]);
     let (status, body) = send(
         app(db.clone()),
@@ -344,6 +363,7 @@ async fn attendance_insight_is_deterministic_and_tenant_scoped(db: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn leave_policy_explain_is_deterministic_and_tenant_scoped(db: PgPool) {
     let tenant = seed_tenant(&db, "leave-co").await;
+    enable_ai(&db, tenant).await;
     let company = seed_company(&db, tenant).await;
     let asha = seed_employee(&db, tenant, company, "EMP-1", "Asha").await;
     let sabbatical: Uuid = sqlx::query_scalar(
@@ -430,6 +450,7 @@ async fn leave_policy_explain_is_deterministic_and_tenant_scoped(db: PgPool) {
 
     // Other tenant: no balances leak and a foreign employee id is 404.
     let other = seed_tenant(&db, "leave-other").await;
+    enable_ai(&db, other).await;
     let other_hr = token(other, &["hr_manager"], &["ai.use", "leave.view"]);
     let (status, body) = send(
         app(db.clone()),
