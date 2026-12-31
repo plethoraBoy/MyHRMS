@@ -56,11 +56,15 @@ for dump in "${dumps[@]}"; do
   if pg_restore --dbname="$verify_db" --no-owner --exit-on-error "$dump"; then
     # Cheap integrity signal: the public/org schemas exist and the database
     # accepts a transactional query. Table-count > 0 catches empty dumps.
+    # The default `postgres` maintenance DB is legitimately empty on a fresh
+    # cluster, so don't fail on it; still require content for real DBs.
     table_count="$(psql -d "$verify_db" -Atc \
       "SELECT count(*) FROM information_schema.tables
        WHERE table_schema NOT IN ('pg_catalog','information_schema');")"
     if [[ "${table_count:-0}" -gt 0 ]]; then
       echo "[verify]   restored $table_count user table(s)"
+    elif [[ "$base" == "postgres" ]]; then
+      echo "[verify]   restored 0 user table(s) (empty postgres maintenance DB OK)"
     else
       echo "[verify]   FAILED: restored database has no user tables" >&2
       failures=$((failures + 1))
