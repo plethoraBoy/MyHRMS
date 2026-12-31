@@ -38,12 +38,35 @@ export interface CalendarEvent {
   href?: string;
 }
 
-const toneClass: Record<CalendarEventTone, { chip: string; time: string }> = {
-  blue: { chip: "bg-calendar-event-blue-background text-calendar-event-blue-title", time: "text-calendar-event-blue-time" },
-  pink: { chip: "bg-calendar-event-pink-background text-calendar-event-pink-title", time: "text-calendar-event-pink-time" },
-  purple: { chip: "bg-calendar-event-purple-background text-calendar-event-purple-title", time: "text-calendar-event-purple-time" },
-  lime: { chip: "bg-calendar-event-lime-background text-calendar-event-lime-title", time: "text-calendar-event-lime-time" },
-  emerald: { chip: "bg-calendar-event-emerald-background text-calendar-event-emerald-title", time: "text-calendar-event-emerald-time" },
+const toneClass: Record<
+  CalendarEventTone,
+  { chip: string; time: string; dot: string }
+> = {
+  blue: {
+    chip: "bg-calendar-event-blue-background text-calendar-event-blue-title",
+    time: "text-calendar-event-blue-time",
+    dot: "bg-calendar-event-blue-title",
+  },
+  pink: {
+    chip: "bg-calendar-event-pink-background text-calendar-event-pink-title",
+    time: "text-calendar-event-pink-time",
+    dot: "bg-calendar-event-pink-title",
+  },
+  purple: {
+    chip: "bg-calendar-event-purple-background text-calendar-event-purple-title",
+    time: "text-calendar-event-purple-time",
+    dot: "bg-calendar-event-purple-title",
+  },
+  lime: {
+    chip: "bg-calendar-event-lime-background text-calendar-event-lime-title",
+    time: "text-calendar-event-lime-time",
+    dot: "bg-calendar-event-lime-title",
+  },
+  emerald: {
+    chip: "bg-calendar-event-emerald-background text-calendar-event-emerald-title",
+    time: "text-calendar-event-emerald-time",
+    dot: "bg-calendar-event-emerald-title",
+  },
 };
 
 export interface CalendarProps {
@@ -204,16 +227,20 @@ export function Calendar({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-3xl border border-border-button-default bg-background-secondary-default p-2">
-        <div className="min-w-[44rem]">
-          <div className="grid grid-cols-7 gap-1.5 px-0.5 pb-1.5" aria-hidden="true">
+      {/* No fixed min-width: on phones the grid compacts to day numbers +
+          event dots (tapping a day opens the day detail), and the rich
+          event chips appear from the sm breakpoint up. The outer scroll
+          is only a safety net for unusually dense desktop content. */}
+      <div className="overflow-x-auto rounded-3xl border border-border-button-default bg-background-secondary-default p-1.5 sm:p-2">
+        <div>
+          <div className="grid grid-cols-7 gap-0.5 px-0.5 pb-1.5 sm:gap-1.5" aria-hidden="true">
             {weekdayLabels.map((weekday, i) => (
-              <span key={`${weekday}-${i}`} className="text-center text-caption-1-medium text-text-tertiary">
+              <span key={`${weekday}-${i}`} className="truncate text-center text-caption-2-medium text-text-tertiary sm:text-caption-1-medium">
                 {weekday}
               </span>
             ))}
           </div>
-          <div className="grid grid-cols-7 gap-1.5">
+          <div className="grid grid-cols-7 gap-0.5 sm:gap-1.5">
             {days.map((day) => {
               const key = dayKey(day);
               const inMonth = day.getMonth() === month.getMonth();
@@ -222,12 +249,15 @@ export function Calendar({
               const visible = dayEvents.slice(0, maxEventsPerDay);
               const hiddenCount = dayEvents.length - visible.length;
               const dayLabel = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" }).format(day);
+              const dayAriaLabel = `${isToday ? `${dayLabel} (today)` : dayLabel}${
+                dayEvents.length > 0 ? `, ${dayEvents.length} event${dayEvents.length === 1 ? "" : "s"}` : ""
+              }`;
 
               return (
                 <div
                   key={key}
                   className={cx(
-                    "flex min-h-24 flex-col gap-1 rounded-xl p-1.5 sm:min-h-28",
+                    "flex min-h-12 flex-col gap-0.5 rounded-lg p-0.5 sm:min-h-28 sm:gap-1 sm:rounded-xl sm:p-1.5",
                     inMonth ? "bg-background-primary-default" : "bg-background-tertiary-default",
                     isToday && "ring-2 ring-accent-500",
                   )}
@@ -235,23 +265,41 @@ export function Calendar({
                 >
                   <button
                     type="button"
-                    aria-label={isToday ? `${dayLabel} (today)` : dayLabel}
+                    aria-label={dayAriaLabel}
                     disabled={!onDayClick}
                     onClick={(click) => {
                       click.stopPropagation();
                       onDayClick?.(new Date(day));
                     }}
                     className={cx(
-                      "self-start rounded-md px-1 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                      "self-start rounded-md px-1 py-0.5 text-caption-1-medium outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring sm:text-body-2-medium",
                       onDayClick && "cursor-pointer",
-                      inMonth ? "text-body-2-medium text-text-primary" : "text-body-2-regular text-text-tertiary",
+                      inMonth ? "text-text-primary" : "text-text-tertiary",
                       isToday && "font-semibold text-accent-700",
                     )}
                   >
                     {day.getDate()}
                   </button>
 
-                  <div className="mt-auto flex flex-col gap-1">
+                  {/* Phone density: tone dots + overflow count, no chips. */}
+                  <div className="flex flex-wrap items-center gap-0.5 px-0.5 sm:hidden" aria-hidden="true">
+                    {dayEvents.slice(0, 3).map((event, index) => (
+                      <span
+                        key={`${event.id}-dot-${index}`}
+                        className={cx(
+                          "h-1.5 w-1.5 rounded-full",
+                          toneClass[event.tone ?? "blue"].dot,
+                        )}
+                      />
+                    ))}
+                    {dayEvents.length > 3 && (
+                      <span className="text-caption-2-medium leading-none text-text-tertiary">
+                        +{dayEvents.length - 3}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-auto hidden flex-col gap-1 sm:flex">
                     {hiddenCount > 0 && (
                       <button
                         type="button"
