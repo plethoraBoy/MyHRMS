@@ -586,6 +586,63 @@ pub(super) async fn download_version(
     }))))
 }
 
+/// Re-runs the malware scan over an already-stored version and records the
+/// new verdict. This is how legacy `unscanned` rows (stored before scanning
+/// was mandatory) become downloadable again: a `clean` verdict unseals the
+/// version, an `infected` verdict seals it and answers 422. Scanner errors
+/// fail closed (503, previous status untouched).
+pub(super) async fn rescan_version(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(scanner): Extension<MalwareScanning>,
+    Path((id, version)): Path<(Uuid, i32)>,
+) -> Result<Json<ApiResponse<VersionRow>>, UploadError> {
+    require(&user, "documents.manage")?;
+    let _doc = load_document(&db, user.tenant_id(), id).await?;
+    let content: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT content FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2 AND version = $3",
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(version)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let content = content.ok_or(ApiError::NotFound)?;
+    let outcome = scanner
+        .scan(&content)
+        .await
+        .map_err(|error| UploadError::ScanUnavailable(error.to_string()))?;
+    if outcome == ScanOutcome::NotScanned && is_production_env() {
+        return Err(UploadError::ScanUnavailable(
+            "malware scanning is not configured (CLAMAV_HOST is not set)".into(),
+        ));
+    }
+    let infected = matches!(outcome, ScanOutcome::Infected { .. });
+    let row: VersionRow = sqlx::query_as(
+        r#"UPDATE org.document_versions
+           SET scan_status = $4, scan_signature = $5,
+               scanned_at = CASE WHEN $4 = 'unscanned' THEN NULL ELSE now() END
+           WHERE tenant_id = $1 AND document_id = $2 AND version = $3
+           RETURNING id, document_id, version, size_bytes, change_note, created_by_user_id, created_at,
+                     scan_status, scan_signature, scanned_at"#,
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(version)
+    .bind(outcome.status())
+    .bind(outcome.signature())
+    .fetch_one(&db)
+    .await
+    .map_err(map_db_error)?;
+    if infected {
+        return Err(UploadError::Infected {
+            signature: row.scan_signature.clone(),
+        });
+    }
+    Ok(Json(ApiResponse::new(row)))
+}
+
 /// Presigned PUT target for the next version of a document. Only object
 /// storage can hand out an external URL; the database-backed default keeps
 /// the existing JSON upload path and answers 409 here.
@@ -1052,6 +1109,10 @@ pub fn routes_with_scanner(
         .route(
             "/api/v1/documents/{id}/versions/{version}/content",
             axum::routing::get(download_version),
+        )
+        .route(
+            "/api/v1/documents/{id}/versions/{version}/rescan",
+            axum::routing::post(rescan_version),
         )
         .route(
             "/api/v1/documents/{id}/upload-url",

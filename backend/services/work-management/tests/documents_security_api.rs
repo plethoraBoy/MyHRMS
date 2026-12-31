@@ -497,3 +497,79 @@ async fn version_that_is_not_clean_cannot_be_downloaded(db: PgPool) {
             .contains("scan status")
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn rescan_unseals_clean_versions_and_seals_infected_ones(db: PgPool) {
+    let tenant = seed_tenant(&db, "rescan-co").await;
+    let hr = token(
+        tenant,
+        &["hr_manager"],
+        &["documents.view", "documents.manage"],
+    );
+    let viewer = token(tenant, &["employee"], &["documents.view"]);
+    let app = app_with_scanner(db.clone(), MalwareScanning::new(MarkerScanner));
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/v1/documents",
+        &hr,
+        Some(upload("clean", b"innocent text")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let doc_id = body["data"]["id"].as_str().unwrap().to_string();
+    let rescan_uri = format!("/api/v1/documents/{doc_id}/versions/1/rescan");
+
+    // Simulate a legacy unscanned row, then rescan: clean verdict recorded.
+    sqlx::query(
+        "UPDATE org.document_versions SET scan_status = 'unscanned', scanned_at = NULL \
+         WHERE tenant_id = $1",
+    )
+    .bind(tenant)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // Rescan requires documents.manage.
+    let (status, _) = send(&app, "POST", &rescan_uri, &viewer, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, rescanned) = send(&app, "POST", &rescan_uri, &hr, None).await;
+    assert_eq!(status, StatusCode::OK, "{rescanned}");
+    assert_eq!(rescanned["data"]["scan_status"], "clean");
+    assert!(rescanned["data"]["scanned_at"].is_string());
+
+    // Poison the stored bytes: rescan must record the infected verdict,
+    // answer 422, and the version must stop downloading.
+    sqlx::query(
+        "UPDATE org.document_versions SET content = $2, scan_status = 'unscanned' \
+         WHERE tenant_id = $1",
+    )
+    .bind(tenant)
+    .bind(b"now carrying EICAR bytes".to_vec())
+    .execute(&db)
+    .await
+    .unwrap();
+    let (status, rejected) = send(&app, "POST", &rescan_uri, &hr, None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{rejected}");
+    assert_eq!(rejected["error"]["code"], "DOCUMENT_INFECTED");
+
+    let status_row: String =
+        sqlx::query_scalar("SELECT scan_status FROM org.document_versions WHERE tenant_id = $1")
+            .bind(tenant)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(status_row, "infected");
+
+    let (status, _) = send(
+        &app,
+        "GET",
+        &format!("/api/v1/documents/{doc_id}/versions/1/content"),
+        &hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
