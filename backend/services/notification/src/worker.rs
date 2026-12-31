@@ -368,6 +368,13 @@ pub async fn run(db: Db) {
     let mut ticker = tokio::time::interval(Duration::from_secs(5));
     loop {
         ticker.tick().await;
+        // MASTER relay: this batch spans EVERY tenant (rows carry their own
+        // tenant_id), so it must NOT enter a single `with_tenant_context` GUC —
+        // that would hide other tenants' rows under the fail-closed RLS policy.
+        // It runs on the privileged control pool; in production that role is a
+        // dedicated non-superuser BYPASSRLS system/migrator role (see the
+        // `runtime_roles` test), not the per-tenant hrms_<slug>_* role. The
+        // per-tenant loop below DOES scope each batch to its tenant.
         match process_pending_with(&db, 50, email.as_ref(), sms.as_ref()).await {
             Ok(0) => {}
             Ok(count) => tracing::info!(count, "outbox events consumed (master)"),
