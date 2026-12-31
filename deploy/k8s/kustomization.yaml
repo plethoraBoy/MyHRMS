@@ -1,0 +1,36 @@
+# Kustomize entry point for registry/tag overrides (item 12).
+# Validate:  kubectl apply --dry-run=client -k deploy/k8s
+#
+# Replace registry.example.com with your registry (or drop the images: block to
+# keep the compose-built myhrms-<service>:latest names). Plain `kubectl apply -f`
+# on the individual YAML files works too; the images: block is the single place
+# that maps the local image names to a registry path and release tag.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 00-namespace.yaml
+  - 01-configmap.yaml
+  - 02-secret.example.yaml
+  - 10-postgres.yaml
+  - 11-redis.yaml
+  - 12-clamav.yaml
+  - 20-apps.yaml
+  - 30-ingress.yaml
+  - 40-pdb.yaml
+  - 41-networkpolicy.yaml
+
+images:
+  - { name: myhrms-gateway,            newName: registry.example.com/myhrms-gateway,            newTag: latest }
+  - { name: myhrms-auth,               newName: registry.example.com/myhrms-auth,               newTag: latest }
+  - { name: myhrms-organization,       newName: registry.example.com/myhrms-organization,       newTag: latest }
+  - { name: myhrms-people-workforce,   newName: registry.example.com/myhrms-people-workforce,   newTag: latest }
+  - { name: myhrms-communications,     newName: registry.example.com/myhrms-communications,     newTag: latest }
+  - { name: myhrms-finance-payroll,    newName: registry.example.com/myhrms-finance-payroll,    newTag: latest }
+  - { name: myhrms-talent-hiring,      newName: registry.example.com/myhrms-talent-hiring,      newTag: latest }
+  - { name: myhrms-work-management,    newName: registry.example.com/myhrms-work-management,    newTag: latest }
+  - { name: myhrms-school-core,        newName: registry.example.com/myhrms-school-core,        newTag: latest }
+  - { name: myhrms-school-student,     newName: registry.example.com/myhrms-school-student,     newTag: latest }
+  - { name: myhrms-school-health,      newName: registry.example.com/myhrms-school-health,      newTag: latest }
+  - { name: myhrms-school-pharmacy,    newName: registry.example.com/myhrms-school-pharmacy,    newTag: latest }
+  - { name: myhrms-school-reporting,   newName: registry.example.com/myhrms-school-reporting,   newTag: latest }

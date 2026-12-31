@@ -1,0 +1,57 @@
+# Network segmentation (item 12).
+#
+# The compose/dev topology is one flat network, so these policies are a
+# STARTING POINT that preserves the real call graph:
+#   ingress controller -> gateway:8080
+#   gateway            -> every app service (proxy)
+#   app services       -> each other (internal token calls) and to
+#                         postgres:5432 / redis:6379 / clamav:3310
+# All of those run in namespace `myhrms`, so intra-namespace traffic is
+# allowed; cross-namespace / direct external pod access is denied except the
+# ingress controller reaching the gateway. Egress is left open on purpose
+# (DNS + external email/SMS/S3/AI providers); tighten with egress policies
+# once those endpoints are pinned.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: myhrms
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Allow all in-namespace pod-to-pod traffic (gateway->services,
+# service->service, service->postgres/redis/clamav).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: myhrms
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# The ingress controller (Traefik in k3s runs in kube-system) may reach the
+# gateway on its public port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-controller-to-gateway
+  namespace: myhrms
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: TCP
+          port: 8080

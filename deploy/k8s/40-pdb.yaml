@@ -1,0 +1,94 @@
+# PodDisruptionBudgets for the 13 application deployments (item 12).
+# Single-replica dev topology uses maxUnavailable: 1 so a node drain can still
+# evict a pod; raise replicas and switch to minAvailable in production.
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: gateway, namespace: myhrms, labels: { app.kubernetes.io/name: gateway, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: gateway } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: auth, namespace: myhrms, labels: { app.kubernetes.io/name: auth, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: auth } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: organization, namespace: myhrms, labels: { app.kubernetes.io/name: organization, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: organization } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: people-workforce, namespace: myhrms, labels: { app.kubernetes.io/name: people-workforce, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: people-workforce } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: communications, namespace: myhrms, labels: { app.kubernetes.io/name: communications, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: communications } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: finance-payroll, namespace: myhrms, labels: { app.kubernetes.io/name: finance-payroll, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: finance-payroll } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: talent-hiring, namespace: myhrms, labels: { app.kubernetes.io/name: talent-hiring, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: talent-hiring } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: work-management, namespace: myhrms, labels: { app.kubernetes.io/name: work-management, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: work-management } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: school-core, namespace: myhrms, labels: { app.kubernetes.io/name: school-core, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: school-core } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: school-student, namespace: myhrms, labels: { app.kubernetes.io/name: school-student, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: school-student } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: school-health, namespace: myhrms, labels: { app.kubernetes.io/name: school-health, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: school-health } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: school-pharmacy, namespace: myhrms, labels: { app.kubernetes.io/name: school-pharmacy, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: school-pharmacy } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: school-reporting, namespace: myhrms, labels: { app.kubernetes.io/name: school-reporting, app.kubernetes.io/part-of: myhrms } }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: school-reporting } }

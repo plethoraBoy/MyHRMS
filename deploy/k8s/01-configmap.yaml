@@ -1,0 +1,44 @@
+﻿# Non-secret configuration shared by MyHRMS services.
+# Secrets (DATABASE_URL, JWT_SECRET, etc.) live in the Secret (see 02-secret.example.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: myhrms-config
+  namespace: myhrms
+  labels:
+    app.kubernetes.io/part-of: myhrms
+data:
+  APP_ENV: "production"
+  JWT_ISSUER: "hrms-k8s"
+  ACCESS_TOKEN_TTL_SECONDS: "900"
+  CORS_ORIGINS: "https://hrms.example.local" # replace with your real frontend/origin(s), comma-separated
+  PLATFORM_TENANT_SLUG: "platform"
+  TENANT_DB_PROVIDER: "shared_postgres"
+
+  # Postgres connection (non-secret parts; password/URL are in the Secret).
+  POSTGRES_DB: "hrms"
+  POSTGRES_USER: "hrms"
+  POSTGRES_PORT: "5432"
+  POSTGRES_HOST: "postgres"
+
+  # In-cluster service discovery.
+  REDIS_URL: "redis://redis:6379"
+  AUTH_URL: "http://auth:8081"
+  ORG_URL: "http://organization:8082"
+  PEOPLE_URL: "http://people-workforce:8083"
+  COMMS_URL: "http://communications:8085"
+  FINANCE_URL: "http://finance-payroll:8087"
+  TALENT_URL: "http://talent-hiring:8088"
+  WORK_URL: "http://work-management:8094"
+  SCHOOL_CORE_URL: "http://school-core:8095"
+  SCHOOL_STUDENT_URL: "http://school-student:8096"
+  SCHOOL_HEALTH_URL: "http://school-health:8097"
+  SCHOOL_PHARMACY_URL: "http://school-pharmacy:8098"
+  SCHOOL_REPORTING_URL: "http://school-reporting:8099"
+  # Legacy upstream names still read by some merged services (see docker-compose.yml).
+  EMPLOYEE_URL: "http://people-workforce:8083"
+  LEAVE_URL: "http://people-workforce:8083"
+
+  # ClamAV (work-management). Internal cluster service; no host port.
+  CLAMAV_HOST: "clamav"
+  CLAMAV_PORT: "3310"

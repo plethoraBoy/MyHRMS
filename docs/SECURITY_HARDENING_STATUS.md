@@ -205,3 +205,54 @@ the CI run triggered by the final push.
 - Backup drill automation added: .github/workflows/backup-restore-drill.yml (weekly/on-demand) and docker-compose.yml ops ackup service (scripts/backup/compose-backup.sh).
 - A11y smoke: pps/web/e2e/a11y-smoke.spec.ts + login main landmark. Full rendered responsive/a11y matrix remains NOT VERIFIED.
 - Still blocked/design-owned: full immediate access-token revocation (gateway/Redis check), RLS FORCE/non-owner runtime role split, cookie-session BFF, off-site/WORM production backups + human-signed restore drills, in-app recovery dashboard, quarantine UI, promoting reporting scanners to required after baseline triage.
+
+## Follow-up pass (2027-01-01): edge revocation, RLS enforcement, role model
+
+- **Gateway revocation is no longer only TTL-bound.** The gateway checks the
+  `jti` denylist (`hrms:rev:jti:{jti}`, written by auth logout/logout-all with
+  the token's remaining TTL) and compares the JWT `ver` claim to
+  `auth.users.token_version` via
+  `GET /internal/users/{id}/token-version?tenant_id=…` (cached in Redis
+  `hrms:tv:{user_id}` for **30s**). A stale `ver` → `401 TOKEN_VERSION_STALE`.
+  The version lookup fails **open** if auth/Redis are unavailable (signature +
+  downstream `AuthUser` still apply); the jti check degrades to "not listed" on
+  a Redis outage. Password-change/admin-revoke/suspension bump
+  `token_version`, so they propagate within the 30s cache.
+- **Tenant-context cache TTLs:** primary `hrms:ctx:{tenant}` = **60s**; a
+  secondary `hrms:ctx:stale:{tenant}` = **600s** is served only when the
+  primary is cold and organization is unreachable, and every stale serve
+  increments `hrms_gateway_stale_context_serves_total` (`/metrics`). An
+  authoritative organization **404 still fails closed** (unknown tenant).
+- **RLS is now enforced (migration 0092).** Every table with the 0087
+  `tenant_isolation` policy is `FORCE`d and gets a RESTRICTIVE
+  `tenant_context_required` policy
+  (`tenant_id::text = current_setting('app.tenant_id', true)`), so an unset or
+  empty GUC returns **0 rows**. The request pool sets the GUC on every acquire;
+  the tenant outbox worker wraps each tenant batch in `with_tenant_context`.
+- **Role model / production action (item 5).** The dev/CI `hrms` role is a
+  Postgres **superuser** and bypasses RLS even after FORCE; the per-tenant
+  `hrms_<slug>_<id>` roles are `NOSUPERUSER` + `NOBYPASSRLS` and own their
+  tenant DB. Production must (a) keep the superuser/owner DSN only for the
+  migration step, (b) use the least-privilege tenant role for tenant data
+  pools, and (c) provision a dedicated **non-superuser `BYPASSRLS` system
+  role** for the cross-tenant master outbox relay and control-plane pool.
+  The master relay batch spans many tenants, so it must NOT set one
+  `app.tenant_id`; the BYPASSRLS system role is the correct equivalent. Tests
+  `runtime_roles` and `rls_coverage_guard` enforce these properties.
+- **Presigned S3 uploads (residual, unchanged):** direct-to-bucket PUTs still
+  have no server-side scan hook; only the base64/bytea document path is
+  fail-closed scanned and download-gated. Treat the presigned path as
+  untrusted until an S3-event → scan → promote/quarantine lifecycle exists.
+- **Connect attachments are end-to-end encrypted envelopes** stored as JSONB
+  (512 KiB cap); the server cannot inspect ciphertext, so server-side ClamAV is
+  not applicable — scanning must happen on the sending client or after
+  decryption. This is why no shared `file-service` was extracted.
+- **School-domain outbox events** (`school.student.created`,
+  `school.assessment.published`, `school.health_camp.*`, `school.stock.*`, …)
+  are integration/audit signals with no notification arm. The communications
+  relay now acknowledges the `school.` prefix instead of dead-lettering it;
+  add a `dispatch` arm (and remove the prefix from
+  `is_intentionally_unmapped`) when a real school notification is wanted.
+- **Outbox schema version:** `shared.outbox_events.schema_version`
+  (`NOT NULL DEFAULT 1`, migration 0093) is populated by `enqueue_event`;
+  consumers may branch on it in future.

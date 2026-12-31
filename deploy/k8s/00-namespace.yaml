@@ -1,0 +1,7 @@
+﻿apiVersion: v1
+kind: Namespace
+metadata:
+  name: myhrms
+  labels:
+    app.kubernetes.io/name: myhrms
+    app.kubernetes.io/part-of: myhrms

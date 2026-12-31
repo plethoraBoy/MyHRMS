@@ -1,0 +1,40 @@
+﻿# Public entry point: routes external traffic to the gateway ONLY.
+# Replace hrms.example.local with your real hostname. Add/adjust TLS for your cluster.
+#
+# k3s ships Traefik by default (ingressClassName: traefik). For other controllers
+# (nginx, etc.) set the appropriate ingressClassName and annotations.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: myhrms-gateway
+  namespace: myhrms
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: myhrms
+  annotations:
+    kubernetes.io/ingress.class: traefik
+    # cert-manager: issue/renew the TLS secret automatically. Create the
+    # ClusterIssuer first (letsencrypt-prod or your internal CA), or remove
+    # these two annotations and supply myhrms-tls manually.
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    cert-manager.io/acme-http01-edit-in-place: "true"
+    # Body limit matches the gateway/services 2 MB default (documents are base64).
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - hrms.example.local
+      secretName: myhrms-tls # create this TLS secret (cert-manager or manual). Replace host above.
+  rules:
+    - host: hrms.example.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 8080

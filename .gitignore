@@ -24,3 +24,9 @@ backend/generated/
 .bla-hardened/
 backend/release/
 .blarc
+
+deploy/k8s/secret.yaml
+
+# Local database backups produced during ops/runbooks (never commit dumps).
+backups/
+*.dump
