@@ -9,5 +9,11 @@
   "dependencies": {
     "@tanstack/react-query": "^5.60.0",
     "@workspace/shared": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "react": "^19.0.0"
   }
 }

@@ -153,7 +153,7 @@ export function LoginView({
           </p>
         </section>
 
-        <section className="flex items-center justify-center rounded-[32px] bg-background-primary-default px-5 py-12 sm:px-10">
+        <main className="flex items-center justify-center rounded-[32px] bg-background-primary-default px-5 py-12 sm:px-10">
           <div className="w-full max-w-md">
             <div className="mb-8 flex items-center gap-3 lg:hidden">
               <span className="flex size-10 items-center justify-center rounded-full bg-text-primary text-headline-semibold text-background-primary-default">
@@ -282,7 +282,7 @@ export function LoginView({
               for 15 minutes.
             </p>
           </div>
-        </section>
+        </main>
       </div>
     </div>
   );

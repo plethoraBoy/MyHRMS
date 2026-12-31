@@ -89,6 +89,7 @@ fn token(tenant: Uuid, roles: &[&str], perms: &[&str]) -> String {
         tenant,
         roles.iter().map(|r| r.to_string()).collect(),
         perms.iter().map(|p| p.to_string()).collect(),
+        0,
         900,
     )
     .unwrap()

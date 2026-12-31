@@ -47,6 +47,7 @@ pub fn issue_setup_token(
         tenant_id,
         Vec::new(),
         Vec::new(),
+        0,
         SETUP_TOKEN_TTL_SECONDS,
     )?;
     Ok((token, SETUP_TOKEN_TTL_SECONDS))

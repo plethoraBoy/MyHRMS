@@ -48,3 +48,46 @@ jobs:
       # Audits the committed yarn.lock; no node_modules install required.
       - name: Audit npm dependencies against the GitHub advisory DB
         run: yarn npm audit --all --recursive
+
+  cargo-deny:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: cargo-deny
+      - name: Deny vulnerable/yanked crates and bad sources
+        run: cargo deny check advisories bans sources
+
+  trivy-fs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Trivy filesystem/config scan
+        uses: aquasecurity/trivy-action@c1824fd6edce30d7ab345a9989de00bbd46ef284 # v0.34.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          # Report HIGH/CRITICAL findings; do not block merges until a baseline
+          # triage is complete (tracked in docs/SECURITY_HARDENING_STATUS.md).
+          exit-code: '0'
+
+  checkov:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Checkov IaC scan (Docker/Terraform/GitHub Actions)
+        uses: bridgecrewio/checkov-action@02a4c5d6a02367e5ea493c34c26b094302fd3f61 # v12.3075.0
+        with:
+          directory: .
+          framework: dockerfile,github_actions,terraform
+          quiet: true
+          # Report findings without blocking until baseline triage is complete.
+          soft_fail: true

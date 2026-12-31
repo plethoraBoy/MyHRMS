@@ -53,6 +53,7 @@ pub fn router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
             post(session::change_password),
         )
         .route("/api/v1/auth/logout", post(session::logout))
+        .route("/api/v1/auth/logout-all", post(session::logout_all))
         .route("/api/v1/auth/audit", get(audit::audit))
         .route(
             "/api/v1/auth/access/users",

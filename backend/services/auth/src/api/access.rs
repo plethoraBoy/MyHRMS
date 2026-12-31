@@ -381,6 +381,14 @@ pub(super) async fn set_user_status(
         .await
         .map_err(map_db_error)?;
     if status == "suspended" {
+        sqlx::query(
+            "UPDATE auth.users SET token_version = token_version + 1 WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(id)
+        .bind(user.tenant_id())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
         sqlx::query("UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
             .bind(id)
             .execute(&mut *tx)
@@ -410,6 +418,14 @@ pub(super) async fn revoke_user_sessions(
 ) -> ApiResult<StatusCode> {
     require(&user, "auth.access.manage")?;
     ensure_tenant_user(&db, user.tenant_id(), id).await?;
+    sqlx::query(
+        "UPDATE auth.users SET token_version = token_version + 1 WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
     sqlx::query("UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
         .bind(id)
         .execute(&db)

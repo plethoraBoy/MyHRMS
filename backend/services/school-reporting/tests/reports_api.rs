@@ -49,6 +49,7 @@ fn token(tenant: Uuid, user: Uuid, perms: &[&str]) -> String {
         tenant,
         vec!["tenant_admin".into()],
         perms.iter().map(|p| p.to_string()).collect(),
+        0,
         900,
     )
     .unwrap()

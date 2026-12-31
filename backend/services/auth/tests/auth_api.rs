@@ -223,6 +223,7 @@ async fn audit_requires_permission_and_never_crosses_tenants(db: PgPool) {
         tenant_a,
         vec!["auditor".into()],
         vec!["audit.view".into()],
+        0,
         900,
     )
     .unwrap();
@@ -232,6 +233,7 @@ async fn audit_requires_permission_and_never_crosses_tenants(db: PgPool) {
         tenant_a,
         vec!["employee".into()],
         vec![],
+        0,
         900,
     )
     .unwrap();
@@ -275,6 +277,7 @@ async fn mfa_login_requires_a_valid_second_factor_and_consumes_recovery_codes(db
         tenant,
         vec!["employee".into()],
         vec![],
+        0,
         900,
     )
     .unwrap();
@@ -606,6 +609,7 @@ fn token_for(tenant: Uuid, user: Uuid, roles: &[&str], perms: &[&str]) -> String
         tenant,
         roles.iter().map(|r| r.to_string()).collect(),
         perms.iter().map(|p| p.to_string()).collect(),
+        0,
         900,
     )
     .unwrap()

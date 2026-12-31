@@ -41,6 +41,11 @@ pub struct Claims {
     pub perms: Vec<String>,
     pub iss: String,
     pub exp: usize,
+    /// Monotonic credential version. Bumped on password change / logout-all so
+    /// future enforcement can reject stale tokens; defaults to 0 for tokens
+    /// issued before this field existed.
+    #[serde(default)]
+    pub ver: i32,
 }
 
 pub fn issue(
@@ -49,6 +54,7 @@ pub fn issue(
     tid: Uuid,
     roles: Vec<String>,
     perms: Vec<String>,
+    ver: i32,
     ttl_seconds: i64,
 ) -> ApiResult<String> {
     let exp = chrono::Utc::now().timestamp().saturating_add(ttl_seconds) as usize;
@@ -65,6 +71,7 @@ pub fn issue(
             perms,
             iss: cfg.issuer.clone(),
             exp,
+            ver,
         },
         &key,
     )
@@ -237,11 +244,13 @@ mod tests {
             Uuid::new_v4(),
             vec!["hr".into()],
             vec!["employee.create".into()],
+            0,
             900,
         )
         .unwrap();
         let claims = verify(&cfg, &token).unwrap();
         let user = AuthUser(claims);
+        assert_eq!(user.0.ver, 0);
         assert!(user.has("employee.create"));
         assert!(!user.has("payroll.process"));
         assert!(require(&user, "employee.create").is_ok());
@@ -255,9 +264,9 @@ mod tests {
             secret: "a-completely-different-secret-32b".into(),
             issuer: "hrms-test".into(),
         };
-        let token = issue(&cfg, Uuid::new_v4(), Uuid::new_v4(), vec![], vec![], 900).unwrap();
+        let token = issue(&cfg, Uuid::new_v4(), Uuid::new_v4(), vec![], vec![], 0, 900).unwrap();
         assert!(verify(&other, &token).is_err());
-        let expired = issue(&cfg, Uuid::new_v4(), Uuid::new_v4(), vec![], vec![], -60).unwrap();
+        let expired = issue(&cfg, Uuid::new_v4(), Uuid::new_v4(), vec![], vec![], 0, -60).unwrap();
         assert!(verify(&cfg, &expired).is_err());
     }
 

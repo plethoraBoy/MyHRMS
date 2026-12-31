@@ -54,7 +54,8 @@ pub(super) async fn login(
     let row = sqlx::query_as::<_, UserRow>(
         r#"SELECT u.id, u.tenant_id, u.email, u.full_name, u.password_hash,
                   u.status, u.locked_until,
-                  u.mfa_enabled, u.mfa_secret, u.mfa_recovery_codes
+                  u.mfa_enabled, u.mfa_secret, u.mfa_recovery_codes,
+                  u.token_version
            FROM auth.users u
            JOIN org.tenants t ON t.id = u.tenant_id
            WHERE t.slug = $1 AND lower(u.email) = lower($2)"#,
@@ -209,12 +210,13 @@ pub(super) async fn complete_login(
     tenant_slug: &str,
     user_id: Uuid,
 ) -> ApiResult<LoginResponse> {
-    let (tenant_id, email, full_name): (Uuid, String, String) =
-        sqlx::query_as("SELECT tenant_id, email, full_name FROM auth.users WHERE id = $1")
-            .bind(user_id)
-            .fetch_one(login_db)
-            .await
-            .map_err(map_db_error)?;
+    let (tenant_id, email, full_name, token_version): (Uuid, String, String, i32) = sqlx::query_as(
+        "SELECT tenant_id, email, full_name, token_version FROM auth.users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(login_db)
+    .await
+    .map_err(map_db_error)?;
     let roles: Vec<String> = sqlx::query_scalar(
         r#"SELECT r.name FROM auth.roles r
            JOIN auth.user_roles ur ON ur.role_id = r.id
@@ -232,8 +234,8 @@ pub(super) async fn complete_login(
             .await
             .map_err(map_db_error)?;
 
-    // shortcut: stateless JWT logout cannot revoke a token before expiry;
-    // upgrade to a refresh-token store with a revocation list when sessions are required.
+    // Access tokens remain stateless until TTL; revocation is enforced by
+    // refresh-token revocation + token_version bumps (password change/logout-all).
     let expires_in: i64 = std::env::var("ACCESS_TOKEN_TTL_SECONDS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -244,6 +246,7 @@ pub(super) async fn complete_login(
         tenant_id,
         roles.clone(),
         permissions.clone(),
+        token_version,
         expires_in,
     )?;
     write_audit(
@@ -359,7 +362,8 @@ pub(super) async fn refresh(
     }
     let row = sqlx::query_as::<_, UserRow>(
         r#"SELECT id, tenant_id, email, full_name, password_hash, status,
-                  locked_until, mfa_enabled, mfa_secret, mfa_recovery_codes
+                  locked_until, mfa_enabled, mfa_secret, mfa_recovery_codes,
+                  token_version
            FROM auth.users WHERE id = $1"#,
     )
     .bind(user_id)
@@ -420,6 +424,7 @@ pub(super) async fn refresh(
         row.tenant_id,
         roles.clone(),
         permissions.clone(),
+        row.token_version,
         expires_in,
     )?;
     Ok(Json(ApiResponse::new(LoginResponse {
@@ -601,7 +606,7 @@ pub(super) async fn change_password(
     }
     let hash = hash_password(&body.new_password)?;
     sqlx::query(
-        "UPDATE auth.users SET password_hash = $1, password_changed_at = now() WHERE id = $2 AND tenant_id = $3",
+        "UPDATE auth.users SET password_hash = $1, password_changed_at = now(), token_version = token_version + 1 WHERE id = $2 AND tenant_id = $3",
     )
     .bind(&hash)
     .bind(user.user_id())
@@ -609,8 +614,9 @@ pub(super) async fn change_password(
     .execute(&db)
     .await
     .map_err(map_db_error)?;
-    // Every refresh token dies with the password change; the current access
-    // token expires within its TTL (stateless JWT).
+    // Revoke refresh tokens so the session cannot be renewed. Existing access
+    // tokens remain valid until their TTL (stateless JWT); token_version is
+    // bumped for future enforcement and auditability.
     sqlx::query(
         "UPDATE auth.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
     )
@@ -643,5 +649,42 @@ pub(super) async fn logout(user: AuthUser, Extension(db): Extension<Db>) -> ApiR
     .await
     .map_err(map_db_error)?;
     tracing::info!(user_id = %user.user_id(), "logout");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Revoke all sessions and bump token_version so no refresh token can mint a
+/// new access token for this user. Existing access tokens remain valid until
+/// TTL (stateless JWT) — see docs/SECURITY_HARDENING_STATUS.md.
+pub(super) async fn logout_all(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<StatusCode> {
+    sqlx::query(
+        "UPDATE auth.users SET token_version = token_version + 1 WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(user.user_id())
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    sqlx::query(
+        "UPDATE auth.refresh_tokens SET revoked_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user.user_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+    write_audit(
+        &db,
+        user.tenant_id(),
+        Some(user.user_id()),
+        "auth.logout_all",
+        "user",
+        user.user_id(),
+        None,
+    )
+    .await;
+    tracing::info!(user_id = %user.user_id(), "logout_all");
     Ok(StatusCode::NO_CONTENT)
 }

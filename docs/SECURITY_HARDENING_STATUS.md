@@ -81,14 +81,17 @@ run 52875034696 — backend/frontend/E2E/links all passed).
 
 ## BLOCKED (concrete reason + required design)
 
-- **Access-token revocation (`token_version`).** Access JWTs are stateless
-  (15-min TTL) and accepted by every service via `AuthUser` extraction
-  with no DB access in the extractor. Proper fix needs a version claim +
-  bump sites (password change, disable, revoke-all) + a per-request check
-  (DB or Redis-backed invalidation) designed across all services.
-  Plumbing added without enforcement would be fake security, so this is
-  deferred as one designed slice. Interim: refresh revocation is
-  immediate; access tokens expire within `ACCESS_TOKEN_TTL_SECONDS`.
+- **Access-token revocation (`token_version`) — PARTIAL (foundation in
+  place).** `backend/migrations/0088_auth_token_version.sql` adds
+  `auth.users.token_version`; JWT claims now carry `ver` (default 0 for
+  tokens issued before this field). `token_version` is bumped and refresh
+  tokens are revoked on password change, `POST /api/v1/auth/logout-all`,
+  admin session revoke, and user suspension; refresh mints new access
+  tokens carrying the current version. **Still missing:** access tokens
+  remain stateless until TTL (no gateway/Redis revocation check and no
+  per-request DB lookup in `AuthUser` extraction) — full immediate
+  invalidation needs a blacklist or gateway-side version check across all
+  services. Access-token TTL remains the interim bound.
 - **RLS enforcement (policy coverage expanded, runtime role split still
   pending).** Migration 0087 now installs the permissive-when-context-empty
   tenant policy on every NOT-NULL-`tenant_id` table, so coverage no longer
@@ -107,18 +110,20 @@ run 52875034696 — backend/frontend/E2E/links all passed).
   (CSRF tokens, cross-tab refresh, native-shell compatibility) — an
   architecture slice, not a patch. Do not start until the gateway can
   own the refresh cookie for the web origin.
-- **Backup/restore programme — PARTIAL (tooling + CI restore test;
-  scheduling/off-site still operator-owned).** `scripts/backup/` provides
-  `postgres_backup.sh` (globals + per-database custom dumps, manifest,
+- **Backup/restore programme — PARTIAL (tooling + CI restore test + weekly
+  drill workflow; scheduling/off-site still operator-owned).** `scripts/backup/`
+  provides `postgres_backup.sh` (globals + per-database custom dumps, manifest,
   SHA-256 checksums, retention), `postgres_restore_verify.sh` (restores every
-  dump into throwaway `verify_*` databases, counts tables, drops them), and
-  `ci_test.sh`. The `backup-restore` CI job runs a real dump→restore cycle
-  against a Postgres 17 service on every push. `docs/BACKUP_RECOVERY.md`
-  covers scheduling, encryption, off-site copy, whole-instance and
-  single-tenant restore, and RPO/RTO. Still missing: actual scheduled
-  production backups, off-site/WORM storage, periodic human restore drills,
-  and the in-app recovery dashboard (operator/infrastructure decisions;
-  `TENANT_DB_BACKUP_COMMAND` hook already exists in provisioning).
+  dump into throwaway `verify_*` databases, counts tables, drops them),
+  `ci_test.sh`, and `compose-backup.sh` (ops profile). The `backup-restore` CI
+  job runs a real dump->restore cycle on every push, and
+  `.github/workflows/backup-restore-drill.yml` runs the same drill weekly/on
+  demand. `docker-compose.yml` includes an `ops` `backup` service.
+  `docs/BACKUP_RECOVERY.md` covers scheduling, encryption, off-site copy,
+  whole-instance and single-tenant restore, and RPO/RTO. Still missing:
+  scheduled production backups to off-site/WORM storage, periodic human-signed
+  restore drills against production-like data, and an in-app recovery dashboard
+  (operator/infrastructure decisions; `TENANT_DB_BACKUP_COMMAND` hook exists).
 - **Branch protection on `main` — APPLIED via GitHub API (2026-12-31).**
   Classic protection now requires: 1 approving review with stale-review
   dismissal, conversation resolution, the status checks `backend`,
@@ -129,18 +134,25 @@ run 52875034696 — backend/frontend/E2E/links all passed).
   enabling "Include administrators" once the team workflow is settled.
   Verify/export with:
   `gh api repos/plethoraBoy/MyHRMS/branches/main/protection`.
-- **Remaining CI scanners.** Gitleaks, cargo-audit and yarn npm-audit
-  now run in `security.yml` (SHA-pinned). Still not added: CodeQL, Trivy
-  (container/IaC), cargo-deny (licenses), Checkov (Terraform/Compose),
-  axe-core in Playwright. Add one at a time and observe the first run;
-  do not mark them enabled before their GitHub run is green.
-- **Dependabot npm updates are blocked by a pre-existing Yarn peer-graph
-  issue** (`@workspace/api-client` does not provide `react` for
-  `@tanstack/react-query`, YN0002; Dependabot treats it as
-  `dependency_file_not_resolvable`). Cargo + GitHub Actions ecosystems
-  work. Fix the workspace peer dependencies (add the missing peer
-  declarations / `packageExtensions`) before relying on npm Dependabot
-  PRs; `yarn npm audit` in CI covers vulnerability detection meanwhile.
+- **Remaining CI scanners — PARTIAL.** Gitleaks, cargo-audit and yarn
+  npm-audit run in `security.yml` (SHA-pinned, required checks). Added now:
+  `cargo-deny` (advisories/bans/sources, `backend/deny.toml`) in
+  `security.yml`; Trivy fs/config scan and Checkov (Dockerfile/GitHub
+  Actions/Terraform) in `security.yml` as reporting jobs (soft-fail/exit 0
+  until baseline triage) so findings are visible without blocking on
+  pre-existing noise; CodeQL workflow
+  (`.github/workflows/codeql.yml`, JS/TS + GitHub Actions). Still not added:
+  container image scan on built images, axe-core as a required gate, and
+  promotion of Trivy/Checkov to blocking after triage. Do not add new
+  required checks before their GitHub runs are green.
+- **Dependabot npm peer-graph warning — fixed in-repo.**
+  `@workspace/api-client` now declares `react` as peer/dev dependency and
+  `@workspace/ui` declares `react`/`react-dom` dev dependencies; `yarn install --immutable`
+  completes cleanly with no peer warnings. This removes the known
+  `dependency_file_not_resolvable` (YN0002) blocker. Re-check Dependabot
+  after the next scheduled run; Cargo + GitHub Actions ecosystems remain
+  configured. `yarn npm audit --all --recursive` also runs in CI as a
+  compensating control.
 
 ## NOT VERIFIED in this pass (Stage A/E inventory remains partial)
 
@@ -185,3 +197,12 @@ CI evidence: run **52875034696** on `main` (batch 1) — backend
 platform tests/build), Playwright E2E and link validation all green.
 Batch 2/3 DB tests (rescan, tenant-admin MFA, migration 0087) execute in
 the CI run triggered by the final push.
+
+## Update (2026-12-31, follow-up pass)
+
+- Dependabot npm peer warnings fixed (packages/api-client, packages/ui peer/dev deps; yarn install --immutable clean).
+- Token revocation foundation added (0088 token_version + claim + bumps/revokes on password change, logout-all, admin revoke, suspension). Access-token TTL remains the bound until gateway-side enforcement exists.
+- CI security scanners added: CodeQL workflow (JS/TS + Actions), cargo-deny (advisories/bans/sources), Trivy fs/config (reporting), Checkov IaC (reporting). Existing gitleaks/cargo-audit/npm-audit still run.
+- Backup drill automation added: .github/workflows/backup-restore-drill.yml (weekly/on-demand) and docker-compose.yml ops ackup service (scripts/backup/compose-backup.sh).
+- A11y smoke: pps/web/e2e/a11y-smoke.spec.ts + login main landmark. Full rendered responsive/a11y matrix remains NOT VERIFIED.
+- Still blocked/design-owned: full immediate access-token revocation (gateway/Redis check), RLS FORCE/non-owner runtime role split, cookie-session BFF, off-site/WORM production backups + human-signed restore drills, in-app recovery dashboard, quarantine UI, promoting reporting scanners to required after baseline triage.

@@ -16,6 +16,7 @@ pub(super) struct UserRow {
     pub mfa_enabled: bool,
     pub mfa_secret: Option<String>,
     pub mfa_recovery_codes: Vec<String>,
+    pub token_version: i32,
 }
 
 #[derive(Debug, Deserialize)]

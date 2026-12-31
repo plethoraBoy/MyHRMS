@@ -43,6 +43,7 @@ fn token(tenant: Uuid, roles: &[&str], perms: &[&str]) -> String {
         tenant,
         roles.iter().map(|r| r.to_string()).collect(),
         perms.iter().map(|p| p.to_string()).collect(),
+        0,
         900,
     )
     .unwrap()
@@ -105,6 +106,7 @@ async fn documents_versioning_and_signature_flow(db: PgPool) {
         tenant,
         vec!["employee".into()],
         vec!["documents.view".into()],
+        0,
         900,
     )
     .unwrap();

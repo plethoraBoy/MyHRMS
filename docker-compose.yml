@@ -229,5 +229,27 @@ services:
       school-reporting: { condition: service_started }
     ports: ["8080:8080"]
 
+  # On-demand backup / restore verification (profile: ops). Examples:
+  #   docker compose run --rm --profile ops backup backup
+  #   docker compose run --rm --profile ops backup verify
+  # Backups land in the hrms_backups volume (mount/copy off-host for DR).
+  backup:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    profiles: ["ops"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-hrms}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-change-me-in-local-dev}
+      BACKUP_DIR: /backups
+    volumes:
+      - ./scripts/backup:/opt/backup:ro
+      - hrms_backups:/backups
+    entrypoint: ["/bin/sh", "/opt/backup/compose-backup.sh"]
+    command: ["backup"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
 volumes:
   postgres_data:
+  hrms_backups:

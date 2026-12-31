@@ -1,0 +1,38 @@
+name: Backup restore drill
+
+on:
+  schedule:
+    # Weekly restore drill against a throwaway Postgres service.
+    - cron: "45 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup-restore:
+    name: Backup and restore verification
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: hrms
+          POSTGRES_USER: hrms
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hrms -d hrms"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Backup and restore-verify
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: hrms
+          PGPASSWORD: ci-only-password
+          BACKUP_DIR: /tmp/backups
+        run: bash scripts/backup/ci_test.sh

@@ -25,6 +25,7 @@ fn token(tenant: Uuid, user: Uuid) -> String {
         tenant,
         vec!["employee".into()],
         vec![],
+        0,
         900,
     )
     .unwrap()
@@ -235,6 +236,7 @@ async fn tenant_template_overrides_dispatch_wording(db: PgPool) {
         tenant,
         vec!["hr_manager".into()],
         vec!["notification.view".into(), "notification.manage".into()],
+        0,
         900,
     )
     .unwrap();
