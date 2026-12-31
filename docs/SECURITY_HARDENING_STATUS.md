@@ -41,7 +41,8 @@ run 52875034696 — backend/frontend/E2E/links all passed).
 | 13 | AI audit/excerpt redaction covered emails only | `redact_pii` now also masks card/long digit runs (≥12 digits), phone-shaped tokens (≥7 digits), and values following salary/passport/account keywords; dates preserved; external-provider context is redacted before send | `pii_redaction_covers_*` unit test |
 | 14 | Production compose had no malware scanner despite mandatory scanning; images unpinned; app containers retained default caps | Added pinned `clamav/clamav:1.4` service wired to work-management (`CLAMAV_HOST`); all 13 Dockerfiles + postgres/redis/clamav images digest-pinned; prod overlay adds `cap_drop: [ALL]` + `no-new-privileges` to every app service; merged compose config validates (`docker compose config -q`) | `docker compose -f … -f … config -q` exit 0 |
 | 15 | Calendar month grid forced `min-width: 44rem` + horizontal scroll on phones (explicit brief violation) | Shared `Calendar` compacts below `sm`: 7-col grid with day numbers + tone dots/overflow count, no min-width; rich event chips return at `sm`; day tap opens the existing day-detail modal; day button aria-label includes event count | web typecheck + 16/16 tests + production build pass |
-| 16 | No secret/dependency scanning in CI | `.github/workflows/security.yml` (SHA-pinned actions, minimal `contents: read`): gitleaks (full history, `.gitleaks.toml` allowlist limited to documented placeholders/test tokens) + `cargo audit` against RustSec (currently 0 vulnerabilities; warnings only) | First GitHub run observed after push; local `cargo audit` exit 0 |
+| 16 | No secret/dependency scanning in CI | `.github/workflows/security.yml` (SHA-pinned actions, minimal `contents: read`): gitleaks (full history, `.gitleaks.toml` allowlist limited to documented placeholders/test tokens/SAML test keys), `cargo audit` against RustSec (0 vulnerabilities), and `yarn npm audit --all --recursive` | Security workflow green on run 52880228296 (gitleaks+cargo-audit); local audits exit 0 |
+| 17 | High-severity zod advisory GHSA-mrhx-c7xc-m3w5 (memory exhaustion in constrained collections; `<4.6.6`) | Aligned both workspaces on patched **zod 4.6.7** (web was on 3.25.76, UI on 4.5.4); zod 4 keeps the used `.email()`/`z.infer` APIs | `yarn npm audit` clean; web typecheck + 16 unit tests + platform 5 tests + production build pass |
 
 ## PARTIALLY FIXED
 
@@ -114,11 +115,18 @@ run 52875034696 — backend/frontend/E2E/links all passed).
   admin access to GitHub settings (PR required, checks required, no force
   push/delete). Apply in Settings → Branches; CI (`.github/workflows/ci.yml`)
   already provides the required checks to bind.
-- **Remaining CI scanners.** Gitleaks + cargo-audit now run in
-  `security.yml` (SHA-pinned). Still not added: CodeQL, Trivy
+- **Remaining CI scanners.** Gitleaks, cargo-audit and yarn npm-audit
+  now run in `security.yml` (SHA-pinned). Still not added: CodeQL, Trivy
   (container/IaC), cargo-deny (licenses), Checkov (Terraform/Compose),
   axe-core in Playwright. Add one at a time and observe the first run;
   do not mark them enabled before their GitHub run is green.
+- **Dependabot npm updates are blocked by a pre-existing Yarn peer-graph
+  issue** (`@workspace/api-client` does not provide `react` for
+  `@tanstack/react-query`, YN0002; Dependabot treats it as
+  `dependency_file_not_resolvable`). Cargo + GitHub Actions ecosystems
+  work. Fix the workspace peer dependencies (add the missing peer
+  declarations / `packageExtensions`) before relying on npm Dependabot
+  PRs; `yarn npm audit` in CI covers vulnerability detection meanwhile.
 
 ## NOT VERIFIED in this pass (Stage A/E inventory remains partial)
 
