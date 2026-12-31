@@ -1,0 +1,20 @@
+# MyHRMS gitleaks config: default rules plus a narrow allowlist for
+# documented placeholders and test-only credentials. Anything real
+# (tokens, keys, passwords with entropy) must still fail the scan —
+# when in doubt, fix the leak and rotate, do not widen this list.
+title = "MyHRMS gitleaks config"
+
+[allowlist]
+description = "Documented placeholders (.env.example) and test-only credentials"
+paths = ['''^\.env\.example$''']
+regexes = [
+  '''replace-with-[A-Za-z0-9-]+''',
+  '''change-me-[A-Za-z0-9-]+''',
+  '''ci-only-password''',
+  '''integration-test-secret[^\s"']*''',
+  '''unit-test-secret[^\s"']*''',
+  '''integration-internal-token''',
+]
+
+[extend]
+useDefault = true
