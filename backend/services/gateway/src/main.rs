@@ -4,7 +4,7 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
 use uuid::Uuid;
@@ -21,6 +21,11 @@ struct AppState {
     routes: Arc<Vec<(&'static str, String)>>,
     /// Per-instance limiter used only while Redis is unreachable.
     fallback: Arc<std::sync::Mutex<std::collections::HashMap<String, (i64, i64)>>>,
+    /// Direct peers whose `X-Forwarded-For` may be believed (reverse
+    /// proxies / TLS terminators in front of the gateway). Empty by
+    /// default: the peer IP itself is the client then, and any
+    /// client-supplied forwarding header is ignored.
+    trusted_proxies: Arc<Vec<IpAddr>>,
 }
 
 #[tokio::main]
@@ -174,7 +179,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
         ]),
         fallback: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        trusted_proxies: Arc::new(parse_trusted_proxies(
+            &std::env::var("TRUSTED_PROXY_IPS").unwrap_or_default(),
+        )),
     };
+    if !state.trusted_proxies.is_empty() {
+        tracing::info!(
+            count = state.trusted_proxies.len(),
+            "gateway will honour X-Forwarded-For from configured trusted proxies"
+        );
+    }
 
     let origins = env_or("CORS_ORIGINS", "http://localhost:3000");
     let cors = CorsLayer::new()
@@ -259,7 +273,25 @@ async fn proxy(
         .map(str::to_owned)
         .unwrap_or_else(|| Uuid::new_v4().to_string());
 
-    if let Err(response) = rate_limit(&state, peer.ip().to_string()).await {
+    // The rate-limit identity and the X-Forwarded-For sent downstream both
+    // come from `client_ip`: the real peer, unless the peer is a configured
+    // trusted proxy, in which case the forwarding chain is walked to the
+    // first untrusted hop. Client-supplied forwarding headers from any
+    // other peer are never believed.
+    let forwarded_for = request
+        .headers()
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect::<Vec<_>>()
+        .join(",");
+    let client = client_ip(
+        peer.ip(),
+        (!forwarded_for.is_empty()).then_some(forwarded_for.as_str()),
+        &state.trusted_proxies,
+    );
+
+    if let Err(response) = rate_limit(&state, client.to_string()).await {
         let mut response = response;
         response
             .headers_mut()
@@ -319,7 +351,7 @@ async fn proxy(
         "traceparent",
         traceparent_header(parts.headers.get("traceparent")),
     );
-    if let Ok(value) = peer.ip().to_string().parse::<HeaderValue>() {
+    if let Ok(value) = client.to_string().parse::<HeaderValue>() {
         outgoing = outgoing.header("x-forwarded-for", value);
     }
 
@@ -352,6 +384,53 @@ async fn proxy(
             .unwrap_or_else(|_| (StatusCode::BAD_GATEWAY, Body::empty()).into_response()),
         Err(_) => (StatusCode::BAD_GATEWAY, Body::empty()).into_response(),
     }
+}
+
+/// Parses `TRUSTED_PROXY_IPS`: a comma-separated list of exact proxy IPs
+/// whose `X-Forwarded-For` header may be believed. Invalid entries are
+/// skipped with a warning; an empty value trusts nobody (the default).
+fn parse_trusted_proxies(raw: &str) -> Vec<IpAddr> {
+    raw.split(',')
+        .filter_map(|entry| {
+            let entry = entry.trim();
+            if entry.is_empty() {
+                return None;
+            }
+            match entry.parse::<IpAddr>() {
+                Ok(ip) => Some(ip),
+                Err(_) => {
+                    tracing::warn!(entry, "ignoring invalid TRUSTED_PROXY_IPS entry");
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+/// The client IP for rate limiting and downstream `X-Forwarded-For`.
+/// Unless the direct peer is a configured trusted proxy, the peer itself
+/// is the client and forwarding headers are ignored (they are spoofable).
+/// Behind a trusted proxy, the chain is walked right-to-left past trusted
+/// hops — a client can prepend fake entries, but cannot forge the entry
+/// its own connection reached. If every hop is trusted, the leftmost
+/// (original) entry is the best available claim.
+fn client_ip(peer: IpAddr, forwarded_for: Option<&str>, trusted: &[IpAddr]) -> IpAddr {
+    if !trusted.contains(&peer) {
+        return peer;
+    }
+    let Some(chain) = forwarded_for else {
+        return peer;
+    };
+    let hops: Vec<IpAddr> = chain
+        .split(',')
+        .filter_map(|hop| hop.trim().parse::<IpAddr>().ok())
+        .collect();
+    for hop in hops.iter().rev() {
+        if !trusted.contains(hop) {
+            return *hop;
+        }
+    }
+    hops.first().copied().unwrap_or(peer)
 }
 
 async fn rate_limit(state: &AppState, ip: String) -> Result<(), Response> {
@@ -1046,6 +1125,64 @@ mod tests {
         assert_eq!(
             merged["x-unavailable-services"],
             serde_json::json!(["payroll"])
+        );
+    }
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn untrusted_peer_ignores_spoofed_forwarded_for() {
+        let trusted = vec![ip("10.0.0.2")];
+        assert_eq!(
+            client_ip(ip("203.0.113.9"), Some("198.51.100.1"), &trusted),
+            ip("203.0.113.9")
+        );
+        // And with nobody trusted (the default), the peer always wins.
+        assert_eq!(
+            client_ip(ip("203.0.113.9"), Some("198.51.100.1"), &[]),
+            ip("203.0.113.9")
+        );
+    }
+
+    #[test]
+    fn trusted_proxy_chain_walks_to_first_untrusted_hop() {
+        let trusted = vec![ip("10.0.0.2"), ip("10.0.0.3")];
+        // Client prepended a fake entry; the connection actually arrived
+        // from 198.51.100.1 via two trusted proxies.
+        assert_eq!(
+            client_ip(
+                ip("10.0.0.3"),
+                Some("192.0.2.55, 198.51.100.1, 10.0.0.2"),
+                &trusted
+            ),
+            ip("198.51.100.1")
+        );
+        // Single trusted proxy, single hop.
+        assert_eq!(
+            client_ip(ip("10.0.0.2"), Some("198.51.100.1"), &trusted),
+            ip("198.51.100.1")
+        );
+        // Every hop trusted: fall back to the leftmost claimed origin.
+        assert_eq!(
+            client_ip(ip("10.0.0.3"), Some("10.0.0.2, 10.0.0.3"), &trusted),
+            ip("10.0.0.2")
+        );
+        // Trusted peer but garbage chain: keep the peer.
+        assert_eq!(
+            client_ip(ip("10.0.0.2"), Some("not-an-ip, garbage"), &trusted),
+            ip("10.0.0.2")
+        );
+        assert_eq!(client_ip(ip("10.0.0.2"), None, &trusted), ip("10.0.0.2"));
+    }
+
+    #[test]
+    fn trusted_proxy_list_parses_and_skips_garbage() {
+        assert_eq!(parse_trusted_proxies(""), Vec::<IpAddr>::new());
+        assert_eq!(
+            parse_trusted_proxies(" 10.0.0.2, 2001:db8::1 ,bogus,"),
+            vec![ip("10.0.0.2"), ip("2001:db8::1")]
         );
     }
 }

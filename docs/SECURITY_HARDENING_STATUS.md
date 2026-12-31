@@ -34,6 +34,7 @@ Last updated: 2026-12-31 (Stages A–C slices 1–3 below).
 | 7 | No browser security headers anywhere | `headers()` in `next.config.ts` (Node-server builds only): CSP (`default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `base-uri`/`form-action 'self'`, connect restricted to self + configured API origin), HSTS (production), `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options: DENY` | Verified live against production build (`yarn workspace web build` + `next start`, `/login` 200 with all six headers) |
 | 8 | `CLAMAV_HOST` / AI provider vars undocumented | Documented in `.env.example`, including "required in production" | — |
 | 9 | No automated dependency updates | `.github/dependabot.yml` (npm, cargo, github-actions, weekly) | — |
+| 10 | Gateway behind a TLS proxy would bucket every client under the proxy IP (and XFF trust was implicit) | Explicit `TRUSTED_PROXY_IPS`: XFF honoured only from configured proxy peers, walked right-to-left to the first untrusted hop; rate-limit identity and downstream XFF both derive from it. Untrusted peers' headers remain stripped/ignored (pre-existing) | `trusted_proxy_*` unit tests (spoof, chain walk, garbage) |
 
 ## PARTIALLY FIXED
 
@@ -59,11 +60,14 @@ Last updated: 2026-12-31 (Stages A–C slices 1–3 below).
   the no-op scanner downloadable; `APP_ENV` is the trust switch (same
   pattern as the JWT production guard). Never point a non-production
   instance at real sensitive data.
-- **Document rescan/quarantine workflow.** Statuses exist in the schema
-  (`scan_status`, signature, `scanned_at`) and infected uploads are
-  rejected pre-storage, but there is no rescan endpoint or quarantine UI
-  for legacy `unscanned` rows; in production such rows are sealed by the
-  download gate until an operator rescans out-of-band.
+- **Document quarantine UI.** Statuses exist in the schema
+  (`scan_status`, signature, `scanned_at`), infected uploads are rejected
+  pre-storage, and `POST /api/v1/documents/{id}/versions/{version}/rescan`
+  (documents.manage) re-scans a stored version: clean unseals it, infected
+  records the verdict, seals it, and answers 422. Still missing: a
+  quarantine panel/filter UI surfacing non-clean versions to operators —
+  legacy `unscanned` rows are sealed in production by the download gate
+  until rescanned via the endpoint.
 
 ## BLOCKED (concrete reason + required design)
 
