@@ -111,10 +111,16 @@ run 52875034696 — backend/frontend/E2E/links all passed).
   drills, or recovery dashboard exist in-repo yet (`TENANT_DB_BACKUP_COMMAND`
   hook exists in provisioning). Needs an operator decision on off-site
   storage + retention, then scheduling and restore tests.
-- **Branch protection on `main`.** Repository setting, not code: requires
-  admin access to GitHub settings (PR required, checks required, no force
-  push/delete). Apply in Settings → Branches; CI (`.github/workflows/ci.yml`)
-  already provides the required checks to bind.
+- **Branch protection on `main` — APPLIED via GitHub API (2026-12-31).**
+  Classic protection now requires: 1 approving review with stale-review
+  dismissal, conversation resolution, the status checks `backend`,
+  `frontend`, `E2E (Playwright)`, `Link validation`, `gitleaks`,
+  `cargo-audit`, `npm-audit` (strict/up-to-date), and blocks force pushes
+  and branch deletion. `enforce_admins` is **off**, so the repository owner
+  retains an admin bypass (and direct pushes still work); tighten this by
+  enabling "Include administrators" once the team workflow is settled.
+  Verify/export with:
+  `gh api repos/plethoraBoy/MyHRMS/branches/main/protection`.
 - **Remaining CI scanners.** Gitleaks, cargo-audit and yarn npm-audit
   now run in `security.yml` (SHA-pinned). Still not added: CodeQL, Trivy
   (container/IaC), cargo-deny (licenses), Checkov (Terraform/Compose),
