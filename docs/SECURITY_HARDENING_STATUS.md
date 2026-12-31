@@ -107,10 +107,18 @@ run 52875034696 — backend/frontend/E2E/links all passed).
   (CSRF tokens, cross-tab refresh, native-shell compatibility) — an
   architecture slice, not a patch. Do not start until the gateway can
   own the refresh cookie for the web origin.
-- **Backup/restore programme.** No automated scheduled backups, restore
-  drills, or recovery dashboard exist in-repo yet (`TENANT_DB_BACKUP_COMMAND`
-  hook exists in provisioning). Needs an operator decision on off-site
-  storage + retention, then scheduling and restore tests.
+- **Backup/restore programme — PARTIAL (tooling + CI restore test;
+  scheduling/off-site still operator-owned).** `scripts/backup/` provides
+  `postgres_backup.sh` (globals + per-database custom dumps, manifest,
+  SHA-256 checksums, retention), `postgres_restore_verify.sh` (restores every
+  dump into throwaway `verify_*` databases, counts tables, drops them), and
+  `ci_test.sh`. The `backup-restore` CI job runs a real dump→restore cycle
+  against a Postgres 17 service on every push. `docs/BACKUP_RECOVERY.md`
+  covers scheduling, encryption, off-site copy, whole-instance and
+  single-tenant restore, and RPO/RTO. Still missing: actual scheduled
+  production backups, off-site/WORM storage, periodic human restore drills,
+  and the in-app recovery dashboard (operator/infrastructure decisions;
+  `TENANT_DB_BACKUP_COMMAND` hook already exists in provisioning).
 - **Branch protection on `main` — APPLIED via GitHub API (2026-12-31).**
   Classic protection now requires: 1 approving review with stale-review
   dismissal, conversation resolution, the status checks `backend`,

@@ -249,3 +249,34 @@ jobs:
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
+
+  # Real backup -> restore cycle for scripts/backup: seeds two databases in
+  # the Postgres service, runs the backup script on the runner (with the
+  # PostgreSQL client tools installed via apt), and restores every dump
+  # into throwaway verify_* databases.
+  backup-restore:
+    name: Backup and restore verification
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: hrms
+          POSTGRES_USER: hrms
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hrms -d hrms"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Backup and restore-verify
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: hrms
+          PGPASSWORD: ci-only-password
+          BACKUP_DIR: /tmp/backups
+        run: bash scripts/backup/ci_test.sh
