@@ -6,7 +6,7 @@ import { RiAddLine, RiDeleteBinLine, RiInboxLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Switch } from "@workspace/ui/components/base/switch/switch";
@@ -92,9 +92,9 @@ export function ProjectsView() {
         }
       />
       {canManage && (
-        <Modal isOpen={createOpen} onOpenChange={setCreateOpen} size="md" aria-label="New project">
-          <ModalHeader title="New project" description="Create a project, then add its team, tasks and milestones." />
-          <ModalBody>
+        <Drawer size="lg" isOpen={createOpen} onOpenChange={setCreateOpen} aria-label="New project">
+          <DrawerHeader title="New project" description="Create a project, then add its team, tasks and milestones." />
+          <DrawerBody>
             <CreateProjectForm
               onCreated={(id) => {
                 setSelectedId(id);
@@ -102,8 +102,8 @@ export function ProjectsView() {
                 setCreateOpen(false);
               }}
             />
-          </ModalBody>
-        </Modal>
+          </DrawerBody>
+        </Drawer>
       )}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(280px,1fr)_2fr]">
         <SectionCard title="Projects" description="Select a project to manage its work.">
@@ -368,7 +368,7 @@ function ProjectDetail({
                 )}
                 {canManage && (
                   <Button
-                    variant="ghost"
+                    variant="danger"
                     size="xs"
                     aria-label={`Delete task ${task.title}`}
                     leadingIcon={RiDeleteBinLine}
@@ -420,10 +420,13 @@ function ProjectDetail({
                   </span>
                   {canManage && (
                     <Button
-                      variant="ghost"
+                      variant="danger"
                       size="xs"
                       aria-label={`Remove ${nameById.get(member.employee_id) ?? "member"} from project`}
-                      onClick={() => removeMember.mutate(member.employee_id)}
+                      onClick={() => {
+                        const memberName = nameById.get(member.employee_id) ?? "this member";
+                        if (window.confirm(`Remove ${memberName} from this project?`)) removeMember.mutate(member.employee_id);
+                      }}
                     >
                       Remove
                     </Button>

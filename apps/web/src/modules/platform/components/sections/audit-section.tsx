@@ -55,7 +55,7 @@ export function AuditSection({ limit, presetAction = "" }: { limit?: number; pre
             Export CSV
           </Button>
         ) : (
-          <Link href="/platform/security" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+          <Link href="/platform/security" className="text-body-2-medium rounded-sm text-text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
             Open explorer
           </Link>
         )

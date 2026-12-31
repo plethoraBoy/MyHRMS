@@ -89,13 +89,18 @@ export interface NavItem {
 /** Roles that manage people/workforce data; plain employees never see HR pages. */
 const HR_MANAGER_ROLES = ["super_admin", "tenant_admin", "hr_manager", "hr_executive", "manager"];
 
-// Hick's Law / Miller's Law: navigable in chunks of <=4, most-used first
-// (Serial Position Effect puts Overview first and system settings last).
+// Grouped for scanability (small chunks, most-used first). Keep permissions/
+// roles/module/tenant filters intact when moving items.
 export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
+  {
+    label: "",
+    items: [
+      { href: "/", label: "Overview", icon: RiDashboardLine },
+    ],
+  },
   {
     label: "People",
     items: [
-      { href: "/", label: "Overview", icon: RiDashboardLine },
       { href: "/employees", label: "Employees", icon: RiTeamLine, permission: PERMISSIONS.employeeView, roles: HR_MANAGER_ROLES, tenantOnly: true },
       { href: "/onboarding", label: "Onboarding", icon: RiUserAddLine, permission: PERMISSIONS.onboardingView, roles: HR_MANAGER_ROLES, tenantOnly: true },
       { href: "/recruitment", label: "Recruitment", icon: RiBriefcaseLine, permission: PERMISSIONS.recruitmentView, tenantOnly: true },
@@ -103,13 +108,18 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: "Work",
+    label: "Time & Leave",
     items: [
       { href: "/attendance", label: "Attendance", icon: RiTimeLine, permission: PERMISSIONS.attendanceView, tenantOnly: true },
       { href: "/leave", label: "Leave", icon: RiCalendarCheckLine, permission: PERMISSIONS.leaveView, tenantOnly: true },
       { href: "/approvals", label: "Approvals", icon: RiCheckDoubleLine, permission: PERMISSIONS.leaveApprove, tenantOnly: true },
-      { href: "/projects", label: "Projects", icon: RiKanbanView, permission: PERMISSIONS.projectsView, tenantOnly: true },
       { href: "/calendar", label: "Calendar", icon: RiCalendarLine, permission: PERMISSIONS.leaveView, tenantOnly: true },
+    ],
+  },
+  {
+    label: "Work & Performance",
+    items: [
+      { href: "/projects", label: "Projects", icon: RiKanbanView, permission: PERMISSIONS.projectsView, tenantOnly: true },
       { href: "/performance", label: "Performance", icon: RiUserStarLine, permission: PERMISSIONS.performanceView, tenantOnly: true },
       { href: "/learning", label: "Learning", icon: RiBookOpenLine, permission: PERMISSIONS.learningView, tenantOnly: true },
       { href: "/engagement", label: "Engagement", icon: RiHeartHandshakeLine, permission: PERMISSIONS.engagementView, tenantOnly: true },
@@ -125,19 +135,34 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: "Workspace",
+    label: "Operations",
     items: [
-      { href: "/crm", label: "CRM", icon: RiBriefcaseLine, tenantOnly: true },
-      { href: "/servicedesk", label: "Service Desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView, tenantOnly: true },
-      { href: "/connect", label: "Connect", icon: RiMessage3Line, permission: PERMISSIONS.connectUse, tenantOnly: true },
       { href: "/assets", label: "Assets", icon: RiComputerLine, permission: PERMISSIONS.assetView, tenantOnly: true },
       { href: "/warehouse", label: "Warehouse", icon: RiStackLine, tenantOnly: true, tenantSlugs: ["dorcas"] },
       { href: "/health-samples", label: "Health Samples", icon: RiHeartPulseLine, tenantOnly: true, tenantSlugs: ["dorcas"] },
       { href: "/documents", label: "Documents", icon: RiFileTextLine, permission: PERMISSIONS.documentsView, tenantOnly: true },
       { href: "/forms", label: "Forms", icon: RiInputField, permission: PERMISSIONS.documentsView, tenantOnly: true },
+    ],
+  },
+  {
+    label: "Communication",
+    items: [
+      { href: "/connect", label: "Connect", icon: RiMessage3Line, permission: PERMISSIONS.connectUse, tenantOnly: true },
+      { href: "/servicedesk", label: "Service Desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView, tenantOnly: true },
+      { href: "/crm", label: "CRM", icon: RiBriefcaseLine, tenantOnly: true },
+    ],
+  },
+  {
+    label: "Compliance & Reports",
+    items: [
       { href: "/reports", label: "Reports", icon: RiBarChartLine, permission: PERMISSIONS.reportsExport, tenantOnly: true },
       { href: "/workflows", label: "Workflows", icon: RiFlowChart, permission: PERMISSIONS.documentsView, roles: HR_MANAGER_ROLES, tenantOnly: true },
       { href: "/posh", label: "POSH Cases", icon: RiShieldCheckLine, permission: PERMISSIONS.poshView, tenantOnly: true },
+    ],
+  },
+  {
+    label: "Administration",
+    items: [
       { href: "/setup", label: "Setup", icon: RiFlagLine, permission: PERMISSIONS.organizationManage, tenantOnly: true },
       { href: "/settings", label: "Settings", icon: RiSettings3Line },
       { href: "/settings/modules", label: "Modules & Add-ons", icon: RiApps2Line, permission: PERMISSIONS.organizationManage, tenantOnly: true },

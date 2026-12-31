@@ -7,7 +7,7 @@ import { RiAddLine, RiDeleteBinLine, RiFlowChart } from "@/lib/icons";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
@@ -193,7 +193,14 @@ export function WorkflowsView() {
               <Button variant="ghost" size="xs" disabled={advance.isPending} onClick={() => advance.mutate({ id: row.id, action: "approve" })}>
                 Approve step
               </Button>
-              <Button variant="danger" size="xs" disabled={advance.isPending} onClick={() => advance.mutate({ id: row.id, action: "reject" })}>
+              <Button
+                variant="danger"
+                size="xs"
+                disabled={advance.isPending}
+                onClick={() => {
+                  if (window.confirm(`Reject this workflow step for "${row.subject_type}"?`)) advance.mutate({ id: row.id, action: "reject" });
+                }}
+              >
                 Reject
               </Button>
             </>
@@ -210,11 +217,11 @@ export function WorkflowsView() {
         description="Multi-step approval workflows. Each step requires its named permission, enforced by the server."
         actions={
           canManage ? (
-            <ModalTrigger isOpen={createOpen} onOpenChange={setCreateOpen}>
+            <DrawerTrigger isOpen={createOpen} onOpenChange={setCreateOpen}>
               <Button variant="primary" size="small" leadingIcon={RiAddLine}>New workflow</Button>
-              <Modal size="md" aria-label="New workflow">
-                <ModalHeader title="New workflow" description="Approval steps in order. Each step requires its permission code." />
-                <ModalBody className="flex flex-col gap-4 py-2">
+              <Drawer placement="end" size="lg" aria-label="New workflow">
+                <DrawerHeader title="New workflow" description="Approval steps in order. Each step requires its permission code." />
+                <DrawerBody className="flex flex-col gap-4 py-2">
                   <Input label="Name" value={name} onChange={setName} placeholder="Asset approval" />
                   <div className="flex flex-col gap-3">
                     {stepDrafts.map((step, index) => (
@@ -261,14 +268,14 @@ export function WorkflowsView() {
                     </div>
                   </div>
                   {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                </ModalBody>
-                <ModalFooter>
+                </DrawerBody>
+                <DrawerFooter>
                   <Button variant="primary" disabled={!name.trim() || !stepsValid || create.isPending} onClick={() => create.mutate()}>
                     {create.isPending ? "Creating…" : "Create workflow"}
                   </Button>
-                </ModalFooter>
-              </Modal>
-            </ModalTrigger>
+                </DrawerFooter>
+              </Drawer>
+            </DrawerTrigger>
           ) : undefined
         }
       />

@@ -29,9 +29,8 @@ import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Counter } from "@workspace/ui/components/base/badges/counter";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
-import { Drawer, DrawerBody } from "@workspace/ui/components/base/drawer/drawer";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { SearchField } from "@workspace/ui/components/base/search-field/search-field";
 import { SegmentedControl, SegmentedControlItem } from "@workspace/ui/components/base/segmented-control/segmented-control";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -237,7 +236,7 @@ export function ConnectView() {
             <RiKey2Line className="size-3.5 shrink-0" aria-hidden />
             <span className="truncate font-mono">{device.fingerprint.slice(0, 16)}…</span>
           </span>
-          <Button variant="ghost" size="xs" onClick={() => setConfirmRevoke(true)}>
+          <Button variant="danger" size="xs" onClick={() => setConfirmRevoke(true)}>
             Revoke device
           </Button>
         </div>
@@ -429,8 +428,8 @@ export function ConnectView() {
         </DrawerBody>
       </Drawer>
 
-      <Modal isOpen={newConversationOpen} onOpenChange={setNewConversationOpen} size="lg">
-        <ModalHeader
+      <Drawer size="lg" isOpen={newConversationOpen} onOpenChange={setNewConversationOpen}>
+        <DrawerHeader
           icon={RiMessage3Line}
           title="New conversation"
           description="Start a direct chat, or bring several people into one encrypted group."
@@ -443,7 +442,7 @@ export function ConnectView() {
             void queryClient.invalidateQueries({ queryKey: ["connect/conversations"] });
           }}
         />
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={confirmRevoke}
@@ -511,7 +510,7 @@ function NewConversation({
     setGroupMembers((prev) => (prev.includes(userId) ? prev.filter((u) => u !== userId) : [...prev, userId]));
 
   return (
-    <ModalBody className="flex flex-col gap-4">
+    <DrawerBody className="flex flex-col gap-4">
       {!deviceReady && (
         <p className="rounded-xl bg-background-secondary-default px-3 py-2 text-caption-1-regular text-text-secondary">
           Set up encryption on this device before starting a conversation.
@@ -632,7 +631,7 @@ function NewConversation({
           </Button>
         </div>
       </section>
-    </ModalBody>
+    </DrawerBody>
   );
 }
 
@@ -1198,7 +1197,7 @@ function Details({
                         {m.role === "owner" ? "Remove admin" : "Make admin"}
                       </Button>
                       <Button
-                        variant="ghost"
+                        variant="danger"
                         size="xs"
                         disabled={removeMember.isPending}
                         onClick={() => setRemoveTarget({ userId: m.user_id, name: m.name })}
@@ -1271,20 +1270,20 @@ function Details({
       </div>
     </aside>
 
-      <Modal isOpen={renameOpen} onOpenChange={setRenameOpen}>
-        <ModalHeader
+      <Drawer placement="end" size="lg" isOpen={renameOpen} onOpenChange={setRenameOpen}>
+        <DrawerHeader
           title="Rename group"
           description="Only group admins can rename a group."
         />
-        <ModalBody className="flex flex-col gap-4">
+        <DrawerBody className="flex flex-col gap-4">
           <Input
             label="Group name"
             value={renameValue}
             onChange={setRenameValue}
             placeholder="e.g. March release"
           />
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="secondary" size="small" onClick={() => setRenameOpen(false)}>
             Cancel
           </Button>
@@ -1296,15 +1295,15 @@ function Details({
           >
             {rename.isPending ? "Saving…" : "Save"}
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
 
-      <Modal isOpen={addOpen} onOpenChange={setAddOpen}>
-        <ModalHeader
+      <Drawer placement="end" size="lg" isOpen={addOpen} onOpenChange={setAddOpen}>
+        <DrawerHeader
           title="Add members"
           description="New members can read messages sent after they set up their device."
         />
-        <ModalBody className="flex flex-col gap-3">
+        <DrawerBody className="flex flex-col gap-3">
           {directory.isPending ? (
             <Skeleton shape="text" className="w-2/3" />
           ) : candidates.length === 0 ? (
@@ -1342,8 +1341,8 @@ function Details({
               Unable to load the people directory.
             </p>
           )}
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="secondary" size="small" onClick={() => setAddOpen(false)}>
             Cancel
           </Button>
@@ -1355,8 +1354,8 @@ function Details({
           >
             {addMembers.isPending ? "Adding…" : "Add members"}
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
 
       <ConfirmDialog
         open={removeTarget !== null}

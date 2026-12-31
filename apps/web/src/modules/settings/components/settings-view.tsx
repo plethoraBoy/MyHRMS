@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "react-qr-code";
-import { RiComputerLine, RiLockPasswordLine, RiPaletteLine, RiShieldCheckLine, RiUser3Line } from "@/lib/icons";
+import { RiCheckLine, RiClipboardLine, RiComputerLine, RiLockPasswordLine, RiPaletteLine, RiShieldCheckLine, RiUser3Line } from "@/lib/icons";
 
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
 import { Button } from "@workspace/ui/components/base/buttons/button";
@@ -13,6 +13,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@works
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
+import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
@@ -278,7 +279,20 @@ function SecurityPanel() {
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
+  const [disableCode, setDisableCode] = useState("");
+  const [disableMethod, setDisableMethod] = useState<"password" | "code">("password");
   const [error, setError] = useState<string | null>(null);
+  const [secretCopied, setSecretCopied] = useState(false);
+
+  const copySecret = async (secret: string) => {
+    try {
+      await navigator.clipboard.writeText(secret.replace(/\s+/g, ""));
+      setSecretCopied(true);
+      window.setTimeout(() => setSecretCopied(false), 1500);
+    } catch {
+      setSecretCopied(false);
+    }
+  };
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["mfa-status"] });
@@ -306,16 +320,33 @@ function SecurityPanel() {
   });
 
   const disable = useMutation({
-    mutationFn: () => api.disableMfa(password),
+    mutationFn: () =>
+      api.disableMfa(
+        disableMethod === "password"
+          ? { password }
+          : { code: disableCode.trim() },
+      ),
     onSuccess: () => {
       setPassword("");
+      setDisableCode("");
+      setDisableMethod("password");
       setError(null);
       refresh();
     },
     onError: (err) =>
-      setError(err instanceof ApiError ? (err.status === 401 ? "Password is incorrect." : err.message) : "Unable to disable"),
+      setError(
+        err instanceof ApiError
+          ? err.status === 401
+            ? disableMethod === "password"
+              ? "Password is incorrect."
+              : "That code is not valid."
+            : err.message
+          : "Unable to disable",
+      ),
   });
 
+  const disableCodeReady = /^\d{6}$/.test(disableCode.trim());
+  const disableReady = disableMethod === "password" ? password.length > 0 : disableCodeReady;
   const enabled = status.data?.data.enabled ?? false;
 
   return (
@@ -353,19 +384,58 @@ function SecurityPanel() {
                 Disable MFA
               </Button>
               <Modal size="sm" aria-label="Disable MFA">
-                <ModalHeader title="Disable MFA" description="Confirm with your password." />
+                <ModalHeader
+                  title="Disable MFA"
+                  description="Confirm with your password or a current authenticator code."
+                />
                 <ModalBody className="py-2">
-                  <Input
-                    label="Password"
-                    type="password"
-                    value={password}
-                    onChange={setPassword}
-                    autoComplete="current-password"
-                  />
-                  {error && <p role="alert" className="mt-2 text-body-2-medium text-text-error-primary">{error}</p>}
+                  <div className="flex flex-col gap-3">
+                    {disableMethod === "password" ? (
+                      <Input
+                        label="Password"
+                        type="password"
+                        value={password}
+                        onChange={setPassword}
+                        autoComplete="current-password"
+                      />
+                    ) : (
+                      <Input
+                        label="Authenticator code"
+                        value={disableCode}
+                        onChange={setDisableCode}
+                        inputMode="numeric"
+                        placeholder="123456"
+                        autoComplete="one-time-code"
+                        hint="Enter the 6-digit code from Microsoft Authenticator (or your authenticator app)."
+                      />
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="self-start px-1"
+                      onClick={() => {
+                        setDisableMethod((method) => (method === "password" ? "code" : "password"));
+                        setError(null);
+                      }}
+                    >
+                      {disableMethod === "password"
+                        ? "Use an authenticator code instead"
+                        : "Use password instead"}
+                    </Button>
+                    {error && (
+                      <p role="alert" className="text-body-2-medium text-text-error-primary">
+                        {error}
+                      </p>
+                    )}
+                  </div>
                 </ModalBody>
                 <ModalFooter>
-                  <Button variant="danger" disabled={!password || disable.isPending} onClick={() => disable.mutate()}>
+                  <Button
+                    variant="danger"
+                    disabled={!disableReady || disable.isPending}
+                    onClick={() => disable.mutate()}
+                  >
                     {disable.isPending ? "Disabling..." : "Disable MFA"}
                   </Button>
                 </ModalFooter>
@@ -384,9 +454,22 @@ function SecurityPanel() {
                 <p className="mt-3 text-caption-1-regular text-text-tertiary">
                   Can&apos;t scan? Enter this secret manually (spaces don&apos;t matter):
                 </p>
-                <code className="mt-2 block break-all rounded-lg bg-background-secondary-default px-3 py-2 font-mono text-body-2-medium text-text-primary">
-                  {enrollment.secret}
-                </code>
+                <div className="mt-2 flex items-start gap-2 rounded-lg bg-background-secondary-default px-3 py-2">
+                  <code className="min-w-0 flex-1 break-all font-mono text-body-2-medium text-text-primary">
+                    {enrollment.secret}
+                  </code>
+                  <TooltipTrigger delay={0} closeDelay={0}>
+                    <Button
+                      aria-label={secretCopied ? "Copied" : "Copy secret"}
+                      variant="ghost"
+                      size="xs"
+                      iconOnly
+                      leadingIcon={secretCopied ? RiCheckLine : RiClipboardLine}
+                      onClick={() => void copySecret(enrollment.secret)}
+                    />
+                    <Tooltip>{secretCopied ? "Copied" : "Copy secret"}</Tooltip>
+                  </TooltipTrigger>
+                </div>
               </div>
               <div className="rounded-2xl border border-separator-border p-4">
                 <p className="text-body-2-semibold text-text-primary">2. Save your recovery codes</p>
@@ -586,7 +669,14 @@ function IpAllowlistPanel() {
             {save.isPending ? "Saving…" : "Save allowlist"}
           </Button>
           {current.trim() !== "" && (
-            <Button variant="danger" size="small" disabled={save.isPending} onClick={() => save.mutate("")}>
+            <Button
+              variant="danger"
+              size="small"
+              disabled={save.isPending}
+              onClick={() => {
+                if (window.confirm("Remove IP allowlist restriction? This allows sign-in from any address.")) save.mutate("");
+              }}
+            >
               Remove restriction
             </Button>
           )}
@@ -765,7 +855,14 @@ function LocationsPanel() {
                   </span>
                 </span>
                 {canManage && (
-                  <Button variant="ghost" size="xs" disabled={deactivate.isPending} onClick={() => deactivate.mutate(row.id)}>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={deactivate.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Deactivate location "${row.name}"?`)) deactivate.mutate(row.id);
+                    }}
+                  >
                     Deactivate
                   </Button>
                 )}
@@ -854,7 +951,14 @@ function DesignationsPanel() {
                   {row.level != null && <span className="text-text-tertiary"> · Level {row.level}</span>}
                 </span>
                 {canManage && (
-                  <Button variant="ghost" size="xs" disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={remove.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Delete designation "${row.name}"?`)) remove.mutate(row.id);
+                    }}
+                  >
                     Delete
                   </Button>
                 )}

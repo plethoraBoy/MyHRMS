@@ -14,7 +14,7 @@ import { Calendar, type CalendarEvent, type CalendarEventTone } from "@workspace
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { LinkButton } from "@workspace/ui/components/base/buttons/link-button";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { toast } from "@workspace/ui/components/base/toast/toast";
@@ -369,11 +369,11 @@ export function CalendarView() {
         </div>
       </SectionCard>
 
-      <ModalTrigger isOpen={selectedDay !== null} onOpenChange={(open) => !open && setSelectedDay(null)}>
+      <DrawerTrigger isOpen={selectedDay !== null} onOpenChange={(open) => !open && setSelectedDay(null)}>
         <span className="hidden" aria-hidden />
-        <Modal size="md" aria-label="Events on selected day">
-          <ModalHeader title={selectedDay ? formatDay(selectedDay) : ""} description="Everything scheduled on this day." />
-          <ModalBody className="flex flex-col gap-2 py-2">
+        <Drawer placement="end" size="lg" aria-label="Events on selected day">
+          <DrawerHeader title={selectedDay ? formatDay(selectedDay) : ""} description="Everything scheduled on this day." />
+          <DrawerBody className="flex flex-col gap-2 py-2">
             {dayEvents.length === 0 ? (
               <p className="text-body-2-regular text-text-secondary">Nothing scheduled. Add an event for this day below.</p>
             ) : (
@@ -392,8 +392,8 @@ export function CalendarView() {
                 </button>
               ))
             )}
-          </ModalBody>
-          <ModalFooter>
+          </DrawerBody>
+          <DrawerFooter>
             <Button
               variant="primary"
               size="small"
@@ -405,14 +405,14 @@ export function CalendarView() {
             >
               Add event this day
             </Button>
-          </ModalFooter>
-        </Modal>
-      </ModalTrigger>
+          </DrawerFooter>
+        </Drawer>
+      </DrawerTrigger>
 
-      <ModalTrigger isOpen={selectedEvent !== null} onOpenChange={(open) => !open && setSelectedEvent(null)}>
+      <DrawerTrigger isOpen={selectedEvent !== null} onOpenChange={(open) => !open && setSelectedEvent(null)}>
         <span className="hidden" aria-hidden />
-        <Modal size="md" aria-label="Event details">
-          <ModalHeader
+        <Drawer placement="end" size="lg" aria-label="Event details">
+          <DrawerHeader
             title={selectedEvent?.title ?? ""}
             description={
               selectedEvent
@@ -420,13 +420,13 @@ export function CalendarView() {
                 : ""
             }
           />
-          <ModalBody className="flex flex-col gap-3 py-2">
+          <DrawerBody className="flex flex-col gap-3 py-2">
             {selectedEvent?.description && <p className="text-body-regular text-text-secondary">{selectedEvent.description}</p>}
             <p className="text-body-2-regular text-text-tertiary">
               {selectedEvent?.allDay ? "All day" : "Timed event"} · Add it to Google Calendar or download it as an .ics file.
             </p>
-          </ModalBody>
-          <ModalFooter>
+          </DrawerBody>
+          <DrawerFooter>
             {selectedEvent && (
               <>
                 {selectedEvent.source === LOCAL_SOURCE || selectedEvent.id.startsWith("ics-") ? (
@@ -454,9 +454,9 @@ export function CalendarView() {
                 </LinkButton>
               </>
             )}
-          </ModalFooter>
-        </Modal>
-      </ModalTrigger>
+          </DrawerFooter>
+        </Drawer>
+      </DrawerTrigger>
 
       <CreateEventModal
         open={createOpen}
@@ -513,11 +513,11 @@ function CreateEventModal({
   };
 
   return (
-    <ModalTrigger isOpen={open} onOpenChange={onOpenChange}>
+    <DrawerTrigger isOpen={open} onOpenChange={onOpenChange}>
       <span className="hidden" aria-hidden />
-      <Modal size="sm" aria-label="New event">
-        <ModalHeader title="New event" description="Saved on this device. Share it via Google Calendar or .ics export." />
-        <ModalBody className="flex flex-col gap-4 py-2">
+      <Drawer placement="end" size="md" aria-label="New event">
+        <DrawerHeader title="New event" description="Saved on this device. Share it via Google Calendar or .ics export." />
+        <DrawerBody className="flex flex-col gap-4 py-2">
           <Input label="Title" value={title} onChange={setTitle} placeholder="e.g. Team lunch" />
           <div className="grid grid-cols-2 gap-3">
             <Input label="Date" type="date" value={date} onChange={setDate} />
@@ -531,13 +531,13 @@ function CreateEventModal({
             ))}
           </Select>
           <Textarea label="Description (optional)" rows={3} value={description} onChange={setDescription} />
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="primary" disabled={!title.trim() || !date} leadingIcon={RiCalendarLine} onClick={save}>
             Add event
           </Button>
-        </ModalFooter>
-      </Modal>
-    </ModalTrigger>
+        </DrawerFooter>
+      </Drawer>
+    </DrawerTrigger>
   );
 }

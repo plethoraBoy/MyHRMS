@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiCloseLine, RiKey2Line, RiShieldUserLine, RiUserAddLine } from "@/lib/icons";
 
@@ -25,6 +25,7 @@ import { api, ApiError } from "@workspace/api-client/client";
 import { useAccessPermissions, useAccessRoles, useAccessUsers } from "@workspace/api-client/hooks";
 
 import { useAuth } from "@/stores/auth-store";
+import { ROLE_CHIP_COLORS, isRoleChipColor, roleChipStyle, uniqueRoleChipStyles, type RoleChipStyle } from "@/lib/role-color";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
 /**
@@ -35,15 +36,12 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
  */
 const ELEVATED_ROLES = ["hr_manager", "hr_executive", "manager"];
 
-function RoleBadge({ role }: { role: string }) {
-  const color =
-    role === "super_admin" || role === "tenant_admin"
-      ? "blue"
-      : ELEVATED_ROLES.includes(role)
-        ? "purple"
-        : "neutral";
+/** Deterministic semantic role color (same role => same color, different roles => different color). */
+function RoleBadge({ role, style, color }: { role: string; style?: RoleChipStyle; color?: string | null }) {
+  const s = style ?? roleChipStyle(role);
+  const picked = color && isRoleChipColor(color) ? color : s.color;
   return (
-    <Chip variant="subtle" color={color}>
+    <Chip variant={s.variant} color={picked}>
       {humanize(role)}
     </Chip>
   );
@@ -69,10 +67,12 @@ export function AccessView() {
   const [roleOpen, setRoleOpen] = useState(false);
   const [newRoleName, setNewRoleName] = useState("");
   const [newRolePerms, setNewRolePerms] = useState<string[]>([]);
+  const [newRoleColor, setNewRoleColor] = useState<string>("blue");
   const [roleError, setRoleError] = useState<string | null>(null);
 
   const [editRole, setEditRole] = useState<{ name: string; permissions: string[] } | null>(null);
   const [editRolePerms, setEditRolePerms] = useState<string[]>([]);
+  const [editRoleColor, setEditRoleColor] = useState<string>("blue");
   const [editRoleError, setEditRoleError] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
@@ -129,11 +129,12 @@ export function AccessView() {
   });
 
   const createRoleMutation = useMutation({
-    mutationFn: () => api.createAccessRole({ name: newRoleName, permissions: newRolePerms }),
+    mutationFn: () => api.createAccessRole({ name: newRoleName, permissions: newRolePerms, color: newRoleColor }),
     onSuccess: () => {
       setRoleOpen(false);
       setNewRoleName("");
       setNewRolePerms([]);
+      setNewRoleColor("blue");
       setRoleError(null);
       toast.success("Role created.");
       refresh();
@@ -142,10 +143,11 @@ export function AccessView() {
   });
 
   const updateRoleMutation = useMutation({
-    mutationFn: () => api.updateAccessRole(editRole!.name, { permissions: editRolePerms }),
+    mutationFn: () => api.updateAccessRole(editRole!.name, { permissions: editRolePerms, color: editRoleColor }),
     onSuccess: () => {
       setEditRole(null);
       setEditRolePerms([]);
+      setEditRoleColor("blue");
       setEditRoleError(null);
       toast.success("Role updated.");
       refresh();
@@ -166,6 +168,15 @@ export function AccessView() {
   const selected = rows.find((user) => user.id === selectedId) ?? null;
   const roleList = roles.data?.data ?? [];
   const permissionList = permissions.data?.data ?? [];
+  const roleStyleMap = useMemo(() => {
+    const names = [...roleList.map((r) => r.name), ...rows.flatMap((u) => u.roles)];
+    return uniqueRoleChipStyles(names);
+  }, [roleList, rows]);
+  const roleColorByName = useMemo(() => {
+    const m = new Map<string, string | null>();
+    for (const r of roleList) m.set(r.name, r.color ?? null);
+    return m;
+  }, [roleList]);
   const userQuery = userSearch.trim().toLowerCase();
   const roleQuery = roleSearch.trim().toLowerCase();
   const visibleUsers = userQuery
@@ -219,7 +230,7 @@ export function AccessView() {
           {row.roles.length === 0 ? (
             <span className="text-text-tertiary">-</span>
           ) : (
-            row.roles.map((role) => <RoleBadge key={role} role={role} />)
+            row.roles.map((role) => <RoleBadge key={role} role={role} style={roleStyleMap[role]} color={roleColorByName.get(role)} />)
           )}
         </div>
       ),
@@ -258,7 +269,7 @@ export function AccessView() {
       id: "role",
       header: "Role",
       isRowHeader: true,
-      cell: (row) => <RoleBadge role={row.name} />,
+      cell: (row) => <RoleBadge role={row.name} style={roleStyleMap[row.name]} color={row.color} />,
     },
     {
       id: "count",
@@ -288,6 +299,7 @@ export function AccessView() {
               onClick={() => {
                 setEditRole({ name: row.name, permissions: row.permissions });
                 setEditRolePerms(row.permissions);
+                setEditRoleColor(row.color && isRoleChipColor(row.color) ? row.color : (roleStyleMap[row.name]?.color ?? "blue"));
                 setEditRoleError(null);
               }}
             >
@@ -504,7 +516,11 @@ export function AccessView() {
                     aria-label={`Remove ${code}`}
                     leadingIcon={RiCloseLine}
                     disabled={permissionMutation.isPending}
-                    onClick={() => permissionMutation.mutate({ id: selected.id, code, grant: false })}
+                    onClick={() => {
+                      if (window.confirm(`Remove permission "${code}" from this role?`)) {
+                        permissionMutation.mutate({ id: selected.id, code, grant: false });
+                      }
+                    }}
                   />
                 </span>
               ))}
@@ -591,6 +607,23 @@ export function AccessView() {
             placeholder="e.g. finance_viewer"
           />
           <div className="flex flex-col gap-2">
+            <p className="text-body-2-medium text-text-primary">Color</p>
+            <div className="flex flex-wrap gap-2">
+              {ROLE_CHIP_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setNewRoleColor(c)}
+                  className={`rounded-full ${newRoleColor === c ? "ring-2 ring-text-brand-primary ring-offset-1" : ""}`}
+                  aria-label={c}
+                  title={c}
+                >
+                  <Chip variant={newRoleColor === c ? "bold" : "subtle"} color={c}>{c}</Chip>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <p className="text-body-2-medium text-text-primary">Permissions</p>
               <div className="flex gap-2">
@@ -639,6 +672,23 @@ export function AccessView() {
         />
         <ModalBody className="flex flex-col gap-4 py-2">
           {editRoleError && <p className="text-body-2-regular text-text-error-primary">{editRoleError}</p>}
+          <div className="flex flex-col gap-2">
+            <p className="text-body-2-medium text-text-primary">Color</p>
+            <div className="flex flex-wrap gap-2">
+              {ROLE_CHIP_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setEditRoleColor(c)}
+                  className={`rounded-full ${editRoleColor === c ? "ring-2 ring-text-brand-primary ring-offset-1" : ""}`}
+                  aria-label={c}
+                  title={c}
+                >
+                  <Chip variant={editRoleColor === c ? "bold" : "subtle"} color={c}>{c}</Chip>
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <p className="text-body-2-medium text-text-primary">Permissions</p>

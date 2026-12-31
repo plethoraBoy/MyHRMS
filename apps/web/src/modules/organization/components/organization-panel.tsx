@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiBuilding2Line } from "@/lib/icons";
+import { isPlatformWorkspace } from "@/lib/navigation";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
@@ -85,6 +86,8 @@ export function OrganizationPanel() {
 
   const departmentCount = (companyId: string) =>
     departmentList.filter((d) => d.company_id === companyId).length;
+  const isPlatform = isPlatformWorkspace(user?.tenantSlug);
+  if (!isPlatform) return null;
 
   return (
     <SectionCard title="Organization" description="Companies and departments.">
@@ -94,7 +97,7 @@ export function OrganizationPanel() {
         <EmptyState
           icon={RiBuilding2Line}
           title="No companies yet"
-          body="Create a company to start adding employees."
+          body={isPlatform ? "Create a company to start adding employees." : "No company has been set up for this workspace yet."}
         />
       ) : (
         <ul className="divide-y divide-separator-border">
@@ -114,15 +117,16 @@ export function OrganizationPanel() {
         </ul>
       )}
 
+      {isPlatform && (
       <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.organizationManage}>
         <div className="flex flex-wrap gap-2 border-t border-separator-border px-5 py-3">
-          <ModalTrigger isOpen={companyOpen} onOpenChange={setCompanyOpen}>
+          <DrawerTrigger isOpen={companyOpen} onOpenChange={setCompanyOpen}>
             <Button variant="secondary" size="small" leadingIcon={RiBuilding2Line}>
               Add company
             </Button>
-            <Modal size="sm" aria-label="Create company">
-              <ModalHeader title="Create company" description="A legal entity in your workspace." />
-              <ModalBody className="flex flex-col gap-4 py-2">
+            <Drawer placement="end" size="md" aria-label="Create company">
+              <DrawerHeader title="Create company" description="A legal entity in your workspace." />
+              <DrawerBody className="flex flex-col gap-4 py-2">
                 <Input
                   label="Company name"
                   isRequired
@@ -143,8 +147,8 @@ export function OrganizationPanel() {
                   <Input label="Currency" value={companyCurrency} onChange={(v) => setCompanyCurrency(v.toUpperCase().slice(0, 3))} placeholder="INR" />
                 </div>
                 {formError && <p className="text-body-2-medium text-text-error-primary">{formError}</p>}
-              </ModalBody>
-              <ModalFooter>
+              </DrawerBody>
+              <DrawerFooter>
                 <Button
                   variant="primary"
                   disabled={!companyName.trim() || companyCountry.length !== 2 || createCompany.isPending}
@@ -152,11 +156,11 @@ export function OrganizationPanel() {
                 >
                   {createCompany.isPending ? "Creating…" : "Create company"}
                 </Button>
-              </ModalFooter>
-            </Modal>
-          </ModalTrigger>
+              </DrawerFooter>
+            </Drawer>
+          </DrawerTrigger>
 
-          <ModalTrigger isOpen={departmentOpen} onOpenChange={setDepartmentOpen}>
+          <DrawerTrigger isOpen={departmentOpen} onOpenChange={setDepartmentOpen}>
             <Button
               variant="secondary"
               size="small"
@@ -165,9 +169,9 @@ export function OrganizationPanel() {
             >
               Add department
             </Button>
-            <Modal size="sm" aria-label="Create department">
-              <ModalHeader title="Create department" description="Departments belong to a company." />
-              <ModalBody className="flex flex-col gap-4 py-2">
+            <Drawer placement="end" size="md" aria-label="Create department">
+              <DrawerHeader title="Create department" description="Departments belong to a company." />
+              <DrawerBody className="flex flex-col gap-4 py-2">
                 <Select
                   label="Company"
                   placeholder="Select a company"
@@ -187,8 +191,8 @@ export function OrganizationPanel() {
                   hint="Unique per company, e.g. ENG."
                 />
                 {formError && <p className="text-body-2-medium text-text-error-primary">{formError}</p>}
-              </ModalBody>
-              <ModalFooter>
+              </DrawerBody>
+              <DrawerFooter>
                 <Button
                   variant="primary"
                   disabled={!departmentCompany || !departmentName.trim() || !departmentCode.trim() || createDepartment.isPending}
@@ -196,11 +200,12 @@ export function OrganizationPanel() {
                 >
                   {createDepartment.isPending ? "Creating…" : "Create department"}
                 </Button>
-              </ModalFooter>
-            </Modal>
-          </ModalTrigger>
+              </DrawerFooter>
+            </Drawer>
+          </DrawerTrigger>
         </div>
       </PermissionGate>
+      )}
     </SectionCard>
   );
 }

@@ -23,7 +23,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { LinkButton } from "@workspace/ui/components/base/buttons/link-button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -372,7 +372,7 @@ export function StudentsView() {
         <div className="flex items-center justify-end gap-1">
           <PermissionGate permissions={permissions} require={PERMISSIONS.schoolStudentsView} fallback={null}>
             <Button
-              variant="ghost"
+              variant="danger"
               size="xs"
               iconOnly
               leadingIcon={RiEyeLine}
@@ -400,7 +400,6 @@ export function StudentsView() {
               leadingIcon={RiDeleteBinLine}
               aria-label={`Archive ${row.first_name} ${row.last_name}`}
               title={`Archive ${row.first_name} ${row.last_name}`}
-              className="text-text-error-primary"
               onClick={() => {
                 if (window.confirm("Archive this student?")) archiveMutate.mutate(row.id);
               }}
@@ -624,8 +623,8 @@ export function StudentsView() {
       />
 
       {/* Create / edit modal */}
-      <Modal isOpen={open} onOpenChange={setOpen} size="xl">
-        <ModalHeader
+      <Drawer size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader
           title={editingId ? "Edit student" : "Add student"}
           description={
             editingId
@@ -633,7 +632,7 @@ export function StudentsView() {
               : "Register a student and place them in an institution, year, class and section."
           }
         />
-        <ModalBody className="flex flex-col gap-4 py-2">
+        <DrawerBody className="flex flex-col gap-4 py-2">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Student ID" isRequired value={form.studentId} onChange={(v: string) => setField("studentId", v)} isDisabled={Boolean(editingId)} />
             <Select label="Gender" selectedKey={form.gender} onSelectionChange={(key) => setField("gender", key ? String(key) : "")} className="w-full">
@@ -713,8 +712,8 @@ export function StudentsView() {
               <SelectItem id="withdrawn">Withdrawn</SelectItem>
             </Select>
           )}
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
           </Button>
@@ -731,8 +730,8 @@ export function StudentsView() {
           >
             {editingId ? "Save changes" : "Add student"}
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

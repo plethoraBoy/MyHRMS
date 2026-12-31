@@ -124,7 +124,7 @@ export function LowStockView() {
       cell: (row) => (
         <Link
           href={`/my-work/stock?medicine=${row.id}&action=receive`}
-          className="text-body-2-semibold text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+          className="text-body-2-semibold text-text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
         >
           Receive stock
         </Link>

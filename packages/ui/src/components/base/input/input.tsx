@@ -249,6 +249,7 @@ export function Input({
   ref,
   groupRef,
   className,
+  autoComplete = "off",
   ...textFieldProps
 }: InputProps) {
   const { type, ...fieldProps } = textFieldProps;
@@ -277,6 +278,7 @@ export function Input({
             dir={inputDir ?? (["email", "url", "tel"].includes(type ?? "") ? "ltr" : undefined)}
             ref={ref}
             groupRef={groupRef}
+            autoComplete={autoComplete}
             type={isPassword ? (showPassword ? "text" : "password") : type}
             placeholder={placeholder}
             leadingIcon={leadingIcon}

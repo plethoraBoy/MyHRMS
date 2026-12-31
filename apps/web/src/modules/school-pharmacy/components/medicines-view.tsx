@@ -20,7 +20,7 @@ import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -391,7 +391,7 @@ export function MedicinesView() {
         <div className="flex items-center justify-end gap-1">
           <PermissionGate permissions={permissions} require={PERMISSIONS.schoolMedicinesView} fallback={null}>
             <Button
-              variant="ghost"
+              variant="danger"
               size="xs"
               iconOnly
               leadingIcon={RiEyeLine}
@@ -424,7 +424,6 @@ export function MedicinesView() {
                 leadingIcon={RiDeleteBinLine}
                 aria-label={`Deactivate ${row.name}`}
                 title={`Deactivate ${row.name}`}
-                className="text-text-error-primary"
                 onClick={() => {
                   if (
                     window.confirm(
@@ -652,8 +651,8 @@ export function MedicinesView() {
       />
 
       {/* Detail modal */}
-      <Modal isOpen={detail !== null} onOpenChange={(open) => !open && setDetail(null)}>
-        <ModalHeader title={detail?.name ?? "Medicine"}>
+      <Drawer placement="end" size="lg" isOpen={detail !== null} onOpenChange={(open) => !open && setDetail(null)}>
+        <DrawerHeader title={detail?.name ?? "Medicine"}>
           {detail ? (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -721,8 +720,8 @@ export function MedicinesView() {
               </div>
             </div>
           ) : null}
-        </ModalHeader>
-        <ModalFooter>
+        </DrawerHeader>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setDetail(null)}>
             Close
           </Button>
@@ -748,12 +747,12 @@ export function MedicinesView() {
               </PermissionGate>
             </>
           ) : null}
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
 
       {/* Create / edit modal */}
-      <Modal isOpen={open} onOpenChange={setOpen}>
-        <ModalHeader title={editingId ? "Edit medicine" : "Add medicine"}>
+      <Drawer placement="end" size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader title={editingId ? "Edit medicine" : "Add medicine"}>
           <div className="space-y-4">
             <div>
               <label className="mb-1 block text-caption-1-semibold text-text-tertiary">Name *</label>
@@ -846,8 +845,8 @@ export function MedicinesView() {
               </div>
             )}
           </div>
-        </ModalHeader>
-        <ModalFooter>
+        </DrawerHeader>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
           </Button>
@@ -859,8 +858,8 @@ export function MedicinesView() {
           >
             {editingId ? "Save changes" : "Add medicine"}
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </PharmacyWorkspace>
   );
 }

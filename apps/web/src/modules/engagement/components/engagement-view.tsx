@@ -7,7 +7,7 @@ import { RiAddLine, RiUserHeartLine } from "@/lib/icons";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -261,11 +261,11 @@ export function EngagementView() {
 
         <TabPanel id="recognition" className="mt-4">
           <div className="mb-4 flex justify-end">
-            <ModalTrigger>
+            <DrawerTrigger>
               <Button variant="primary" size="small" leadingIcon={RiAddLine}>Give recognition</Button>
-              <Modal size="md" aria-label="Give recognition">
-                <ModalHeader title="Give recognition" description="Peer and manager appreciation, recorded in the tenant timeline." />
-                <ModalBody className="flex flex-col gap-4 py-2">
+              <Drawer placement="end" size="lg" aria-label="Give recognition">
+                <DrawerHeader title="Give recognition" description="Peer and manager appreciation, recorded in the tenant timeline." />
+                <DrawerBody className="flex flex-col gap-4 py-2">
                   {employeeSelect("Recognize", receiverId, setReceiverId)}
                   <div className="grid grid-cols-2 gap-3">
                     <Select label="Category" selectedKey={category} onSelectionChange={(key) => setCategory(String(key))}>
@@ -279,14 +279,14 @@ export function EngagementView() {
                   </div>
                   <Textarea label="Message" value={message} onChange={setMessage} rows={3} placeholder="Thank you for…" />
                   {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                </ModalBody>
-                <ModalFooter>
+                </DrawerBody>
+                <DrawerFooter>
                   <Button variant="primary" disabled={!receiverId || !message.trim() || giveRecognition.isPending} onClick={() => giveRecognition.mutate()}>
                     {giveRecognition.isPending ? "Sending…" : "Send recognition"}
                   </Button>
-                </ModalFooter>
-              </Modal>
-            </ModalTrigger>
+                </DrawerFooter>
+              </Drawer>
+            </DrawerTrigger>
           </div>
           <DataTable
             aria-label="Recognitions"
@@ -302,21 +302,21 @@ export function EngagementView() {
         <TabPanel id="surveys" className="mt-4">
           {canManage && (
             <div className="mb-4 flex justify-end">
-              <ModalTrigger>
+              <DrawerTrigger>
                 <Button variant="primary" size="small" leadingIcon={RiAddLine}>New survey</Button>
-                <Modal size="md" aria-label="New engagement survey">
-                  <ModalHeader title="New survey" description="Created as draft; open it when ready for responses." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
+                <Drawer placement="end" size="lg" aria-label="New engagement survey">
+                  <DrawerHeader title="New survey" description="Created as draft; open it when ready for responses." />
+                  <DrawerBody className="flex flex-col gap-4 py-2">
                     <Input label="Title" value={surveyTitle} onChange={setSurveyTitle} placeholder="Q1 pulse" />
                     {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
+                  </DrawerBody>
+                  <DrawerFooter>
                     <Button variant="primary" disabled={!surveyTitle.trim() || createSurvey.isPending} onClick={() => createSurvey.mutate()}>
                       {createSurvey.isPending ? "Creating…" : "Create draft"}
                     </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
+                  </DrawerFooter>
+                </Drawer>
+              </DrawerTrigger>
             </div>
           )}
           {resultsFor && (
@@ -424,9 +424,9 @@ export function EngagementView() {
       </Tabs>
 
       {respondTarget && (
-        <Modal size="md" aria-label="Respond to survey" isOpen onOpenChange={(open) => !open && setRespondTarget(null)}>
-          <ModalHeader title={respondTarget.title} description="Your score is aggregated; managers only see averages." />
-          <ModalBody className="flex flex-col gap-4 py-2">
+        <Drawer placement="end" size="lg" aria-label="Respond to survey" isOpen onOpenChange={(open) => !open && setRespondTarget(null)}>
+          <DrawerHeader title={respondTarget.title} description="Your score is aggregated; managers only see averages." />
+          <DrawerBody className="flex flex-col gap-4 py-2">
             <Select label="Score (1-5)" selectedKey={score} onSelectionChange={(key) => setScore(String(key))}>
               <SelectItem id="1">1</SelectItem>
               <SelectItem id="2">2</SelectItem>
@@ -436,14 +436,14 @@ export function EngagementView() {
             </Select>
             <Textarea label="Comment (optional)" value={comment} onChange={setComment} rows={3} />
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-          </ModalBody>
-          <ModalFooter>
+          </DrawerBody>
+          <DrawerFooter>
             <Button variant="secondary" size="small" onClick={() => setRespondTarget(null)}>Cancel</Button>
             <Button variant="primary" size="small" disabled={respond.isPending} onClick={() => respond.mutate()}>
               {respond.isPending ? "Recording…" : "Submit response"}
             </Button>
-          </ModalFooter>
-        </Modal>
+          </DrawerFooter>
+        </Drawer>
       )}
     </div>
   );

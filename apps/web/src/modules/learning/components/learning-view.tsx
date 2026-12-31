@@ -8,7 +8,7 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
@@ -270,24 +270,24 @@ export function LearningView() {
               empty={<EmptyState icon={RiBookOpenLine} title="No courses yet" body={canManage ? "Add a course to build the catalogue." : "Courses HR publishes will appear here."} />}
               toolbar={
                 canManage ? (
-                  <ModalTrigger>
+                  <DrawerTrigger>
                     <Button variant="primary" size="small" leadingIcon={RiAddLine}>Add course</Button>
-                    <Modal size="sm" aria-label="Add course">
-                      <ModalHeader title="Add course" />
-                      <ModalBody className="flex flex-col gap-4 py-2">
+                    <Drawer placement="end" size="md" aria-label="Add course">
+                      <DrawerHeader title="Add course" />
+                      <DrawerBody className="flex flex-col gap-4 py-2">
                         <Input label="Title" value={courseTitle} onChange={setCourseTitle} />
                         <Textarea label="Description" rows={2} value={courseDescription} onChange={setCourseDescription} />
                         <Checkbox isSelected={courseMandatory} onChange={setCourseMandatory}>
                           Mandatory training
                         </Checkbox>
-                      </ModalBody>
-                      <ModalFooter>
+                      </DrawerBody>
+                      <DrawerFooter>
                         <Button variant="primary" disabled={!courseTitle.trim() || createCourse.isPending} onClick={() => createCourse.mutate()}>
                           {createCourse.isPending ? "Creating…" : "Create course"}
                         </Button>
-                      </ModalFooter>
-                    </Modal>
-                  </ModalTrigger>
+                      </DrawerFooter>
+                    </Drawer>
+                  </DrawerTrigger>
                 ) : undefined
               }
             />
@@ -302,11 +302,11 @@ export function LearningView() {
               empty={<EmptyState icon={RiCalendarEventLine} title="No sessions" body={selectedCourse ? "No sessions scheduled for this course." : "Schedule a session to let employees enroll."} />}
               toolbar={
                 canManage ? (
-                  <ModalTrigger>
+                  <DrawerTrigger>
                     <Button variant="secondary" size="small" leadingIcon={RiCalendarEventLine}>Schedule session</Button>
-                    <Modal size="sm" aria-label="Schedule session">
-                      <ModalHeader title="Schedule session" />
-                      <ModalBody className="flex flex-col gap-4 py-2">
+                    <Drawer placement="end" size="md" aria-label="Schedule session">
+                      <DrawerHeader title="Schedule session" />
+                      <DrawerBody className="flex flex-col gap-4 py-2">
                         <Select label="Course" selectedKey={sessionCourse || null} onSelectionChange={(key) => setSessionCourse(String(key ?? ""))}>
                           {(courses.data?.data ?? []).map((course) => (
                             <SelectItem key={course.id} id={course.id}>{course.title}</SelectItem>
@@ -316,14 +316,14 @@ export function LearningView() {
                         <Input label="Ends" type="datetime-local" value={sessionEnd} onChange={setSessionEnd} />
                         <Input label="Capacity" value={sessionCapacity} onChange={setSessionCapacity} inputMode="numeric" />
                         <Input label="Location" value={sessionLocation} onChange={setSessionLocation} />
-                      </ModalBody>
-                      <ModalFooter>
+                      </DrawerBody>
+                      <DrawerFooter>
                         <Button variant="primary" disabled={!sessionCourse || !sessionStart || !sessionEnd || createSession.isPending} onClick={() => createSession.mutate()}>
                           {createSession.isPending ? "Scheduling…" : "Schedule session"}
                         </Button>
-                      </ModalFooter>
-                    </Modal>
-                  </ModalTrigger>
+                      </DrawerFooter>
+                    </Drawer>
+                  </DrawerTrigger>
                 ) : undefined
               }
             />
@@ -352,11 +352,11 @@ export function LearningView() {
               empty={<EmptyState icon={RiBookOpenLine} title="No certifications" body="Certifications issued to you appear here." />}
               toolbar={
                 canManage ? (
-                  <ModalTrigger>
+                  <DrawerTrigger>
                     <Button variant="secondary" size="small" leadingIcon={RiAddLine}>Issue certification</Button>
-                    <Modal size="sm" aria-label="Issue certification">
-                      <ModalHeader title="Issue certification" />
-                      <ModalBody className="flex flex-col gap-4 py-2">
+                    <Drawer placement="end" size="md" aria-label="Issue certification">
+                      <DrawerHeader title="Issue certification" />
+                      <DrawerBody className="flex flex-col gap-4 py-2">
                         <Select label="Employee" selectedKey={certEmployee || null} onSelectionChange={(key) => setCertEmployee(String(key ?? ""))}>
                           {(employees.data?.data ?? []).map((employee) => (
                             <SelectItem key={employee.id} id={employee.id}>{employee.first_name} {employee.last_name}</SelectItem>
@@ -366,14 +366,14 @@ export function LearningView() {
                         <Input label="Issuer" value={certIssuer} onChange={setCertIssuer} />
                         <Input label="Issued on" type="date" value={certIssued} onChange={setCertIssued} />
                         <Input label="Expires on (optional)" type="date" value={certExpires} onChange={setCertExpires} />
-                      </ModalBody>
-                      <ModalFooter>
+                      </DrawerBody>
+                      <DrawerFooter>
                         <Button variant="primary" disabled={!certEmployee || !certName.trim() || createCertification.isPending} onClick={() => createCertification.mutate()}>
                           {createCertification.isPending ? "Issuing…" : "Issue certification"}
                         </Button>
-                      </ModalFooter>
-                    </Modal>
-                  </ModalTrigger>
+                      </DrawerFooter>
+                    </Drawer>
+                  </DrawerTrigger>
                 ) : undefined
               }
             />

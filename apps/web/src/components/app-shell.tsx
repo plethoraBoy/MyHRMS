@@ -43,6 +43,8 @@ import { LinkButton } from "@/components/link-button";
 import { AnnouncementBanner } from "@/components/announcement-banner";
 import { GlobalSearch } from "@/components/global-search";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
+import { roleChipStyle } from "@/lib/role-color";
 
 function NavList({
   pathname,
@@ -699,38 +701,55 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <RiArrowDownSLine aria-hidden className="size-4 text-text-tertiary" />
                   </span>
                 </button>
-                <Popover placement="bottom end" className="w-72" aria-label="User menu">
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center gap-3 pt-1">
-                      <Avatar size="md" color="blue" initials={initials(user?.fullName ?? "User")} />
-                      <div className="min-w-0">
-                        <p className="truncate text-body-2-medium text-text-primary">{user?.fullName}</p>
+                <Popover placement="bottom end" className="w-80 p-0" aria-label="User menu">
+                  <div className="flex flex-col">
+                    <div className="flex items-start gap-3 rounded-t-2xl bg-background-secondary-default px-4 py-4">
+                      <Avatar size="lg" color="blue" initials={initials(user?.fullName ?? "User")} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-body-2-semibold text-text-primary">{user?.fullName ?? "User"}</p>
                         <p className="truncate text-caption-1-regular text-text-secondary">{user?.email ?? "Signed in"}</p>
-                        {(user?.roles.length ?? 0) > 0 ? (
-                          <p className="truncate text-caption-1-regular text-text-tertiary">
-                            {(user?.roles ?? []).map((role) => role.replaceAll("_", " ")).join(", ")}
-                          </p>
+                        {(user?.roles?.length ?? 0) > 0 ? (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {(user?.roles ?? []).map((role) => {
+                              const s = roleChipStyle(role);
+                              return (
+                                <Chip key={role} variant="caption" color={s.color}>
+                                  {role.replaceAll("_", " ")}
+                                </Chip>
+                              );
+                            })}
+                          </div>
                         ) : null}
                       </div>
                     </div>
-                    <div aria-hidden className="border-t border-separator-border" />
-                    <Link
-                      href="/settings"
-                      onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded-full px-2.5 py-2 text-body-2-medium text-text-primary outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                    >
-                      <RiSettings3Line aria-hidden className="size-4 shrink-0 text-text-tertiary" />
-                      Account settings
-                    </Link>
-                    <div aria-hidden className="border-t border-separator-border" />
-                    <button
-                      type="button"
-                      onClick={signOut}
-                      className="flex items-center gap-2.5 rounded-full px-2.5 py-2 text-body-2-medium text-text-primary outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                    >
-                      <RiLogoutBoxRLine aria-hidden className="size-4 shrink-0 text-text-tertiary" />
-                      Sign out
-                    </button>
+                    <div className="flex flex-col gap-1 p-2">
+                      <Link
+                        href="/settings"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center gap-3 rounded-[9999px] px-3 py-2.5 text-body-2-medium text-text-primary outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                      >
+                        <span className="flex size-8 items-center justify-center rounded-[9999px] bg-background-secondary-default text-text-tertiary">
+                          <RiSettings3Line aria-hidden className="size-4" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block">Account settings</span>
+                          <span className="block text-caption-1-regular text-text-tertiary">Profile, security & preferences</span>
+                        </span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={signOut}
+                        className="flex w-full items-center gap-3 rounded-[9999px] px-3 py-2.5 text-left text-body-2-medium text-text-error-primary outline-none transition-colors hover:bg-background-tertiary-error focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                      >
+                        <span className="flex size-8 items-center justify-center rounded-[9999px] bg-background-tertiary-error text-text-error-primary">
+                          <RiLogoutBoxRLine aria-hidden className="size-4" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block">Sign out</span>
+                          <span className="block text-caption-1-regular text-text-error-primary/80">End your session</span>
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </Popover>
               </PopoverTrigger>

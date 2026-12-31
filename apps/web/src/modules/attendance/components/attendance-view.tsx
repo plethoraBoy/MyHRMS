@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   RiCheckLine,
@@ -24,7 +25,7 @@ import { PermissionGate } from "@workspace/ui/components/patterns/permission-gat
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
-import { formatDateTime } from "@workspace/shared/format";
+import { downloadCsv, formatDateTime } from "@workspace/shared/format";
 import type { AttendanceCorrection, AttendanceRecord } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import {
@@ -81,6 +82,7 @@ export function AttendanceView() {
   const [requestedOut, setRequestedOut] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const importFileRef = useRef<HTMLInputElement>(null);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["attendance"] });
@@ -117,6 +119,25 @@ export function AttendanceView() {
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to submit correction"),
   });
+
+  const importAttendance = useMutation({
+    mutationFn: (csv: string) => api.importAttendanceCsv({ csv }),
+    onSuccess: (res) => {
+      const d = (res as any).data ?? res;
+      const errs = d.errors?.length ?? 0;
+      toast.success(errs ? `Imported ${d.created}/${d.total} attendance rows (${errs} errors)` : `Imported ${d.created} attendance rows.`);
+      if (errs) setError(`Import completed with ${errs} row error(s). First: ${d.errors?.[0]?.error ?? ""}`);
+      else setError(null);
+      refresh();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Unable to import attendance"),
+  });
+
+  const handleAttendanceFile = async (file: File | null) => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".csv")) { setError("Please upload a .csv file (from Excel: Save As > CSV)."); return; }
+    importAttendance.mutate(await file.text());
+  };
 
   const record = today.data?.data ?? null;
   const open = record !== null && record.check_in_at !== null && record.check_out_at === null;
@@ -184,6 +205,13 @@ export function AttendanceView() {
         description="Daily check-in, monthly summary and correction approvals."
         actions={
           <>
+            <input ref={importFileRef} type="file" accept=".csv" className="hidden" onChange={(e) => { void handleAttendanceFile(e.target.files?.[0] ?? null); e.currentTarget.value = ""; }} />
+            <Button variant="ghost" size="small" onClick={() => downloadCsv("attendance-import-template.csv", "employee_id,work_date,status,worked_minutes,check_in_at,check_out_at,notes\n00000000-0000-0000-0000-000000000000,2026-04-01,present,480,,,Imported row\n")}>
+              Template
+            </Button>
+            <Button variant="secondary" size="small" disabled={importAttendance.isPending} onClick={() => importFileRef.current?.click()}>
+              {importAttendance.isPending ? "Importing..." : "Import CSV"}
+            </Button>
             <Button
               variant="primary"
               size="small"

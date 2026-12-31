@@ -6,7 +6,7 @@ import { RiAddLine, RiHeartPulseLine, RiUserHeartLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -146,11 +146,11 @@ export function BenefitsView() {
         actions={
           canManage && (
             <>
-              <ModalTrigger>
+              <DrawerTrigger>
                 <Button variant="secondary" size="small" leadingIcon={RiUserHeartLine}>Enroll employee</Button>
-                <Modal size="sm" aria-label="Enroll employee">
-                  <ModalHeader title="Enroll employee" description="Pick a plan and the employee it covers." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
+                <Drawer placement="end" size="md" aria-label="Enroll employee">
+                  <DrawerHeader title="Enroll employee" description="Pick a plan and the employee it covers." />
+                  <DrawerBody className="flex flex-col gap-4 py-2">
                     <Select label="Plan" selectedKey={enrollPlanId || "none"} onSelectionChange={(key) => setEnrollPlanId(String(key) === "none" ? "" : String(key))}>
                       <SelectItem id="none">Select plan</SelectItem>
                       {planItems.map((plan) => (
@@ -166,19 +166,19 @@ export function BenefitsView() {
                       ))}
                     </Select>
                     {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
+                  </DrawerBody>
+                  <DrawerFooter>
                     <Button variant="primary" disabled={!enrollPlanId || !enrollEmployeeId || enroll.isPending} onClick={() => enroll.mutate()}>
                       {enroll.isPending ? "Enrolling…" : "Enroll"}
                     </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
-              <ModalTrigger>
+                  </DrawerFooter>
+                </Drawer>
+              </DrawerTrigger>
+              <DrawerTrigger>
                 <Button variant="primary" size="small" leadingIcon={RiAddLine}>New plan</Button>
-                <Modal size="md" aria-label="New benefit plan">
-                  <ModalHeader title="New benefit plan" description="Monthly costs are per enrolled employee." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
+                <Drawer placement="end" size="lg" aria-label="New benefit plan">
+                  <DrawerHeader title="New benefit plan" description="Monthly costs are per enrolled employee." />
+                  <DrawerBody className="flex flex-col gap-4 py-2">
                     <Input label="Name" value={planNameInput} onChange={setPlanNameInput} placeholder="Group health" />
                     <Select label="Type" selectedKey={planType} onSelectionChange={(key) => setPlanType(String(key))}>
                       {PLAN_TYPES.map((t) => (
@@ -190,14 +190,14 @@ export function BenefitsView() {
                       <Input label="Employee cost / month" value={employeeCost} onChange={setEmployeeCost} inputMode="decimal" placeholder="500.00" />
                     </div>
                     {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
+                  </DrawerBody>
+                  <DrawerFooter>
                     <Button variant="primary" disabled={!planNameInput.trim() || !employerCost || createPlan.isPending} onClick={() => createPlan.mutate()}>
                       {createPlan.isPending ? "Creating…" : "Create plan"}
                     </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
+                  </DrawerFooter>
+                </Drawer>
+              </DrawerTrigger>
             </>
           )
         }

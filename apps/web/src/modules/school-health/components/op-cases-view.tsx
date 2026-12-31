@@ -17,7 +17,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -520,8 +520,8 @@ export function OPCasesView() {
       />
 
       {/* Create / edit / view modal */}
-      <Modal isOpen={open} onOpenChange={setOpen} size="lg">
-        <ModalHeader
+      <Drawer size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader
           title={viewMode ? "OP case" : editingId ? "Edit OP case" : "New OP case"}
           description={
             viewMode
@@ -529,7 +529,7 @@ export function OPCasesView() {
               : "Log the visit, complaint and any treatment given."
           }
         />
-        <ModalBody className="flex flex-col gap-4 py-2">
+        <DrawerBody className="flex flex-col gap-4 py-2">
           {viewMode && viewing ? (
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-3">
@@ -610,8 +610,8 @@ export function OPCasesView() {
               )}
             </div>
           )}
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             {viewMode ? "Close" : "Cancel"}
           </Button>
@@ -628,8 +628,8 @@ export function OPCasesView() {
               {editingId ? "Save changes" : "Create case"}
             </Button>
           )}
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

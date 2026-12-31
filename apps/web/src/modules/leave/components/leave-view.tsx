@@ -9,6 +9,7 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Switch } from "@workspace/ui/components/base/switch/switch";
@@ -144,16 +145,16 @@ export function LeaveView() {
         description="Balances, requests and approvals with a full decision history."
         actions={
           <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.leaveApply}>
-            <ModalTrigger isOpen={applyOpen} onOpenChange={setApplyOpen}>
+            <DrawerTrigger isOpen={applyOpen} onOpenChange={setApplyOpen}>
               <Button variant="primary" size="small" leadingIcon={RiCalendarCheckLine}>
                 Apply for leave
               </Button>
-              <Modal size="sm" aria-label="Apply for leave">
-                <ModalHeader
+              <Drawer placement="end" size="md" aria-label="Apply for leave">
+                <DrawerHeader
                   title="Apply for leave"
                   description="Working days are counted automatically. Overlapping requests are rejected."
                 />
-                <ModalBody className="flex flex-col gap-4 py-2">
+                <DrawerBody className="flex flex-col gap-4 py-2">
                   <Select
                     label="Leave type"
                     selectedKey={typeId || null}
@@ -197,8 +198,8 @@ export function LeaveView() {
                     placeholder="Briefly explain the request"
                   />
                   {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                </ModalBody>
-                <ModalFooter>
+                </DrawerBody>
+                <DrawerFooter>
                   <Button
                     variant="primary"
                     disabled={
@@ -211,11 +212,11 @@ export function LeaveView() {
                     }
                     onClick={() => applyLeave.mutate()}
                   >
-                    {applyLeave.isPending ? "Submitting…" : "Submit request"}
+                    {applyLeave.isPending ? "Submitting..." : "Submit request"}
                   </Button>
-                </ModalFooter>
-              </Modal>
-            </ModalTrigger>
+                </DrawerFooter>
+              </Drawer>
+            </DrawerTrigger>
           </PermissionGate>
         }
       />
@@ -418,7 +419,14 @@ function LeaveDelegationsPanel() {
                   {" · "}{d.starts_on} → {d.ends_on}
                   {d.reason ? <span className="text-text-tertiary"> · {d.reason}</span> : null}
                 </span>
-                <Button variant="danger" size="xs" disabled={remove.isPending} onClick={() => remove.mutate(d.id)}>
+                <Button
+                  variant="danger"
+                  size="xs"
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Revoke approval delegation for ${nameForUser(d.delegate_user_id)}?`)) remove.mutate(d.id);
+                  }}
+                >
                   Revoke
                 </Button>
               </li>

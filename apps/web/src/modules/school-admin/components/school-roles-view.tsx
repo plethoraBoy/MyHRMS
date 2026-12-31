@@ -11,7 +11,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -20,6 +20,8 @@ import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import { useAccessPermissions, useAccessRoles } from "@workspace/api-client/hooks";
+import { ROLE_CHIP_COLORS, isRoleChipColor, roleChipStyle } from "@/lib/role-color";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { api } from "@workspace/api-client/client";
 import { toast } from "@workspace/ui/components/base/toast/toast";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
@@ -49,6 +51,7 @@ export function SchoolRolesView() {
   const [roleName, setRoleName] = useState("");
   const [label, setLabel] = useState("");
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
+  const [selectedColor, setSelectedColor] = useState<string>("blue");
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["access", "roles"] });
 
@@ -58,13 +61,14 @@ export function SchoolRolesView() {
         await api.updateAccessRole(editingName, {
           permissions: selectedPermissions,
           label: label.trim() || undefined,
+          color: selectedColor,
         });
         return;
       }
       const slug =
         roleName.trim().toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-+|-+$/g, "") ||
         label.trim().toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-+|-+$/g, "");
-      await api.createAccessRole({ name: slug, permissions: selectedPermissions });
+      await api.createAccessRole({ name: slug, permissions: selectedPermissions, color: selectedColor });
     },
     onSuccess: () => {
       invalidate();
@@ -88,6 +92,7 @@ export function SchoolRolesView() {
     setRoleName("");
     setLabel("");
     setSelectedPermissions([]);
+    setSelectedColor("blue");
     setOpen(true);
   };
 
@@ -96,6 +101,7 @@ export function SchoolRolesView() {
     setRoleName(row.name);
     setLabel(row.label ?? "");
     setSelectedPermissions(row.permissions ?? []);
+    setSelectedColor(row.color && isRoleChipColor(row.color) ? row.color : roleChipStyle(row.name).color);
     setOpen(true);
   };
 
@@ -113,12 +119,20 @@ export function SchoolRolesView() {
       id: "name",
       isRowHeader: true,
       header: "Role",
-      cell: (row: any) => (
+      cell: (row: any) => {
+        const s = roleChipStyle(row.name);
+        const picked = row.color && isRoleChipColor(row.color) ? row.color : s.color;
+        return (
         <div className="min-w-0">
-          <p className="truncate font-medium text-text-primary">{row.label ?? row.name}</p>
+          <p className="truncate">
+            <Chip variant={s.variant} color={picked}>
+              {row.label ?? row.name}
+            </Chip>
+          </p>
           <p className="truncate font-mono text-caption-1-regular text-text-tertiary">{row.name}</p>
         </div>
-      ),
+        );
+      },
     },
     {
       id: "users",
@@ -151,13 +165,12 @@ export function SchoolRolesView() {
           </PermissionGate>
           <PermissionGate permissions={permissions} require={PERMISSIONS.schoolRolesManage} fallback={null}>
             <Button
-              variant="ghost"
+              variant="danger"
               size="xs"
               iconOnly
               leadingIcon={RiDeleteBinLine}
               aria-label={`Delete ${row.name}`}
               title={`Delete ${row.name}`}
-              className="text-text-error-primary"
               onClick={() => {
                 if (window.confirm("Delete this role? Users may lose access.")) {
                   deleteMutate.mutate(row.name);
@@ -287,8 +300,8 @@ export function SchoolRolesView() {
         }
       />
 
-      <Modal isOpen={open} onOpenChange={setOpen} size="lg">
-        <ModalHeader
+      <Drawer size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader
           title={editingName ? "Edit role" : "Add role"}
           description={
             editingName
@@ -296,7 +309,7 @@ export function SchoolRolesView() {
               : "Name the role, then pick the permissions it should grant."
           }
         />
-        <ModalBody className="flex flex-col gap-4 py-2">
+        <DrawerBody className="flex flex-col gap-4 py-2">
           {!editingName && (
             <Input
               label="Role name"
@@ -312,6 +325,23 @@ export function SchoolRolesView() {
             onChange={(v: string) => setLabel(v)}
             placeholder="e.g. School nurse"
           />
+          <div className="flex flex-col gap-2">
+            <p className="text-caption-1-semibold text-text-tertiary">Color</p>
+            <div className="flex flex-wrap gap-2">
+              {ROLE_CHIP_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setSelectedColor(c)}
+                  className={`rounded-full ${selectedColor === c ? "ring-2 ring-text-brand-primary ring-offset-1" : ""}`}
+                  aria-label={c}
+                  title={c}
+                >
+                  <Chip variant={selectedColor === c ? "bold" : "subtle"} color={c}>{c}</Chip>
+                </button>
+              ))}
+            </div>
+          </div>
           <div>
             <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-caption-1-semibold text-text-tertiary">Permissions</p>
@@ -344,8 +374,8 @@ export function SchoolRolesView() {
               )}
             </div>
           </div>
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
           </Button>
@@ -357,8 +387,8 @@ export function SchoolRolesView() {
           >
             {editingName ? "Save changes" : "Create role"}
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

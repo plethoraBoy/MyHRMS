@@ -116,7 +116,14 @@ export function SupportAccessGrantsView() {
                   </p>
                 </div>
                 {active(grant) && (
-                  <Button variant="danger" size="xs" disabled={revoke.isPending} onClick={() => revoke.mutate(grant.id)}>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={revoke.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Revoke access grant for ${grant.organisation}?`)) revoke.mutate(grant.id);
+                    }}
+                  >
                     Revoke
                   </Button>
                 )}

@@ -10,7 +10,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
@@ -161,7 +161,6 @@ export function ComplaintsView() {
               leadingIcon={RiDeleteBinLine}
               aria-label={`Deactivate ${row.name}`}
               title={`Deactivate ${row.name}`}
-              className="text-text-error-primary"
               disabled={!row.is_active}
               onClick={() => {
                 if (window.confirm("Deactivate this complaint?")) deactivateMutate.mutate(row.id);
@@ -275,12 +274,12 @@ export function ComplaintsView() {
         }
       />
 
-      <Modal isOpen={open} onOpenChange={setOpen}>
-        <ModalHeader
+      <Drawer placement="end" size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader
           title={editingId ? "Edit complaint" : "Add complaint"}
           description={editingId ? "Update the label, code or status." : "Give the complaint a clear, short name."}
         />
-        <ModalBody className="flex flex-col gap-4 py-2">
+        <DrawerBody className="flex flex-col gap-4 py-2">
           <Input label="Name" isRequired value={name} onChange={(v: string) => setName(v)} placeholder="e.g. Fever" />
           <Input label="Code" value={code} onChange={(v: string) => setCode(v)} placeholder="Auto-generated if blank" hint="A short stable key, like FEVER." />
           <Textarea label="Description" value={description} onChange={(v: string) => setDescription(v)} rows={3} placeholder="When should staff pick this complaint?" />
@@ -290,8 +289,8 @@ export function ComplaintsView() {
               <SelectItem id="inactive">Inactive</SelectItem>
             </Select>
           )}
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
           </Button>
@@ -303,8 +302,8 @@ export function ComplaintsView() {
           >
             {editingId ? "Save changes" : "Add complaint"}
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

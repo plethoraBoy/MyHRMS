@@ -275,7 +275,7 @@ export function Calendar({
                       "self-start rounded-md px-1 py-0.5 text-caption-1-medium outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring sm:text-body-2-medium",
                       onDayClick && "cursor-pointer",
                       inMonth ? "text-text-primary" : "text-text-tertiary",
-                      isToday && "font-semibold text-accent-700",
+                      isToday && "font-semibold text-text-accent",
                     )}
                   >
                     {day.getDate()}

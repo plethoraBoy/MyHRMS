@@ -6,7 +6,7 @@ import { RiAddLine, RiTeamLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { ProgressTrack } from "@workspace/ui/components/base/progress/progress";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
@@ -177,7 +177,14 @@ export function WorkforceView() {
                   </Button>
                 )}
                 {row.status !== "closed" && (
-                  <Button variant="danger" size="xs" disabled={freeze.isPending} onClick={() => freeze.mutate({ id: row.id, status: "closed" })}>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={freeze.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Close position "${row.title}"?`)) freeze.mutate({ id: row.id, status: "closed" });
+                    }}
+                  >
                     Close
                   </Button>
                 )}
@@ -227,7 +234,14 @@ export function WorkforceView() {
             cell: (row: ContractorRow) =>
               row.status === "active" ? (
                 <div className="flex justify-end">
-                  <Button variant="danger" size="xs" disabled={endContractor.isPending} onClick={() => endContractor.mutate(row.id)}>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={endContractor.isPending}
+                    onClick={() => {
+                      if (window.confirm(`End contractor assignment for "${row.worker_name}"?`)) endContractor.mutate(row.id);
+                    }}
+                  >
                     End
                   </Button>
                 </div>
@@ -247,11 +261,11 @@ export function WorkforceView() {
   );
 
   const planPositionAction = (
-    <ModalTrigger>
+    <DrawerTrigger>
       <Button variant="primary" size="small" leadingIcon={RiAddLine}>Plan position</Button>
-      <Modal size="md" aria-label="Plan position">
-        <ModalHeader title="Plan position" description="Filled count tracks employees with this designation." />
-        <ModalBody className="flex flex-col gap-4 py-2">
+      <Drawer placement="end" size="lg" aria-label="Plan position">
+        <DrawerHeader title="Plan position" description="Filled count tracks employees with this designation." />
+        <DrawerBody className="flex flex-col gap-4 py-2">
           {companySelect}
           <div className="grid grid-cols-2 gap-3">
             <Input label="Title" value={title} onChange={setTitle} placeholder="Engineer" />
@@ -259,22 +273,22 @@ export function WorkforceView() {
           </div>
           <Input label="Annual budget" value={budget} onChange={setBudget} inputMode="decimal" placeholder="3000000.00" />
           {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="primary" disabled={!companyId || !title.trim() || createPosition.isPending} onClick={() => createPosition.mutate()}>
             {createPosition.isPending ? "Saving…" : "Plan position"}
           </Button>
-        </ModalFooter>
-      </Modal>
-    </ModalTrigger>
+        </DrawerFooter>
+      </Drawer>
+    </DrawerTrigger>
   );
 
   const addContractorAction = (
-    <ModalTrigger>
+    <DrawerTrigger>
       <Button variant="primary" size="small" leadingIcon={RiAddLine}>Add contractor</Button>
-      <Modal size="md" aria-label="Add contractor">
-        <ModalHeader title="Contractor engagement" description="Contingent workers supplied by a vendor." />
-        <ModalBody className="flex flex-col gap-4 py-2">
+      <Drawer placement="end" size="lg" aria-label="Add contractor">
+        <DrawerHeader title="Contractor engagement" description="Contingent workers supplied by a vendor." />
+        <DrawerBody className="flex flex-col gap-4 py-2">
           {companySelect}
           <div className="grid grid-cols-2 gap-3">
             <Input label="Vendor" value={vendor} onChange={setVendor} />
@@ -287,8 +301,8 @@ export function WorkforceView() {
           </div>
           <Input label="Daily rate" value={dailyRate} onChange={setDailyRate} inputMode="decimal" placeholder="5000.00" />
           {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button
             variant="primary"
             disabled={!companyId || !vendor.trim() || !worker.trim() || !role.trim() || !startDate || !endDate || !dailyRate || createContractor.isPending}
@@ -296,9 +310,9 @@ export function WorkforceView() {
           >
             {createContractor.isPending ? "Saving…" : "Record engagement"}
           </Button>
-        </ModalFooter>
-      </Modal>
-    </ModalTrigger>
+        </DrawerFooter>
+      </Drawer>
+    </DrawerTrigger>
   );
 
   return (

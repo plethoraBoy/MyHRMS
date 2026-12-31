@@ -224,8 +224,8 @@ export function MeetingScheduler({
           value={pendingValue?.date ?? null}
           onChange={(date) => setPendingValue((previous) => ({ date, time: previous?.time ?? null }))}
         >
-          <div className="flex h-[429px] gap-4">
-            <div className="flex w-[207px] shrink-0 flex-col gap-4 py-4 ps-4">
+          <div className="flex max-w-[calc(100vw-2rem)] flex-col gap-4 lg:h-[429px] lg:flex-row">
+            <div className="flex w-full shrink-0 flex-col gap-4 px-4 pt-4 lg:w-[207px] lg:px-0 lg:ps-4">
               <div className="flex flex-col items-start gap-2">
                 <Avatar size="md" color="blue" initials={host.avatarInitial} />
                 <div className="flex flex-col text-body-medium">
@@ -248,9 +248,9 @@ export function MeetingScheduler({
               </div>
             </div>
 
-            <div className="flex flex-col gap-3 pt-2 pb-3">
+            <div className="flex min-w-0 flex-col gap-3 px-4 pb-2 lg:px-0 lg:pt-2 lg:pb-3">
               <MonthPanel offset={0} showPrev showNext />
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <span className="flex items-center gap-1.5 rounded-2lg border border-border-button-default bg-background-primary-default px-2 py-2 text-body-medium text-text-primary shadow-xs">
                   {selection && (
                     <>
@@ -265,7 +265,7 @@ export function MeetingScheduler({
               </div>
             </div>
 
-            <div className="flex h-full w-[170px] shrink-0 flex-col gap-3 overflow-hidden pt-4 pe-4">
+            <div className="flex w-full shrink-0 flex-col gap-3 overflow-hidden px-4 pb-4 lg:h-full lg:w-[170px] lg:px-0 lg:pt-4 lg:pe-4">
               <button type="button" className="flex cursor-pointer items-center justify-between rounded-2lg outline-none">
                 <span className="flex items-center gap-[5px] text-body-medium text-text-primary">
                   <RiGlobalLine className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />

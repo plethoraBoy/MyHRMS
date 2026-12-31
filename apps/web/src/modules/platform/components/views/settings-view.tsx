@@ -191,10 +191,10 @@ export function SettingsPlatformView() {
                 status, for what is configured.
               </p>
               <span className="flex flex-wrap gap-4">
-                <Link href="/platform/modules?tab=integrations" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+                <Link href="/platform/modules?tab=integrations" className="text-body-2-medium rounded-sm text-text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
                   Open Studio integrations
                 </Link>
-                <Link href="/platform/security" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+                <Link href="/platform/security" className="text-body-2-medium rounded-sm text-text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
                   Secrets status
                 </Link>
               </span>

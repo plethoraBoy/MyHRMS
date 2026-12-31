@@ -7,7 +7,7 @@ import { RiAddLine, RiFlagLine, RiUserStarLine } from "@/lib/icons";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { ProgressTrack } from "@workspace/ui/components/base/progress/progress";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
@@ -219,11 +219,11 @@ export function PerformanceView() {
         title="Performance"
         description="Goals, review cycles and assessments."
         actions={
-          <ModalTrigger>
+          <DrawerTrigger>
             <Button variant="primary" size="small" leadingIcon={RiAddLine}>Add goal</Button>
-            <Modal size="sm" aria-label="Add goal">
-              <ModalHeader title="Add goal" description="Track an objective with a weight and a cycle." />
-              <ModalBody className="flex flex-col gap-4 py-2">
+            <Drawer placement="end" size="md" aria-label="Add goal">
+              <DrawerHeader title="Add goal" description="Track an objective with a weight and a cycle." />
+              <DrawerBody className="flex flex-col gap-4 py-2">
                 <Input label="Goal" value={goalTitle} onChange={setGoalTitle} placeholder="Ship the payroll module" />
                 <Input label="Weight %" value={goalWeight} onChange={setGoalWeight} inputMode="decimal" />
                 <Select label="Cycle (optional)" selectedKey={goalCycle || "none"} onSelectionChange={(key) => setGoalCycle(String(key) === "none" ? "" : String(key))}>
@@ -233,14 +233,14 @@ export function PerformanceView() {
                   ))}
                 </Select>
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-              </ModalBody>
-              <ModalFooter>
+              </DrawerBody>
+              <DrawerFooter>
                 <Button variant="primary" disabled={!goalTitle.trim() || createGoal.isPending} onClick={() => createGoal.mutate()}>
                   {createGoal.isPending ? "Creating…" : "Create goal"}
                 </Button>
-              </ModalFooter>
-            </Modal>
-          </ModalTrigger>
+              </DrawerFooter>
+            </Drawer>
+          </DrawerTrigger>
         }
       />
 
@@ -354,11 +354,11 @@ export function PerformanceView() {
       </Tabs>
 
       {/* Update goal */}
-      <ModalTrigger isOpen={progressGoal !== null} onOpenChange={(isOpen) => !isOpen && setProgressGoal(null)}>
+      <DrawerTrigger isOpen={progressGoal !== null} onOpenChange={(isOpen) => !isOpen && setProgressGoal(null)}>
         <span className="hidden" aria-hidden />
-        <Modal size="sm" aria-label="Update goal">
-          <ModalHeader title="Update goal" description={progressGoal?.title} />
-          <ModalBody className="flex flex-col gap-4 py-2">
+        <Drawer placement="end" size="md" aria-label="Update goal">
+          <DrawerHeader title="Update goal" description={progressGoal?.title} />
+          <DrawerBody className="flex flex-col gap-4 py-2">
             <Input label="Progress %" value={progress} onChange={setProgress} inputMode="decimal" />
             <Select label="Status" selectedKey={goalStatus} onSelectionChange={(key) => setGoalStatus(String(key ?? "active"))}>
               <SelectItem id="active">Active</SelectItem>
@@ -366,24 +366,24 @@ export function PerformanceView() {
               <SelectItem id="missed">Missed</SelectItem>
             </Select>
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-          </ModalBody>
-          <ModalFooter>
+          </DrawerBody>
+          <DrawerFooter>
             <Button variant="primary" disabled={updateGoal.isPending} onClick={() => updateGoal.mutate()}>
               {updateGoal.isPending ? "Saving…" : "Save progress"}
             </Button>
-          </ModalFooter>
-        </Modal>
-      </ModalTrigger>
+          </DrawerFooter>
+        </Drawer>
+      </DrawerTrigger>
 
       {/* Review detail */}
-      <ModalTrigger isOpen={openReview !== null} onOpenChange={(isOpen) => !isOpen && setOpenReview(null)}>
+      <DrawerTrigger isOpen={openReview !== null} onOpenChange={(isOpen) => !isOpen && setOpenReview(null)}>
         <span className="hidden" aria-hidden />
-        <Modal size="md" aria-label="Review detail">
-          <ModalHeader
+        <Drawer placement="end" size="lg" aria-label="Review detail">
+          <DrawerHeader
             title="Review"
             description={openReview ? cycleName(cycles.data?.data, openReview.cycle_id) : undefined}
           />
-          <ModalBody className="py-2">
+          <DrawerBody className="py-2">
             {openReview && (
               <ReviewDetail
                 review={openReview}
@@ -392,9 +392,9 @@ export function PerformanceView() {
                 onChanged={refresh}
               />
             )}
-          </ModalBody>
-        </Modal>
-      </ModalTrigger>
+          </DrawerBody>
+        </Drawer>
+      </DrawerTrigger>
     </div>
   );
 }

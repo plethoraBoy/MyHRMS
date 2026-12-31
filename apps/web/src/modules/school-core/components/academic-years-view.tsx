@@ -15,7 +15,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -193,7 +193,6 @@ export function AcademicYearsView() {
               leadingIcon={RiDeleteBinLine}
               aria-label={`Archive ${row.name}`}
               title={`Archive ${row.name}`}
-              className="text-text-error-primary"
               onClick={() => {
                 if (window.confirm("Archive this academic year?")) {
                   updateMutate.mutate({
@@ -323,12 +322,12 @@ export function AcademicYearsView() {
         }
       />
 
-      <Modal isOpen={open} onOpenChange={setOpen}>
-        <ModalHeader
+      <Drawer placement="end" size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader
           title={editingId ? "Edit academic year" : "Add academic year"}
           description={editingId ? "Update the dates or status." : "Give the year a name and date range."}
         />
-        <ModalBody className="flex flex-col gap-4 py-2">
+        <DrawerBody className="flex flex-col gap-4 py-2">
           <Select
             label="Institution"
             selectedKey={formInstitutionId}
@@ -356,8 +355,8 @@ export function AcademicYearsView() {
             <SelectItem id="completed">Completed</SelectItem>
             <SelectItem id="archived">Archived</SelectItem>
           </Select>
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
           </Button>
@@ -385,8 +384,8 @@ export function AcademicYearsView() {
           >
             {editingId ? "Save changes" : "Add academic year"}
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

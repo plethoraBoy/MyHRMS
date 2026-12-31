@@ -9,7 +9,7 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picker";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
@@ -183,11 +183,11 @@ export function TravelView() {
         title="Travel"
         description="Business travel requests with manager approval and actual-cost closure."
         actions={
-          <ModalTrigger>
+          <DrawerTrigger>
             <Button variant="primary" size="small" leadingIcon={RiAddLine}>New trip</Button>
-            <Modal size="md" aria-label="New travel request">
-              <ModalHeader title="New travel request" description="Starts as draft; submit it for your manager's approval." />
-              <ModalBody className="flex flex-col gap-4 py-2">
+            <Drawer placement="end" size="lg" aria-label="New travel request">
+              <DrawerHeader title="New travel request" description="Starts as draft; submit it for your manager's approval." />
+              <DrawerBody className="flex flex-col gap-4 py-2">
                 <Input label="Purpose" value={purpose} onChange={setPurpose} placeholder="Client workshop" />
                 <Input label="Destination" value={destination} onChange={setDestination} placeholder="Bengaluru" />
                 <div className="grid grid-cols-2 gap-3">
@@ -202,8 +202,8 @@ export function TravelView() {
                 </div>
                 <Input label="Estimated cost" value={estimated} onChange={setEstimated} inputMode="decimal" placeholder="20000.00" />
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-              </ModalBody>
-              <ModalFooter>
+              </DrawerBody>
+              <DrawerFooter>
                 <Button
                   variant="primary"
                   disabled={!purpose.trim() || !destination.trim() || !start || !end || !estimated || create.isPending}
@@ -211,9 +211,9 @@ export function TravelView() {
                 >
                   {create.isPending ? "Creating…" : "Create request"}
                 </Button>
-              </ModalFooter>
-            </Modal>
-          </ModalTrigger>
+              </DrawerFooter>
+            </Drawer>
+          </DrawerTrigger>
         }
       />
       {error && !acting && (
@@ -271,12 +271,12 @@ export function TravelView() {
       />
 
       {acting && (
-        <Modal size="md" aria-label="Update travel request" isOpen onOpenChange={(open) => !open && setActing(null)}>
-          <ModalHeader
+        <Drawer placement="end" size="lg" aria-label="Update travel request" isOpen onOpenChange={(open) => !open && setActing(null)}>
+          <DrawerHeader
             title={`${acting.status === "completed" ? "Complete" : sentence(acting.status)} trip`}
             description={`${acting.row.purpose} · ${acting.row.destination}`}
           />
-          <ModalBody className="flex flex-col gap-4 py-2">
+          <DrawerBody className="flex flex-col gap-4 py-2">
             <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-separator-border bg-background-secondary-default p-4">
               <div>
                 <dt className="text-caption-1-medium text-text-tertiary">Dates</dt>
@@ -294,8 +294,8 @@ export function TravelView() {
             )}
             <Textarea label={acting.status === "rejected" ? "Reason" : "Note (optional)"} value={note} onChange={setNote} rows={3} />
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-          </ModalBody>
-          <ModalFooter>
+          </DrawerBody>
+          <DrawerFooter>
             <Button variant="secondary" size="small" onClick={() => setActing(null)}>Cancel</Button>
             <Button
               variant={acting.status === "rejected" ? "danger" : "primary"}
@@ -305,8 +305,8 @@ export function TravelView() {
             >
               {act.isPending ? "Saving…" : "Confirm"}
             </Button>
-          </ModalFooter>
-        </Modal>
+          </DrawerFooter>
+        </Drawer>
       )}
     </div>
   );

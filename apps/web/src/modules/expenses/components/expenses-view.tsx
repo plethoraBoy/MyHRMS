@@ -6,7 +6,7 @@ import { RiAddLine, RiDeleteBinLine, RiMoneyDollarCircleLine } from "@/lib/icons
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -193,11 +193,11 @@ export function ExpensesView() {
         title="Expenses"
         description="Claims, approvals and reimbursement."
         actions={
-          <ModalTrigger>
+          <DrawerTrigger>
             <Button variant="primary" size="small" leadingIcon={RiAddLine}>New claim</Button>
-            <Modal size="md" aria-label="New expense claim">
-              <ModalHeader title="New expense claim" description="Add one or more expense items." />
-              <ModalBody className="flex flex-col gap-4 py-2">
+            <Drawer placement="end" size="lg" aria-label="New expense claim">
+              <DrawerHeader title="New expense claim" description="Add one or more expense items." />
+              <DrawerBody className="flex flex-col gap-4 py-2">
                 <Input label="Title" value={title} onChange={setTitle} placeholder="Client visit" />
                 <div className="flex flex-col gap-3">
                   {items.map((item, index) => (
@@ -227,8 +227,8 @@ export function ExpensesView() {
                   </span>
                 </div>
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-              </ModalBody>
-              <ModalFooter>
+              </DrawerBody>
+              <DrawerFooter>
                 <Button
                   variant="primary"
                   disabled={!title.trim() || items.some((item) => !item.category_id || !item.amount) || createClaim.isPending}
@@ -236,9 +236,9 @@ export function ExpensesView() {
                 >
                   {createClaim.isPending ? "Creating…" : "Create draft claim"}
                 </Button>
-              </ModalFooter>
-            </Modal>
-          </ModalTrigger>
+              </DrawerFooter>
+            </Drawer>
+          </DrawerTrigger>
         }
       />
 
@@ -320,14 +320,14 @@ export function ExpensesView() {
       </Tabs>
 
       {/* Claim detail */}
-      <ModalTrigger isOpen={viewClaimId !== null} onOpenChange={(isOpen) => !isOpen && setViewClaimId(null)}>
+      <DrawerTrigger isOpen={viewClaimId !== null} onOpenChange={(isOpen) => !isOpen && setViewClaimId(null)}>
         <span className="hidden" aria-hidden />
-        <Modal size="sm" aria-label="Expense claim detail">
-          <ModalHeader
+        <Drawer placement="end" size="md" aria-label="Expense claim detail">
+          <DrawerHeader
             title={claimDetail.data?.data.claim.title ?? "Expense claim"}
             description={claimDetail.data ? formatDateTime(claimDetail.data.data.claim.created_at) : undefined}
           />
-          <ModalBody className="py-2">
+          <DrawerBody className="py-2">
             {claimDetail.isLoading ? (
               <p className="text-body-2-regular text-text-secondary">Loading…</p>
             ) : (
@@ -356,16 +356,16 @@ export function ExpensesView() {
                 </ul>
               </div>
             )}
-          </ModalBody>
-        </Modal>
-      </ModalTrigger>
+          </DrawerBody>
+        </Drawer>
+      </DrawerTrigger>
 
       {/* Status change */}
-      <ModalTrigger isOpen={statusClaim !== null} onOpenChange={(isOpen) => !isOpen && setStatusClaim(null)}>
+      <DrawerTrigger isOpen={statusClaim !== null} onOpenChange={(isOpen) => !isOpen && setStatusClaim(null)}>
         <span className="hidden" aria-hidden />
-        <Modal size="sm" aria-label="Change claim status">
-          <ModalHeader title="Change claim status" description={statusClaim?.title} />
-          <ModalBody className="flex flex-col gap-4 py-2">
+        <Drawer placement="end" size="md" aria-label="Change claim status">
+          <DrawerHeader title="Change claim status" description={statusClaim?.title} />
+          <DrawerBody className="flex flex-col gap-4 py-2">
             <Select label="New status" selectedKey={targetStatus || null} onSelectionChange={(key) => setTargetStatus(String(key ?? ""))}>
               {statusClaim ? allowedTargets(statusClaim).map((status) => (
                 <SelectItem key={status} id={status}>{sentence(status)}</SelectItem>
@@ -375,14 +375,14 @@ export function ExpensesView() {
               <Input label="Decision note" value={note} onChange={setNote} />
             )}
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-          </ModalBody>
-          <ModalFooter>
+          </DrawerBody>
+          <DrawerFooter>
             <Button variant="primary" disabled={!targetStatus || changeStatus.isPending} onClick={() => changeStatus.mutate()}>
               {changeStatus.isPending ? "Saving…" : "Apply"}
             </Button>
-          </ModalFooter>
-        </Modal>
-      </ModalTrigger>
+          </DrawerFooter>
+        </Drawer>
+      </DrawerTrigger>
     </div>
   );
 }

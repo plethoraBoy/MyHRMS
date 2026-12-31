@@ -10,7 +10,7 @@ import { DatePicker } from "@workspace/ui/components/base/date-picker/date-picke
 import { Input } from "@workspace/ui/components/base/input/input";
 import { ProgressBar } from "@workspace/ui/components/base/progress/progress";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -239,13 +239,13 @@ export function OnboardingView() {
         actions={
           canManage && (
             <>
-              <ModalTrigger>
+              <DrawerTrigger>
                 <Button variant="secondary" size="small" leadingIcon={RiAddLine}>
                   New template
                 </Button>
-                <Modal size="md" aria-label="New checklist template">
-                  <ModalHeader title="New template" description="Tasks are copied into each case when it starts." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
+                <Drawer placement="end" size="lg" aria-label="New checklist template">
+                  <DrawerHeader title="New template" description="Tasks are copied into each case when it starts." />
+                  <DrawerBody className="flex flex-col gap-4 py-2">
                     <Select label="Kind" selectedKey={templateKind} onSelectionChange={(key) => setTemplateKind(String(key) as "onboarding" | "offboarding")}>
                       <SelectItem id="onboarding">Onboarding</SelectItem>
                       <SelectItem id="offboarding">Offboarding</SelectItem>
@@ -262,8 +262,8 @@ export function OnboardingView() {
                       One task per line. Add “| N” to set the due date N days after the case start; use negative N for offboarding.
                     </p>
                     {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
+                  </DrawerBody>
+                  <DrawerFooter>
                     <Button
                       variant="primary"
                       disabled={!templateName.trim() || createTemplate.isPending}
@@ -271,17 +271,17 @@ export function OnboardingView() {
                     >
                       {createTemplate.isPending ? "Creating…" : "Create template"}
                     </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
+                  </DrawerFooter>
+                </Drawer>
+              </DrawerTrigger>
 
-              <ModalTrigger>
+              <DrawerTrigger>
                 <Button variant="primary" size="small" leadingIcon={RiUserAddLine}>
                   Start checklist
                 </Button>
-                <Modal size="md" aria-label="Start an onboarding case">
-                  <ModalHeader title="Start checklist" description="Pick the employee and the template to run." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
+                <Drawer placement="end" size="lg" aria-label="Start an onboarding case">
+                  <DrawerHeader title="Start checklist" description="Pick the employee and the template to run." />
+                  <DrawerBody className="flex flex-col gap-4 py-2">
                     <Select label="Employee" selectedKey={employeeId || "none"} onSelectionChange={(key) => setEmployeeId(String(key) === "none" ? "" : String(key))}>
                       <SelectItem id="none">Select an employee</SelectItem>
                       {(employees.data?.data ?? []).map((employee) => (
@@ -303,8 +303,8 @@ export function OnboardingView() {
                       <DatePicker aria-label="Start date" value={startDate} onChange={setStartDate} />
                     </div>
                     {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
+                  </DrawerBody>
+                  <DrawerFooter>
                     <Button
                       variant="primary"
                       disabled={!employeeId || !templateId || !startDate || createCase.isPending}
@@ -312,9 +312,9 @@ export function OnboardingView() {
                     >
                       {createCase.isPending ? "Starting…" : "Start checklist"}
                     </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
+                  </DrawerFooter>
+                </Drawer>
+              </DrawerTrigger>
             </>
           )
         }
@@ -388,14 +388,14 @@ export function OnboardingView() {
         )}
       </Tabs>
 
-      <ModalTrigger isOpen={viewId !== null} onOpenChange={(isOpen) => !isOpen && setViewId(null)}>
+      <DrawerTrigger isOpen={viewId !== null} onOpenChange={(isOpen) => !isOpen && setViewId(null)}>
         <span className="hidden" aria-hidden />
-        <Modal size="md" aria-label="Checklist detail">
-          <ModalHeader
+        <Drawer placement="end" size="lg" aria-label="Checklist detail">
+          <DrawerHeader
             title={openCase ? `${openCase.kind === "onboarding" ? "Onboarding" : "Offboarding"} · ${employeeName(openCase.employee_id)}` : "Checklist"}
             description={openCase ? `Starts ${formatDate(openCase.start_date)}` : undefined}
           />
-          <ModalBody className="flex flex-col gap-4 py-2">
+          <DrawerBody className="flex flex-col gap-4 py-2">
             {detail.isLoading ? (
               <p className="text-body-2-regular text-text-secondary">Loading…</p>
             ) : detail.isError ? (
@@ -478,9 +478,9 @@ export function OnboardingView() {
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
               </>
             )}
-          </ModalBody>
-        </Modal>
-      </ModalTrigger>
+          </DrawerBody>
+        </Drawer>
+      </DrawerTrigger>
     </div>
   );
 }

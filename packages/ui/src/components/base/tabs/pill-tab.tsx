@@ -42,12 +42,12 @@ const hover: Record<PillTabVariant, string> = {
 };
 
 const selectedIcon: Record<PillTabVariant, string> = {
-  blue: "text-accent-500",
+  blue: "text-text-accent",
   gray: "text-foreground-icon-primary",
 };
 
 const selectedLabel: Record<PillTabVariant, string> = {
-  blue: "text-accent-500",
+  blue: "text-text-accent",
   gray: "text-text-primary",
 };
 

@@ -10,7 +10,7 @@ import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";
@@ -141,11 +141,11 @@ export function FormsView() {
         description="No-code HR forms: define fields once, collect tenant submissions."
         actions={
           canManage ? (
-            <ModalTrigger>
+            <DrawerTrigger>
               <Button variant="primary" size="small" leadingIcon={RiAddLine}>New form</Button>
-              <Modal size="md" aria-label="New dynamic form">
-                <ModalHeader title="New form" description="Add the fields employees will fill in." />
-                <ModalBody className="flex flex-col gap-4 py-2">
+              <Drawer placement="end" size="lg" aria-label="New dynamic form">
+                <DrawerHeader title="New form" description="Add the fields employees will fill in." />
+                <DrawerBody className="flex flex-col gap-4 py-2">
                   <Input label="Title" value={title} onChange={setTitle} placeholder="IT asset request" />
                   <Input label="Description" value={description} onChange={setDescription} />
                   <div className="flex flex-col gap-3">
@@ -191,14 +191,14 @@ export function FormsView() {
                     </div>
                   </div>
                   {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                </ModalBody>
-                <ModalFooter>
+                </DrawerBody>
+                <DrawerFooter>
                   <Button variant="primary" disabled={!title.trim() || !fieldsValid || create.isPending} onClick={() => create.mutate()}>
                     {create.isPending ? "Creating…" : "Create form"}
                   </Button>
-                </ModalFooter>
-              </Modal>
-            </ModalTrigger>
+                </DrawerFooter>
+              </Drawer>
+            </DrawerTrigger>
           ) : undefined
         }
       />
@@ -286,9 +286,9 @@ export function FormsView() {
       )}
 
       {fillTarget && (
-        <Modal size="md" aria-label="Fill form" isOpen onOpenChange={(open) => !open && setFillTarget(null)}>
-          <ModalHeader title={fillTarget.title} description={fillTarget.description || "Fill in the fields below."} />
-          <ModalBody className="flex flex-col gap-4 py-2">
+        <Drawer placement="end" size="lg" aria-label="Fill form" isOpen onOpenChange={(open) => !open && setFillTarget(null)}>
+          <DrawerHeader title={fillTarget.title} description={fillTarget.description || "Fill in the fields below."} />
+          <DrawerBody className="flex flex-col gap-4 py-2">
             {fillTarget.fields.map((field) => {
               const label = `${field.label ?? field.key}${field.required ? " *" : ""}`;
               const value = values[field.key] ?? "";
@@ -317,14 +317,14 @@ export function FormsView() {
               );
             })}
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-          </ModalBody>
-          <ModalFooter>
+          </DrawerBody>
+          <DrawerFooter>
             <Button variant="secondary" size="small" onClick={() => setFillTarget(null)}>Cancel</Button>
             <Button variant="primary" size="small" disabled={submit.isPending} onClick={() => submit.mutate()}>
               {submit.isPending ? "Submitting…" : "Submit response"}
             </Button>
-          </ModalFooter>
-        </Modal>
+          </DrawerFooter>
+        </Drawer>
       )}
     </div>
   );

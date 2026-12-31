@@ -18,7 +18,7 @@ import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -747,8 +747,8 @@ export function StockView() {
       </SectionCard>
 
       {/* Receive / issue / adjust modal */}
-      <Modal isOpen={open} onOpenChange={setOpen}>
-        <ModalHeader
+      <Drawer placement="end" size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader
           title={tab === "receive" ? "Receive stock" : tab === "issue" ? "Issue stock" : "Adjust stock"}
         >
           <div className="space-y-4">
@@ -935,8 +935,8 @@ export function StockView() {
               <Input aria-label="Notes" value={notes} onChange={(v: string) => setNotes(v)} placeholder="Optional" />
             </div>
           </div>
-        </ModalHeader>
-        <ModalFooter>
+        </DrawerHeader>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
           </Button>
@@ -948,8 +948,8 @@ export function StockView() {
           >
             {tab === "receive" ? (isNewBatch ? "Add batch & stock" : "Receive stock") : tab === "issue" ? "Issue stock" : "Adjust stock"}
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </PharmacyWorkspace>
   );
 }

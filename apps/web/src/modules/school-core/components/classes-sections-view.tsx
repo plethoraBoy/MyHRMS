@@ -24,7 +24,7 @@ import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -287,7 +287,7 @@ export function ClassesSectionsView() {
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label={`Edit ${row.name}`} title={`Edit ${row.name}`} onClick={() => openEdit(row)} />
           </PermissionGate>
           <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
-            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiDeleteBinLine} aria-label={`Deactivate ${row.name}`} title={`Deactivate ${row.name}`} className="text-text-error-primary" onClick={() => deactivate(row)} />
+            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiDeleteBinLine} aria-label={`Deactivate ${row.name}`} title={`Deactivate ${row.name}`} onClick={() => deactivate(row)} />
           </PermissionGate>
         </div>
       ),
@@ -319,7 +319,7 @@ export function ClassesSectionsView() {
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEditLine} aria-label={`Edit ${row.name}`} title={`Edit ${row.name}`} onClick={() => openEdit(row)} />
           </PermissionGate>
           <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAcademicStructureManage} fallback={null}>
-            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiDeleteBinLine} aria-label={`Deactivate ${row.name}`} title={`Deactivate ${row.name}`} className="text-text-error-primary" onClick={() => deactivate(row)} />
+            <Button variant="ghost" size="xs" iconOnly leadingIcon={RiDeleteBinLine} aria-label={`Deactivate ${row.name}`} title={`Deactivate ${row.name}`} onClick={() => deactivate(row)} />
           </PermissionGate>
         </div>
       ),
@@ -599,12 +599,12 @@ export function ClassesSectionsView() {
       )}
 
       {/* Edit modal */}
-      <Modal isOpen={editOpen} onOpenChange={setEditOpen}>
-        <ModalHeader
+      <Drawer placement="end" size="lg" isOpen={editOpen} onOpenChange={setEditOpen}>
+        <DrawerHeader
           title={isClasses ? "Edit class" : "Edit section"}
           description="Rename the record, fix its code, or take it out of use."
         />
-        <ModalBody className="flex flex-col gap-4 py-2">
+        <DrawerBody className="flex flex-col gap-4 py-2">
           <Input label="Name" value={editName} onChange={(value: string) => setEditName(value)} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Code" value={editCode} onChange={(value: string) => setEditCode(value)} />
@@ -616,16 +616,16 @@ export function ClassesSectionsView() {
             <SelectItem id="active">Active</SelectItem>
             <SelectItem id="inactive">Inactive</SelectItem>
           </Select>
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setEditOpen(false)}>
             Cancel
           </Button>
           <Button variant="primary" size="small" onClick={saveEdit} disabled={!editName.trim()}>
             Save changes
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

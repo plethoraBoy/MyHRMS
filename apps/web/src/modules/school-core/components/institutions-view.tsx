@@ -19,7 +19,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { LinkButton } from "@workspace/ui/components/base/buttons/link-button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -283,7 +283,6 @@ export function InstitutionsView() {
               leadingIcon={RiDeleteBinLine}
               aria-label={`Archive ${row.name}`}
               title={`Archive ${row.name}`}
-              className="text-text-error-primary"
               onClick={() => {
                 if (window.confirm("Archive this institution?")) archiveMutate.mutate(row.id);
               }}
@@ -401,8 +400,8 @@ export function InstitutionsView() {
         }
       />
 
-      <Modal isOpen={open} onOpenChange={setOpen} size="lg">
-        <ModalHeader
+      <Drawer size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader
           title={viewMode ? "Institution details" : editingId ? "Edit institution" : "Add institution"}
           description={
             viewMode
@@ -410,7 +409,7 @@ export function InstitutionsView() {
               : "Name and code identify the institution; type and contacts show up in reports."
           }
         />
-        <ModalBody className="flex flex-col gap-4 py-2">
+        <DrawerBody className="flex flex-col gap-4 py-2">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Name" value={name} onChange={(value: string) => setName(value)} isDisabled={viewMode || Boolean(editingId)} />
             <Input label="Code" value={code} onChange={(value: string) => setCode(value)} isDisabled={viewMode || Boolean(editingId)} />
@@ -434,8 +433,8 @@ export function InstitutionsView() {
             <Input label="Contact person" value={contactPerson} onChange={(value: string) => setContactPerson(value)} isDisabled={viewMode} />
             <Input label="Coordinator" value={coordinator} onChange={(value: string) => setCoordinator(value)} isDisabled={viewMode} />
           </div>
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             {viewMode ? "Close" : "Cancel"}
           </Button>
@@ -455,8 +454,8 @@ export function InstitutionsView() {
               {editingId ? "Save changes" : "Add institution"}
             </Button>
           )}
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

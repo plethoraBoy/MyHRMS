@@ -273,7 +273,7 @@ export function FileUpload({
           <p className={cx("text-body-medium", rejection ? "text-text-error-primary" : "text-text-secondary")}>
             {rejection ?? (
               <>
-                Drag and drop to upload or <span className="text-accent-500">select</span>
+                Drag and drop to upload or <span className="text-text-accent font-medium">select</span>
               </>
             )}
           </p>

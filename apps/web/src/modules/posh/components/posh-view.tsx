@@ -7,7 +7,7 @@ import { RiAddLine, RiShieldKeyholeLine } from "@/lib/icons";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
@@ -118,13 +118,13 @@ export function PoshView() {
         title="POSH cases"
         description="Confidential Internal Committee workspace; visible only to members with POSH permissions."
         actions={
-          <ModalTrigger>
+          <DrawerTrigger>
             <Button variant="primary" size="small" leadingIcon={RiAddLine}>
               Record case
             </Button>
-            <Modal size="md" aria-label="Record POSH case">
-              <ModalHeader title="Record confidential case" description="Complaints received by the Internal Committee are recorded here." />
-              <ModalBody className="flex flex-col gap-4 py-2">
+            <Drawer placement="end" size="lg" aria-label="Record POSH case">
+              <DrawerHeader title="Record confidential case" description="Complaints received by the Internal Committee are recorded here." />
+              <DrawerBody className="flex flex-col gap-4 py-2">
                 <Select label="Category" selectedKey={category} onSelectionChange={(key) => setCategory(String(key))}>
                   <SelectItem id="workplace_harassment">Workplace harassment</SelectItem>
                   <SelectItem id="sexual_harassment">Sexual harassment</SelectItem>
@@ -142,14 +142,14 @@ export function PoshView() {
                 </Select>
                 <Textarea label="Summary" value={summary} onChange={setSummary} rows={4} placeholder="Facts of the complaint, as received." />
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-              </ModalBody>
-              <ModalFooter>
+              </DrawerBody>
+              <DrawerFooter>
                 <Button variant="primary" disabled={!summary.trim() || create.isPending} onClick={() => create.mutate()}>
                   {create.isPending ? "Recording…" : "Record case"}
                 </Button>
-              </ModalFooter>
-            </Modal>
-          </ModalTrigger>
+              </DrawerFooter>
+            </Drawer>
+          </DrawerTrigger>
         }
       />
       {error && !acting && (
@@ -178,21 +178,21 @@ export function PoshView() {
       />
 
       {acting && (
-        <Modal size="md" aria-label="Update POSH case" isOpen onOpenChange={(open) => !open && setActing(null)}>
-          <ModalHeader title={`${acting.next.label} — ${acting.row.case_ref}`} description={acting.row.summary} />
-          <ModalBody className="flex flex-col gap-4 py-2">
+        <Drawer placement="end" size="lg" aria-label="Update POSH case" isOpen onOpenChange={(open) => !open && setActing(null)}>
+          <DrawerHeader title={`${acting.next.label} — ${acting.row.case_ref}`} description={acting.row.summary} />
+          <DrawerBody className="flex flex-col gap-4 py-2">
             {acting.next.needsOutcome && (
               <Textarea label="Outcome summary (required)" value={outcome} onChange={setOutcome} rows={4} />
             )}
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-          </ModalBody>
-          <ModalFooter>
+          </DrawerBody>
+          <DrawerFooter>
             <Button variant="secondary" size="small" onClick={() => setActing(null)}>Cancel</Button>
             <Button variant="primary" size="small" disabled={(acting.next.needsOutcome ? !outcome.trim() : false) || act.isPending} onClick={() => act.mutate()}>
               {act.isPending ? "Saving…" : "Confirm"}
             </Button>
-          </ModalFooter>
-        </Modal>
+          </DrawerFooter>
+        </Drawer>
       )}
     </div>
   );

@@ -93,7 +93,7 @@ function ShortcutRail({
   const shortcuts = useShortcutRanges();
 
   return localize(
-    <div className="flex w-[118px] shrink-0 flex-col gap-1.5">
+    <div className="flex w-full shrink-0 flex-row flex-wrap gap-1.5 md:w-[118px] md:flex-col">
       {shortcuts.map((shortcut) => (
         <button
           key={shortcut.label}
@@ -227,12 +227,12 @@ export function DateRangePicker({
             value={pendingValue}
             onChange={setPendingValue}
           >
-            <div className="flex gap-3">
-              <div className="pt-4 ps-4">
+            <div className="flex max-w-[calc(100vw-2rem)] flex-col gap-3 md:flex-row">
+              <div className="px-4 pt-4 md:ps-4 md:pe-0">
                 <ShortcutRail value={pendingValue} onSelect={setPendingValue} />
               </div>
-              <div className="flex flex-col pt-2 pe-2 pb-3">
-                <div className="flex gap-2">
+              <div className="flex flex-col px-4 pb-3 md:ps-0 md:pt-2 md:pe-2">
+                <div className="flex flex-col gap-2 overflow-x-auto md:flex-row">
                   <MonthPanel offset={0} showPrev />
                   <MonthPanel offset={1} showNext />
                 </div>

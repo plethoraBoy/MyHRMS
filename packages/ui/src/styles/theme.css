@@ -128,6 +128,7 @@
   --color-text-destructive:     color-mix(in srgb, var(--color-red-700) 80%, var(--color-neutral-600));
   --color-text-white:           var(--color-white);
   --color-text-error-placeholder: var(--color-red-400);
+  --color-text-accent:          var(--color-accent-700);
   --color-input-disabled-text:  var(--color-neutral-300);
 
   /* Foreground (icons and content on filled surfaces) */
@@ -318,6 +319,7 @@
   --color-text-placeholder:     var(--color-neutral-300);
   --color-text-error-primary:   var(--color-red-300);
   --color-text-destructive:     color-mix(in srgb, var(--color-red-500) 80%, var(--color-neutral-500));
+  --color-text-accent:          var(--color-accent-300);
   --color-input-disabled-text:  color-mix(in srgb, var(--color-neutral-500) 40%, transparent);
 
   /* Foreground */
@@ -489,6 +491,7 @@
   --color-text-destructive:     var(--color-text-destructive);
   --color-text-white:           var(--color-text-white);
   --color-text-error-placeholder: var(--color-text-error-placeholder);
+  --color-text-accent:          var(--color-text-accent);
   --color-input-disabled-text:  var(--color-input-disabled-text);
 
   --color-foreground-full:              var(--color-foreground-full);

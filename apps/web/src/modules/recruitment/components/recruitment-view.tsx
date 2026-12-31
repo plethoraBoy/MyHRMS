@@ -6,7 +6,7 @@ import { RiAddLine, RiBriefcaseLine, RiCalendarEventLine, RiFileList3Line, RiUse
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
@@ -204,29 +204,29 @@ export function RecruitmentView() {
         actions={
           canManage && (
             <>
-              <ModalTrigger>
+              <DrawerTrigger>
                 <Button variant="secondary" size="small" leadingIcon={RiUserAddLine}>Add candidate</Button>
-                <Modal size="sm" aria-label="Add candidate">
-                  <ModalHeader title="Add candidate" description="Enter the person once, apply to many roles." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
+                <Drawer placement="end" size="md" aria-label="Add candidate">
+                  <DrawerHeader title="Add candidate" description="Enter the person once, apply to many roles." />
+                  <DrawerBody className="flex flex-col gap-4 py-2">
                     <Input label="First name" value={candFirst} onChange={setCandFirst} />
                     <Input label="Last name" value={candLast} onChange={setCandLast} />
                     <Input label="Email" type="email" value={candEmail} onChange={setCandEmail} />
                     {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
+                  </DrawerBody>
+                  <DrawerFooter>
                     <Button variant="primary" disabled={!candFirst.trim() || !candLast.trim() || !candEmail.trim() || createCandidate.isPending} onClick={() => createCandidate.mutate()}>
                       {createCandidate.isPending ? "Saving…" : "Add candidate"}
                     </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
+                  </DrawerFooter>
+                </Drawer>
+              </DrawerTrigger>
 
-              <ModalTrigger>
+              <DrawerTrigger>
                 <Button variant="primary" size="small" leadingIcon={RiAddLine}>New requisition</Button>
-                <Modal size="sm" aria-label="New requisition">
-                  <ModalHeader title="New requisition" description="A role you are hiring for." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
+                <Drawer placement="end" size="md" aria-label="New requisition">
+                  <DrawerHeader title="New requisition" description="A role you are hiring for." />
+                  <DrawerBody className="flex flex-col gap-4 py-2">
                     <Input label="Title" value={title} onChange={setTitle} placeholder="Senior Rust Engineer" />
                     <Select label="Company" selectedKey={companyId || null} onSelectionChange={(key) => setCompanyId(String(key ?? ""))}>
                       {(companies.data?.data ?? []).map((company) => (
@@ -236,14 +236,14 @@ export function RecruitmentView() {
                     <Input label="Openings" value={openings} onChange={setOpenings} inputMode="numeric" />
                     <Textarea label="Description" rows={3} value={description} onChange={setDescription} />
                     {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
+                  </DrawerBody>
+                  <DrawerFooter>
                     <Button variant="primary" disabled={!title.trim() || !companyId || createRequisition.isPending} onClick={() => createRequisition.mutate()}>
                       {createRequisition.isPending ? "Creating…" : "Create requisition"}
                     </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
+                  </DrawerFooter>
+                </Drawer>
+              </DrawerTrigger>
             </>
           )
         }
@@ -315,11 +315,11 @@ export function RecruitmentView() {
                 {canManage && (
                   <>
                     <span className="ms-auto" />
-                    <ModalTrigger>
+                    <DrawerTrigger>
                       <Button variant="secondary" size="small" leadingIcon={RiAddLine}>New application</Button>
-                      <Modal size="sm" aria-label="New application">
-                        <ModalHeader title="New application" description="Apply a candidate to an open requisition." />
-                        <ModalBody className="flex flex-col gap-4 py-2">
+                      <Drawer placement="end" size="md" aria-label="New application">
+                        <DrawerHeader title="New application" description="Apply a candidate to an open requisition." />
+                        <DrawerBody className="flex flex-col gap-4 py-2">
                           <Select label="Requisition" selectedKey={applyRequisition || null} onSelectionChange={(key) => setApplyRequisition(String(key ?? ""))}>
                             {(requisitions.data?.data ?? []).filter((r) => r.status === "open").map((r) => (
                               <SelectItem key={r.id} id={r.id}>{r.title}</SelectItem>
@@ -331,14 +331,14 @@ export function RecruitmentView() {
                             ))}
                           </Select>
                           {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                        </ModalBody>
-                        <ModalFooter>
+                        </DrawerBody>
+                        <DrawerFooter>
                           <Button variant="primary" disabled={!applyRequisition || !applyCandidate || createApplication.isPending} onClick={() => createApplication.mutate()}>
                             {createApplication.isPending ? "Creating…" : "Create application"}
                           </Button>
-                        </ModalFooter>
-                      </Modal>
-                    </ModalTrigger>
+                        </DrawerFooter>
+                      </Drawer>
+                    </DrawerTrigger>
                   </>
                 )}
               </>
@@ -445,31 +445,31 @@ function ApplicationActions({
 
   return (
     <div className="flex flex-wrap justify-end gap-1">
-      <ModalTrigger>
+      <DrawerTrigger>
         <Button variant="ghost" size="xs">Move</Button>
-        <Modal size="sm" aria-label="Move stage">
-          <ModalHeader title="Move stage" description="Stages only move forward; terminal stages are final." />
-          <ModalBody className="flex flex-col gap-4 py-2">
+        <Drawer placement="end" size="md" aria-label="Move stage">
+          <DrawerHeader title="Move stage" description="Stages only move forward; terminal stages are final." />
+          <DrawerBody className="flex flex-col gap-4 py-2">
             <Select label="Next stage" selectedKey={stage || null} onSelectionChange={(key) => setStage(String(key ?? ""))}>
               {stages.map((item) => (
                 <SelectItem key={item.key} id={item.key}>{item.label}</SelectItem>
               ))}
             </Select>
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-          </ModalBody>
-          <ModalFooter>
+          </DrawerBody>
+          <DrawerFooter>
             <Button variant="primary" disabled={!stage || move.isPending} onClick={() => move.mutate()}>
               {move.isPending ? "Moving…" : "Move stage"}
             </Button>
-          </ModalFooter>
-        </Modal>
-      </ModalTrigger>
+          </DrawerFooter>
+        </Drawer>
+      </DrawerTrigger>
 
-      <ModalTrigger>
+      <DrawerTrigger>
         <Button variant="ghost" size="xs" leadingIcon={RiCalendarEventLine}>Interview</Button>
-        <Modal size="sm" aria-label="Interviews">
-          <ModalHeader title="Interviews" description="Schedule and record feedback." />
-          <ModalBody className="flex flex-col gap-4 py-2">
+        <Drawer placement="end" size="md" aria-label="Interviews">
+          <DrawerHeader title="Interviews" description="Schedule and record feedback." />
+          <DrawerBody className="flex flex-col gap-4 py-2">
             <Input type="datetime-local" label="Scheduled at" value={interviewAt} onChange={setInterviewAt} />
             <Select label="Mode" selectedKey={interviewMode} onSelectionChange={(key) => setInterviewMode(String(key ?? "video"))}>
               <SelectItem id="video">Video</SelectItem>
@@ -523,15 +523,15 @@ function ApplicationActions({
               </ul>
             )}
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-          </ModalBody>
-        </Modal>
-      </ModalTrigger>
+          </DrawerBody>
+        </Drawer>
+      </DrawerTrigger>
 
-      <ModalTrigger>
+      <DrawerTrigger>
         <Button variant="ghost" size="xs">Offers</Button>
-        <Modal size="sm" aria-label="Offers">
-          <ModalHeader title="Offers" description="Approval is required before an offer is sent." />
-          <ModalBody className="flex flex-col gap-4 py-2">
+        <Drawer placement="end" size="md" aria-label="Offers">
+          <DrawerHeader title="Offers" description="Approval is required before an offer is sent." />
+          <DrawerBody className="flex flex-col gap-4 py-2">
             <Input label="Position title" value={offerTitle} onChange={setOfferTitle} />
             <Input label="Salary amount" value={offerSalary} onChange={setOfferSalary} inputMode="decimal" placeholder="85000.00" />
             <div>
@@ -566,9 +566,9 @@ function ApplicationActions({
               </ul>
             )}
             {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-          </ModalBody>
-        </Modal>
-      </ModalTrigger>
+          </DrawerBody>
+        </Drawer>
+      </DrawerTrigger>
     </div>
   );
 }

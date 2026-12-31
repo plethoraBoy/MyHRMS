@@ -60,10 +60,10 @@ export function SecurityView() {
             Platform Administration.
           </p>
           <span className="flex flex-wrap gap-4">
-            <Link href="/settings" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+            <Link href="/settings" className="text-body-2-medium rounded-sm text-text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
               My sessions
             </Link>
-            <Link href="/platform/admin" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+            <Link href="/platform/admin" className="text-body-2-medium rounded-sm text-text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
               Administrators and sessions
             </Link>
           </span>

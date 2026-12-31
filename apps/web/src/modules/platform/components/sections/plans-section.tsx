@@ -158,7 +158,14 @@ export function PlansSection() {
                         </Button>
                       )}
                       {!archived && (
-                        <Button variant="danger" size="xs" disabled={archive.isPending} onClick={() => archive.mutate(plan)}>
+                        <Button
+                          variant="danger"
+                          size="xs"
+                          disabled={archive.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Archive plan "${plan.name}"?`)) archive.mutate(plan);
+                          }}
+                        >
                           Archive
                         </Button>
                       )}

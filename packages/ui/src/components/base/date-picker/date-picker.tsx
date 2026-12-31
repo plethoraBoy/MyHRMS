@@ -159,9 +159,10 @@ export function DatePicker({
                     )}
                   </AnimatePresence>
                 </div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 sm:shrink-0">
                   <Button
                     variant="secondary"
+                    className="flex-1 sm:flex-none"
                     onClick={() => {
                       setPendingValue(committedValue);
                       setIsOpen(false);
@@ -169,7 +170,7 @@ export function DatePicker({
                   >
                     Cancel
                   </Button>
-                  <Button onClick={() => apply(pendingValue)} disabled={!pendingValue || isOutOfRange}>
+                  <Button className="flex-1 sm:flex-none" onClick={() => apply(pendingValue)} disabled={!pendingValue || isOutOfRange}>
                     Apply
                   </Button>
                 </div>

@@ -8,7 +8,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
@@ -363,19 +363,19 @@ export function SchoolAuditLogsView() {
         }
       />
 
-      <Modal isOpen={diffOpen} onOpenChange={setDiffOpen} size="lg">
-        <ModalHeader title="Recorded changes" description="Raw details saved with this audit entry." />
-        <ModalBody>
+      <Drawer size="lg" isOpen={diffOpen} onOpenChange={setDiffOpen}>
+        <DrawerHeader title="Recorded changes" description="Raw details saved with this audit entry." />
+        <DrawerBody>
           <pre className="max-h-96 overflow-auto rounded-xl border border-separator-border bg-background-secondary-default p-3 text-caption-1-regular text-text-primary">
             {JSON.stringify(diffMeta, null, 2)}
           </pre>
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="secondary" size="small" onClick={() => setDiffOpen(false)}>
             Close
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

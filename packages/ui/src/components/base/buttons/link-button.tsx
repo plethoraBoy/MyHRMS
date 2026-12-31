@@ -77,7 +77,7 @@ const iconMap: Record<LinkButtonSize, string> = {
 const variantMap: Record<LinkButtonVariant, string> = {
   // Hover keeps the resting colour: the underline is the hover cue, only the
   // press darkens.
-  primary: "text-accent-600 active:text-accent-800 disabled:text-text-tertiary aria-disabled:text-text-tertiary",
+  primary: "text-text-accent active:text-text-accent disabled:text-text-tertiary aria-disabled:text-text-tertiary",
   secondary: "text-text-secondary active:text-text-primary disabled:text-text-tertiary aria-disabled:text-text-tertiary",
 };
 

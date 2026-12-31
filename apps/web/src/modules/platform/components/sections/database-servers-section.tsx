@@ -152,7 +152,16 @@ export function DatabaseServersSection() {
                 Test connection
               </Button>
               {server.status === "active" ? (
-                <Button variant="danger" size="xs" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ tenantId: server.tenant_id, status: "suspended" })}>
+                <Button
+                  variant="danger"
+                  size="xs"
+                  disabled={setStatus.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Suspend database server for tenant ${server.tenant_id}?`)) {
+                      setStatus.mutate({ tenantId: server.tenant_id, status: "suspended" });
+                    }
+                  }}
+                >
                   Suspend
                 </Button>
               ) : (

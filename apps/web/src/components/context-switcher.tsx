@@ -2,6 +2,7 @@
 
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
 import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
+import { motion, useReducedMotion } from "motion/react";
 import type { ComponentType, KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { cx } from "@workspace/ui/utils/cx";
@@ -36,6 +37,10 @@ export function ContextSwitcher({
   onPick: (id: string) => void;
 }) {
   const direction = useDirection();
+  const reduceMotion = useReducedMotion();
+  const thumbTransition = reduceMotion
+    ? { duration: 0 }
+    : { type: "spring" as const, stiffness: 520, damping: 40, mass: 0.9 };
 
   if (areas.length < 2) return null;
 
@@ -87,16 +92,21 @@ export function ContextSwitcher({
                 aria-label={area.label}
                 onClick={() => onPick(area.id)}
                 className={cx(
-                  "flex size-9 cursor-pointer items-center justify-center rounded-2xl outline-none transition-colors duration-200 motion-reduce:transition-none",
+                  "relative flex size-9 cursor-pointer items-center justify-center rounded-[9999px] outline-none transition-colors duration-200 motion-reduce:transition-none",
                   "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-                  isActive
-                    ? "bg-text-primary shadow-sm"
-                    : "hover:bg-background-tertiary-hover/55",
+                  !isActive && "hover:bg-background-tertiary-hover/55",
                 )}
               >
+                {isActive && (
+                  <motion.span
+                    layoutId="context-switcher-thumb-vertical"
+                    transition={thumbTransition}
+                    className="absolute inset-0 rounded-[9999px] bg-text-primary shadow-sm"
+                  />
+                )}
                 <Icon
                   className={cx(
-                    "size-5 shrink-0 transition-colors duration-150",
+                    "relative z-10 size-5 shrink-0 transition-colors duration-150",
                     isActive
                       ? "text-background-primary-default"
                       : "text-foreground-icon-tertiary",
@@ -118,53 +128,45 @@ export function ContextSwitcher({
       aria-label="Workspace"
       aria-orientation="horizontal"
       onKeyDown={onKeyDown}
-      className="relative flex w-full items-center gap-0.5 rounded-[18px] bg-background-tertiary-default p-0.5"
+      className="relative flex w-full items-stretch gap-1 rounded-[9999px] bg-background-tertiary-default p-1"
     >
       {areas.map((area) => {
         const Icon = area.icon;
         const isActive = area.id === areas[activeIndex].id;
-        const button = (
-          <button
-            key={area.id}
-            type="button"
-            role="tab"
-            tabIndex={0}
-            aria-selected={isActive}
-            aria-label={isActive ? undefined : area.label}
-            onClick={() => onPick(area.id)}
-            className={cx(
-              "group flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-2xl outline-none",
-              "transition-[flex-grow,background-color] duration-200 ease-out motion-reduce:transition-none",
-              "focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-inset",
-              isActive
-                ? "bg-text-primary shadow-sm"
-                : "hover:bg-background-tertiary-hover/55",
-            )}
-            style={{ flexGrow: isActive ? 1.6 : 1, flexShrink: 1, flexBasis: "0px" }}
-          >
-            <Icon
-              className={cx(
-                "size-5 shrink-0 transition-colors duration-150",
-                isActive
-                  ? "text-background-primary-default"
-                  : "text-foreground-icon-tertiary group-hover:text-foreground-icon-secondary",
-              )}
-              aria-hidden
-            />
-            <span
-              className={cx(
-                "overflow-hidden whitespace-nowrap text-body-medium text-text-primary transition-[max-width,opacity] duration-200 ease-out motion-reduce:transition-none",
-                isActive ? "max-w-32 opacity-100" : "max-w-0 opacity-0",
-              )}
-            >
-              {area.label}
-            </span>
-          </button>
-        );
-        if (isActive) return button;
         return (
           <TooltipTrigger key={area.id}>
-            {button}
+            <button
+              type="button"
+              role="tab"
+              tabIndex={0}
+              aria-selected={isActive}
+              aria-label={area.label}
+              onClick={() => onPick(area.id)}
+              className={cx(
+                "group relative flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[9999px] px-2 outline-none",
+                "transition-colors duration-200 ease-out motion-reduce:transition-none",
+                "focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-inset",
+                !isActive && "hover:bg-background-tertiary-hover/55",
+              )}
+            >
+              {isActive && (
+                <motion.span
+                  layoutId="context-switcher-thumb-horizontal"
+                  transition={thumbTransition}
+                  className="absolute inset-0 rounded-[9999px] bg-text-primary shadow-sm"
+                />
+              )}
+              <Icon
+                className={cx(
+                  "relative z-10 size-5 shrink-0 transition-colors duration-150",
+                  isActive
+                    ? "text-background-primary-default"
+                    : "text-foreground-icon-tertiary group-hover:text-foreground-icon-secondary",
+                )}
+                aria-hidden
+              />
+              <span className="sr-only">{area.label}</span>
+            </button>
             <Tooltip placement="bottom">{area.label}</Tooltip>
           </TooltipTrigger>
         );

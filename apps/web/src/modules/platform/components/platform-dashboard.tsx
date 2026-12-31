@@ -158,7 +158,7 @@ export function PlatformDashboard() {
         title="Incidents"
         description="Operational incidents recorded by platform administrators."
         action={
-          <Link href="/platform/support" className="text-body-2-medium rounded-sm text-accent-600 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+          <Link href="/platform/support" className="text-body-2-medium rounded-sm text-text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring">
             Support tickets
           </Link>
         }

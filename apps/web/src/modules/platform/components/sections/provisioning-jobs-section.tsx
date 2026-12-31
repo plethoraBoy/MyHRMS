@@ -126,7 +126,14 @@ export function ProvisioningJobsSection() {
         </ModalBody>
         <ModalFooter>
           {selected && ["pending", "queued", "created"].includes(selected.status) && (
-            <Button variant="danger" size="small" disabled={cancel.isPending} onClick={() => cancel.mutate(selected.id)}>
+            <Button
+              variant="danger"
+              size="small"
+              disabled={cancel.isPending}
+              onClick={() => {
+                if (window.confirm("Cancel this provisioning job?")) cancel.mutate(selected.id);
+              }}
+            >
               Cancel job
             </Button>
           )}

@@ -79,8 +79,8 @@ const base = [
 ].join(" ");
 
 const sizeClass: Record<SocialButtonSize, string> = {
-  medium: "h-9 w-[300px] rounded-xl px-3 text-body-medium",
-  small: "h-8 w-[250px] rounded-lg px-2.5 text-body-medium",
+  medium: "h-9 w-full max-w-[300px] rounded-xl px-3 text-body-medium",
+  small: "h-8 w-full max-w-[250px] rounded-lg px-2.5 text-body-medium",
 };
 
 const iconOnlySizeClass: Record<SocialButtonSize, string> = {

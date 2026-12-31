@@ -8,7 +8,7 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
@@ -200,13 +200,13 @@ export function ServiceDeskView() {
         title="Service desk"
         description="Raise requests with HR and follow them through to resolution."
         actions={
-          <ModalTrigger>
+          <DrawerTrigger>
             <Button variant="primary" size="small" leadingIcon={RiAddLine}>
               New ticket
             </Button>
-            <Modal size="md" aria-label="New service desk ticket">
-              <ModalHeader title="New ticket" description="Tell HR what you need." />
-              <ModalBody className="flex flex-col gap-4 py-2">
+            <Drawer placement="end" size="lg" aria-label="New service desk ticket">
+              <DrawerHeader title="New ticket" description="Tell HR what you need." />
+              <DrawerBody className="flex flex-col gap-4 py-2">
                 <Input label="Subject" value={subject} onChange={setSubject} placeholder="Payslip correction" />
                 <div className="grid grid-cols-2 gap-3">
                   <Select
@@ -230,14 +230,14 @@ export function ServiceDeskView() {
                 </div>
                 <Textarea label="Description" value={description} onChange={setDescription} rows={3} placeholder="Add any detail that helps HR resolve this." />
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-              </ModalBody>
-              <ModalFooter>
+              </DrawerBody>
+              <DrawerFooter>
                 <Button variant="primary" disabled={!subject.trim() || createTicket.isPending} onClick={() => createTicket.mutate()}>
                   {createTicket.isPending ? "Raising…" : "Raise ticket"}
                 </Button>
-              </ModalFooter>
-            </Modal>
-          </ModalTrigger>
+              </DrawerFooter>
+            </Drawer>
+          </DrawerTrigger>
         }
       />
 
@@ -329,14 +329,14 @@ export function ServiceDeskView() {
         )}
       </Tabs>
 
-      <ModalTrigger isOpen={viewId !== null} onOpenChange={(isOpen) => !isOpen && setViewId(null)}>
+      <DrawerTrigger isOpen={viewId !== null} onOpenChange={(isOpen) => !isOpen && setViewId(null)}>
         <span className="hidden" aria-hidden />
-        <Modal size="md" aria-label="Ticket detail">
-          <ModalHeader
+        <Drawer placement="end" size="lg" aria-label="Ticket detail">
+          <DrawerHeader
             title={openTicket?.subject ?? "Ticket"}
             description={openTicket ? `${categoryLabel(openTicket.category_id)} · raised ${formatDateTime(openTicket.created_at)}` : undefined}
           />
-          <ModalBody className="flex flex-col gap-4 py-2">
+          <DrawerBody className="flex flex-col gap-4 py-2">
             {ticketDetail.isLoading ? (
               <div className="flex flex-col gap-3" aria-busy="true">
                 <Skeleton shape="text" className="w-1/2" />
@@ -440,9 +440,9 @@ export function ServiceDeskView() {
                 {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
               </>
             )}
-          </ModalBody>
-        </Modal>
-      </ModalTrigger>
+          </DrawerBody>
+        </Drawer>
+      </DrawerTrigger>
     </div>
   );
 }

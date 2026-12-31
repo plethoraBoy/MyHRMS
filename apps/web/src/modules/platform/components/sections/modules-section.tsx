@@ -336,7 +336,16 @@ function ModuleRequestsSection() {
                       Review billing
                     </Link>
                   )}
-                  <Button variant="danger" size="xs" disabled={decision.isPending} onClick={() => decision.mutate({ id: row.id, status: "rejected" })}>Reject</Button>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={decision.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Reject this module request (${row.kind})?`)) decision.mutate({ id: row.id, status: "rejected" });
+                    }}
+                  >
+                    Reject
+                  </Button>
                   <Button variant="primary" size="xs" disabled={decision.isPending} onClick={() => decision.mutate({ id: row.id, status: "approved" })}>
                     {row.kind === "upgrade" ? "Mark reviewed" : "Approve"}
                   </Button>

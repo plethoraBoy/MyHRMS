@@ -18,6 +18,8 @@ import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useAccessPermissions, useAccessRoles, useAccessUsers } from "@workspace/api-client/hooks";
 import { useAuth } from "@/stores/auth-store";
+import { roleChipStyle } from "@/lib/role-color";
+import { Chip } from "@workspace/ui/components/base/badges/chip";
 
 const ADMIN_ROLES = ["tenant_admin", "super_admin"] as const;
 
@@ -302,18 +304,40 @@ export function PlatformAdminView() {
                         </Button>
                       )}
                       {row.roles.includes("super_admin") && !isMe && (
-                        <Button variant="danger" size="xs" disabled={revokeRole.isPending} onClick={() => revokeRole.mutate({ id: row.id, role: "super_admin" })}>
+                        <Button
+                          variant="danger"
+                          size="xs"
+                          disabled={revokeRole.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Remove super admin role from ${row.email ?? "this user"}?`)) {
+                              revokeRole.mutate({ id: row.id, role: "super_admin" });
+                            }
+                          }}
+                        >
                           Remove super admin
                         </Button>
                       )}
-                      <Button variant="danger" size="xs" disabled={revokeSessions.isPending} onClick={() => revokeSessions.mutate(row.id)}>
+                      <Button
+                        variant="danger"
+                        size="xs"
+                        disabled={revokeSessions.isPending}
+                        onClick={() => {
+                          if (window.confirm(`Revoke all sessions for ${row.email ?? "this user"}?`)) {
+                            revokeSessions.mutate(row.id);
+                          }
+                        }}
+                      >
                         Revoke sessions
                       </Button>
                       <Button
                         variant={suspended ? "secondary" : "danger"}
                         size="xs"
                         disabled={setStatus.isPending || isMe}
-                        onClick={() => setStatus.mutate({ id: row.id, status: suspended ? "active" : "suspended" })}
+                        onClick={() => {
+                          const next = suspended ? "active" : "suspended";
+                          if (next === "suspended" && !window.confirm(`Suspend ${row.email ?? "this user"}? They will lose access.`)) return;
+                          setStatus.mutate({ id: row.id, status: next });
+                        }}
                       >
                         {suspended ? "Reactivate" : "Suspend"}
                       </Button>
@@ -478,7 +502,7 @@ export function PlatformAdminView() {
                 return (
                 <li key={item.name} className="flex items-start justify-between gap-3 rounded-xl border border-separator-border px-3 py-2">
                   <span className="min-w-0 flex-1">
-                    <span className="text-body-2-medium text-text-primary">{item.label?.trim() || item.name}</span>
+                    {(() => { const s = roleChipStyle(item.name); return <Chip variant={s.variant} color={s.color}>{item.label?.trim() || item.name}</Chip>; })()}
                     {item.label?.trim() && (
                       <span className="text-caption-1-regular text-text-tertiary"> · code {item.name}</span>
                     )}

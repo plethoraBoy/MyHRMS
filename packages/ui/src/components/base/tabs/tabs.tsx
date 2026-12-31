@@ -151,7 +151,7 @@ export function Tab({ className, children, icon: Icon, count, ref, ...props }: T
           <span
             className={cx(
               "inline-flex items-center gap-1.5",
-              isSelected ? "text-body-medium text-accent-600" : "text-body-regular text-text-primary",
+              isSelected ? "text-body-medium text-text-accent" : "text-body-regular text-text-primary",
             )}
           >
             {Icon && <Icon className="size-4 shrink-0" aria-hidden />}
@@ -162,7 +162,7 @@ export function Tab({ className, children, icon: Icon, count, ref, ...props }: T
               className={cx(
                 "inline-flex items-center justify-center rounded-sm px-1 py-px text-caption-1-medium whitespace-nowrap",
                 isSelected
-                  ? "bg-tab-count-selected-background text-accent-800"
+                  ? "bg-tab-count-selected-background text-text-accent"
                   : "bg-background-secondary-default text-text-secondary",
               )}
             >

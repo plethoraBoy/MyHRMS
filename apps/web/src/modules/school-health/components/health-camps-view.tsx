@@ -16,7 +16,7 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { LinkButton } from "@workspace/ui/components/base/buttons/link-button";
 import { Input } from "@workspace/ui/components/base/input/input";
@@ -513,8 +513,8 @@ export function HealthCampsView() {
       />
 
       {/* Create / edit / view modal */}
-      <Modal isOpen={open} onOpenChange={setOpen} size="lg">
-        <ModalHeader
+      <Drawer size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader
           title={viewMode ? "Health camp" : editingId ? "Edit health camp" : "New camp"}
           description={
             viewMode
@@ -522,7 +522,7 @@ export function HealthCampsView() {
               : "Pick the institution and class, then set the date and time."
           }
         />
-        <ModalBody className="flex flex-col gap-4 py-2">
+        <DrawerBody className="flex flex-col gap-4 py-2">
           <Select
             label="Institution"
             selectedKey={formInstitutionId}
@@ -587,8 +587,8 @@ export function HealthCampsView() {
             <SelectItem id="completed">Completed</SelectItem>
             <SelectItem id="cancelled">Cancelled</SelectItem>
           </Select>
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             {viewMode ? "Close" : "Cancel"}
           </Button>
@@ -609,8 +609,8 @@ export function HealthCampsView() {
               {editingId ? "Save changes" : "Create camp"}
             </Button>
           )}
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

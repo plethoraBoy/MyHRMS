@@ -9,11 +9,12 @@ import { PageHeader } from "@workspace/ui/components/patterns/page-header";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { Pagination } from "@workspace/ui/components/base/pagination/pagination";
-import { Modal, ModalBody, ModalFooter, ModalHeader } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Checkbox } from "@workspace/ui/components/base/checkbox/checkbox";
+import { roleChipStyle } from "@/lib/role-color";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
@@ -152,11 +153,14 @@ export function SchoolUsersView() {
         if (rowRoles.length === 0) return <span className="text-text-tertiary">No roles</span>;
         return (
           <span className="flex flex-wrap gap-1">
-            {rowRoles.map((role) => (
-              <Chip key={role} variant="caption" color="soft">
-                {roleLabel(role)}
-              </Chip>
-            ))}
+            {rowRoles.map((role) => {
+              const s = roleChipStyle(role);
+              return (
+                <Chip key={role} variant={s.variant} color={s.color}>
+                  {roleLabel(role)}
+                </Chip>
+              );
+            })}
           </span>
         );
       },
@@ -305,8 +309,8 @@ export function SchoolUsersView() {
         }
       />
 
-      <Modal isOpen={open} onOpenChange={setOpen} size="lg">
-        <ModalHeader
+      <Drawer size="lg" isOpen={open} onOpenChange={setOpen}>
+        <DrawerHeader
           title={editingId ? "Edit user" : "Add user"}
           description={
             editingId
@@ -314,7 +318,7 @@ export function SchoolUsersView() {
               : "Create a sign-in for a staff member and give them at least one role."
           }
         />
-        <ModalBody className="flex flex-col gap-4 py-2">
+        <DrawerBody className="flex flex-col gap-4 py-2">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               label="Full name"
@@ -377,8 +381,8 @@ export function SchoolUsersView() {
               <SelectItem id="suspended">Suspended</SelectItem>
             </Select>
           )}
-        </ModalBody>
-        <ModalFooter>
+        </DrawerBody>
+        <DrawerFooter>
           <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
             Cancel
           </Button>
@@ -393,8 +397,8 @@ export function SchoolUsersView() {
           >
             {editingId ? "Save changes" : "Add user"}
           </Button>
-        </ModalFooter>
-      </Modal>
+        </DrawerFooter>
+      </Drawer>
     </div>
   );
 }

@@ -108,7 +108,14 @@ export function InvoiceDetailView({ id }: { id: string }) {
                 <Button variant="secondary" size="small" disabled={setStatus.isPending} onClick={() => setStatus.mutate("issued")}>
                   Mark issued
                 </Button>
-                <Button variant="danger" size="small" disabled={setStatus.isPending} onClick={() => setStatus.mutate("void")}>
+                <Button
+                  variant="danger"
+                  size="small"
+                  disabled={setStatus.isPending}
+                  onClick={() => {
+                    if (window.confirm("Void this invoice? This cannot be undone.")) setStatus.mutate("void");
+                  }}
+                >
                   Void invoice
                 </Button>
               </div>

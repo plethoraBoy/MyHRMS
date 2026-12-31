@@ -56,7 +56,7 @@ export function Chip({ variant = "bold", color = "neutral", className, ref, ...p
     <span
       ref={ref}
       className={cx(
-        "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 transition-[padding,font-size] duration-200 ease",
+        "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-[999999px] px-1.5 transition-[padding,font-size] duration-200 ease",
         variantClass[variant],
         CHIP_COLORS[color],
         className,

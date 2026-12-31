@@ -55,7 +55,14 @@ export function SessionsView() {
                       Signed in {new Date(session.created_at).toLocaleString()} · expires {new Date(session.expires_at).toLocaleString()}
                     </span>
                   </span>
-                  <Button variant="secondary" size="xs" disabled={revoke.isPending} onClick={() => revoke.mutate(session.id)}>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={revoke.isPending}
+                    onClick={() => {
+                      if (window.confirm("Revoke this session? The user will be signed out on that device.")) revoke.mutate(session.id);
+                    }}
+                  >
                     Revoke
                   </Button>
                 </li>

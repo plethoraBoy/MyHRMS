@@ -135,7 +135,16 @@ export function InvoicesSection() {
                   <Button variant="primary" size="xs" disabled={markPaid.isPending} onClick={() => markPaid.mutate(invoice)}>
                     Record payment
                   </Button>
-                  <Button variant="danger" size="xs" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ id: invoice.id, status: "void" })}>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={setStatus.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Void invoice for ${invoice.organisation} (${invoice.amount} ${invoice.currency})? This cannot be undone.`)) {
+                        setStatus.mutate({ id: invoice.id, status: "void" });
+                      }
+                    }}
+                  >
                     Void
                   </Button>
                 </span>

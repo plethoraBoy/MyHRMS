@@ -6,7 +6,7 @@ import { RiAddLine, RiBarChartLine } from "@/lib/icons";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Input } from "@workspace/ui/components/base/input/input";
-import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTrigger } from "@workspace/ui/components/base/modal/modal";
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Tab, TabList, TabPanel, Tabs } from "@workspace/ui/components/base/tabs/tabs";
 import { DataTable, type DataTableColumn } from "@workspace/ui/components/patterns/data-table";
@@ -195,11 +195,11 @@ export function ReportsView() {
                 <h2 className="text-title-3-semibold text-text-primary">Dashboards</h2>
                 <p className="text-body-2-regular text-text-secondary">Combine report presets into one view.</p>
               </div>
-              <ModalTrigger>
+              <DrawerTrigger>
                 <Button variant="primary" size="small" leadingIcon={RiAddLine}>New dashboard</Button>
-                <Modal size="md" aria-label="New dashboard">
-                  <ModalHeader title="New dashboard" description="Pick report presets as widgets." />
-                  <ModalBody className="flex flex-col gap-4 py-2">
+                <Drawer placement="end" size="lg" aria-label="New dashboard">
+                  <DrawerHeader title="New dashboard" description="Pick report presets as widgets." />
+                  <DrawerBody className="flex flex-col gap-4 py-2">
                     <Input label="Name" value={dashboardName} onChange={setDashboardName} />
                     <div className="flex flex-col gap-3">
                       {widgetDrafts.map((widget, index) => (
@@ -233,14 +233,14 @@ export function ReportsView() {
                       </div>
                     </div>
                     {error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}
-                  </ModalBody>
-                  <ModalFooter>
+                  </DrawerBody>
+                  <DrawerFooter>
                     <Button variant="primary" disabled={!dashboardName.trim() || widgetDrafts.length === 0 || createDashboard.isPending} onClick={() => createDashboard.mutate()}>
                       {createDashboard.isPending ? "Creating…" : "Create dashboard"}
                     </Button>
-                  </ModalFooter>
-                </Modal>
-              </ModalTrigger>
+                  </DrawerFooter>
+                </Drawer>
+              </DrawerTrigger>
             </div>
 
             <DataTable
