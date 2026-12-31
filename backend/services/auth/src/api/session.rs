@@ -123,17 +123,33 @@ pub(super) async fn login(
         }
     }
 
-    // Mandatory MFA for platform administrators. Only the platform tenant is
-    // in scope (PLATFORM_TENANT_SLUG). A successful password login without an
+    // Mandatory MFA for platform administrators (platform tenant only,
+    // PLATFORM_TENANT_SLUG) and, when that policy is on, tenant
+    // administrators. A successful password login without an
     // enrolled second factor must not mint a session: the administrator gets a
     // short-lived setup token that only the MFA enroll/activate endpoints
     // accept. No second factor is demanded to enroll - that would lock them
     // out of the very flow that fixes the situation. An admin who already has
     // MFA passed the challenge above and continues normally.
     let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    // Tenant administrators are gated the same way when their policy is on:
+    // only holders of an administrator role in this tenant, never ordinary
+    // employees. The role lookup runs only when the policy is on.
+    let is_tenant_admin = !row.mfa_enabled
+        && tenant_slug != platform_slug
+        && policy::require_mfa_for_tenant_admins(&db).await?
+        && sqlx::query_scalar::<_, bool>(
+            r#"SELECT EXISTS(SELECT 1 FROM auth.user_roles ur
+               JOIN auth.roles r ON r.id = ur.role_id
+               WHERE ur.user_id = $1 AND r.name IN ('tenant_admin', 'super_admin'))"#,
+        )
+        .bind(row.id)
+        .fetch_one(&login_db)
+        .await
+        .map_err(map_db_error)?;
     if !row.mfa_enabled
-        && tenant_slug == platform_slug
-        && policy::require_mfa_for_platform_admins(&db).await?
+        && ((tenant_slug == platform_slug && policy::require_mfa_for_platform_admins(&db).await?)
+            || is_tenant_admin)
     {
         // The password was correct: clear any earlier failure streak, then
         // hand out only the enroll-only token.

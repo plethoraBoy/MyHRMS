@@ -12,6 +12,11 @@ pub const LOCK_MINUTES: i64 = 15;
 /// `/api/v1/platform/settings`; no dedicated storage or endpoint.
 pub const REQUIRE_MFA_PLATFORM_ADMINS_KEY: &str = "security.require_mfa_platform_admins";
 
+/// Platform setting (control plane) that requires MFA for tenant
+/// administrators (holders of the `tenant_admin`/`super_admin` role in a
+/// tenant workspace). Same opt-in semantics as the platform-admin policy.
+pub const REQUIRE_MFA_TENANT_ADMINS_KEY: &str = "security.require_mfa_tenant_admins";
+
 /// The setting is text ("true"/"false", default "false"). Only an explicit
 /// true (or 1) enables the policy: an unset row, a typo or any other value
 /// leaves login unchanged instead of silently locking administrators out.
@@ -21,16 +26,24 @@ pub fn setting_is_on(value: Option<&str>) -> bool {
         .is_some_and(|value| value.eq_ignore_ascii_case("true") || value == "1")
 }
 
-/// Reads the mandatory-MFA policy from `shared.platform_settings`. Always the
-/// master (control-plane) database, never a tenant database.
-pub async fn require_mfa_for_platform_admins(db: &Db) -> ApiResult<bool> {
+/// Reads a boolean platform setting from `shared.platform_settings`.
+/// Always the master (control-plane) database, never a tenant database.
+async fn platform_setting_on(db: &Db, key: &str) -> ApiResult<bool> {
     let value: Option<String> =
         sqlx::query_scalar("SELECT value FROM shared.platform_settings WHERE key = $1")
-            .bind(REQUIRE_MFA_PLATFORM_ADMINS_KEY)
+            .bind(key)
             .fetch_optional(db)
             .await
             .map_err(map_db_error)?;
     Ok(setting_is_on(value.as_deref()))
+}
+
+pub async fn require_mfa_for_platform_admins(db: &Db) -> ApiResult<bool> {
+    platform_setting_on(db, REQUIRE_MFA_PLATFORM_ADMINS_KEY).await
+}
+
+pub async fn require_mfa_for_tenant_admins(db: &Db) -> ApiResult<bool> {
+    platform_setting_on(db, REQUIRE_MFA_TENANT_ADMINS_KEY).await
 }
 
 pub fn is_locked(locked_until: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {

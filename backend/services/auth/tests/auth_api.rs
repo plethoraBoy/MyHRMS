@@ -35,6 +35,20 @@ async fn seed_tenant(db: &PgPool, slug: &str) -> Uuid {
         .unwrap()
 }
 
+/// Sets the tenant-admin mandatory-MFA policy exactly as the platform
+/// settings API would (`security.require_mfa_tenant_admins`).
+async fn set_tenant_admin_mfa_policy(db: &PgPool, value: &str) {
+    sqlx::query(
+        "INSERT INTO shared.platform_settings (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(hrms_auth::policy::REQUIRE_MFA_TENANT_ADMINS_KEY)
+    .bind(value)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
 /// Sets the platform-wide mandatory-MFA policy exactly as the platform
 /// settings API would (`security.require_mfa_platform_admins`).
 async fn set_mfa_policy(db: &PgPool, value: &str) {
@@ -365,6 +379,70 @@ async fn platform_mfa_policy_off_keeps_normal_login(db: PgPool) {
         body["data"]["access_token"]
             .as_str()
             .is_some_and(|token| !token.is_empty())
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn tenant_admin_mfa_policy_restricts_admin_login_until_enrolled(db: PgPool) {
+    let tenant = seed_tenant(&db, "ACME").await;
+    seed_user(&db, tenant, "admin@acme.test", &["tenant_admin"]).await;
+    seed_user(&db, tenant, "employee@acme.test", &["employee"]).await;
+    set_tenant_admin_mfa_policy(&db, "true").await;
+
+    // Tenant administrator without MFA: setup token only, no session.
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("ACME", "admin@acme.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["mfa_setup_required"], true, "{body}");
+    assert!(body["data"]["access_token"].is_null(), "{body}");
+    assert!(body["data"]["refresh_token"].is_null(), "{body}");
+    let setup = body["data"]["mfa_setup_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, _) = send_json(
+        app(db.clone()),
+        "GET",
+        "/api/v1/auth/me",
+        Some(&setup),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Ordinary employees are unaffected by the tenant-admin policy.
+    let (status, body) = post_json(
+        app(db.clone()),
+        "/api/v1/auth/login",
+        login_body("ACME", "employee@acme.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]["access_token"]
+            .as_str()
+            .is_some_and(|token| !token.is_empty()),
+        "{body}"
+    );
+
+    // With the policy off again, the administrator logs in normally.
+    set_tenant_admin_mfa_policy(&db, "false").await;
+    let (status, body) = post_json(
+        app(db),
+        "/api/v1/auth/login",
+        login_body("ACME", "admin@acme.test", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]["access_token"]
+            .as_str()
+            .is_some_and(|token| !token.is_empty()),
+        "{body}"
     );
 }
 
