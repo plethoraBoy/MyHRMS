@@ -1,7 +1,10 @@
-//! RLS pilot (migration 0080): proves the tenant_isolation policy filters rows
-//! to `app.tenant_id` for a non-owner role, stays permissive while no tenant
-//! context is set, rejects cross-tenant writes, and that the table owner keeps
-//! bypassing RLS (ENABLE, not FORCE).
+//! RLS pilot (migrations 0080 + 0087 + 0092): proves the tenant_isolation
+//! policy filters rows to `app.tenant_id` for a non-owner role, that migration
+//! 0092's RESTRICTIVE `tenant_context_required` policy fails CLOSED while no
+//! tenant context is set (0 rows, not all rows), rejects cross-tenant writes,
+//! and that FORCE RLS is enabled. The privileged migration role is a Postgres
+//! superuser in CI/local and still bypasses RLS; the probe role is the real
+//! enforcement check.
 //!
 //! Requires DATABASE_URL. Creating the probe role needs CREATEROLE, which the
 //! local development role has; the role is dropped at the end of the test.
@@ -40,8 +43,9 @@ async fn rls_pilot_filters_only_when_a_tenant_context_is_set(master: PgPool) {
     .await
     .unwrap();
 
-    // The table owner bypasses RLS (ENABLE, not FORCE), which is what keeps
-    // migrations, seeds and tests unchanged.
+    // Migration 0092 FORCEs RLS on every tenant_isolation table. The migration
+    // role is a superuser in CI/local, so it still bypasses; a non-super owner
+    // would now be constrained too.
     let (rls_enabled, forced): (bool, bool) = sqlx::query_as(
         "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'org.locations'::regclass",
     )
@@ -49,10 +53,7 @@ async fn rls_pilot_filters_only_when_a_tenant_context_is_set(master: PgPool) {
     .await
     .unwrap();
     assert!(rls_enabled, "pilot table must have RLS enabled");
-    assert!(
-        !forced,
-        "pilot must not FORCE RLS: the owner keeps bypassing"
-    );
+    assert!(forced, "0092 must FORCE RLS on tenant_isolation tables");
     let mut owner_conn = master.acquire().await.unwrap();
     sqlx::query("SELECT set_config('app.tenant_id', $1, false)")
         .bind(tenant_a.to_string())
@@ -63,7 +64,9 @@ async fn rls_pilot_filters_only_when_a_tenant_context_is_set(master: PgPool) {
         .fetch_one(&mut *owner_conn)
         .await
         .unwrap();
-    assert_eq!(owner_sees, 2, "owner bypasses RLS");
+    // Superuser migration role bypasses even FORCE; this assertion documents
+    // the CI/local role, not the runtime tenant role (probed below).
+    assert_eq!(owner_sees, 2, "superuser migration role bypasses RLS");
     sqlx::query("RESET app.tenant_id")
         .execute(&mut *owner_conn)
         .await
@@ -96,12 +99,13 @@ async fn rls_pilot_filters_only_when_a_tenant_context_is_set(master: PgPool) {
             .execute(&mut *tx)
             .await?;
 
-        // No tenant context: permissive, exactly as before the pilot.
+        // No tenant context: 0092's RESTRICTIVE policy fails closed (0 rows).
         let all: Vec<String> = sqlx::query_scalar("SELECT name FROM org.locations ORDER BY name")
             .fetch_all(&mut *tx)
             .await?;
 
-        // Empty context behaves like unset (RESET of a custom GUC yields '').
+        // Empty context behaves like unset (RESET of a custom GUC yields '')
+        // and must also hide every row.
         sqlx::query("SELECT set_config('app.tenant_id', '', true)")
             .execute(&mut *tx)
             .await?;
@@ -154,11 +158,13 @@ async fn rls_pilot_filters_only_when_a_tenant_context_is_set(master: PgPool) {
     }
 
     let (all, all_empty, only_a, write_code) = observed.expect("RLS probe queries");
-    assert_eq!(all, vec!["A HQ", "B HQ"], "unset context is permissive");
-    assert_eq!(
-        all_empty,
-        vec!["A HQ", "B HQ"],
-        "empty context is permissive"
+    assert!(
+        all.is_empty(),
+        "unset app.tenant_id must return 0 rows (fail closed), got {all:?}"
+    );
+    assert!(
+        all_empty.is_empty(),
+        "empty app.tenant_id must return 0 rows (fail closed), got {all_empty:?}"
     );
     assert_eq!(only_a, vec!["A HQ"], "tenant A cannot see tenant B rows");
     assert_eq!(

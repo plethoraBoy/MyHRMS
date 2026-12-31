@@ -89,6 +89,24 @@ async fn process_one(
         return Ok(0);
     };
 
+    // School-domain integration/audit events have no notification arm. Acknowledge
+    // them as consumed so they do not accumulate in notify.dead_letters (item 7).
+    if dispatch::is_intentionally_unmapped(&event.event_type) {
+        sqlx::query(
+            "UPDATE shared.outbox_events SET status = 'published', published_at = now() WHERE id = $1",
+        )
+        .bind(event.id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        tracing::info!(
+            event_id = %event.id,
+            event_type = %event.event_type,
+            "intentionally-unmapped domain event acknowledged"
+        );
+        return Ok(1);
+    }
+
     match deliver(&mut tx, &event).await {
         Ok((emails, sms_messages)) => {
             sqlx::query(
@@ -363,15 +381,25 @@ pub async fn run(db: Db) {
         .unwrap_or_default();
         for tenant in tenants {
             match pools.pool_for(tenant).await {
-                Ok(pool) => match process_pending_with(&pool, 50, email.as_ref(), sms.as_ref())
-                    .await
-                {
-                    Ok(0) => {}
-                    Ok(count) => tracing::info!(count, %tenant, "outbox events consumed (tenant)"),
-                    Err(error) => {
-                        tracing::error!(%error, %tenant, "tenant outbox consumption failed; will retry")
+                Ok(pool) => {
+                    // Bind the tenant GUC for the whole batch: after migration
+                    // 0092 the fail-closed RLS policy hides rows when the
+                    // context is empty, including for the background relay.
+                    let outcome = hrms_database::with_tenant_context(
+                        tenant,
+                        process_pending_with(&pool, 50, email.as_ref(), sms.as_ref()),
+                    )
+                    .await;
+                    match outcome {
+                        Ok(0) => {}
+                        Ok(count) => {
+                            tracing::info!(count, %tenant, "outbox events consumed (tenant)")
+                        }
+                        Err(error) => {
+                            tracing::error!(%error, %tenant, "tenant outbox consumption failed; will retry")
+                        }
                     }
-                },
+                }
                 Err(error) => {
                     tracing::debug!(%error, %tenant, "tenant database unavailable for outbox")
                 }

@@ -148,6 +148,49 @@ async fn unknown_event_is_consumed_without_side_effects(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn school_integration_event_is_acknowledged_not_dead_lettered(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
+    let event = enqueue(
+        &db,
+        tenant,
+        "school.student.created",
+        serde_json::json!({ "student_id": Uuid::new_v4() }),
+    )
+    .await;
+
+    let consumed = worker::process_pending(&db, 10).await.unwrap();
+    assert_eq!(consumed, 1, "the school event is consumed/acknowledged");
+
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM shared.outbox_events WHERE id = $1")
+            .bind(event)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(status, "published");
+
+    let dead: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notify.dead_letters WHERE event_id = $1")
+            .bind(event)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(dead, 0, "known-unmapped school events must not dead-letter");
+
+    let notifications: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notify.notifications WHERE event_id = $1")
+            .bind(event)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        notifications, 0,
+        "no notification arm exists for school events"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn api_returns_only_the_callers_notifications(db: PgPool) {
     let tenant_a = Uuid::new_v4();
     seed_tenant(&db, tenant_a).await;

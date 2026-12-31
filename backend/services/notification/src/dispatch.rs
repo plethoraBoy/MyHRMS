@@ -50,6 +50,18 @@ pub fn is_known(event_type: &str) -> bool {
     )
 }
 
+/// School-suite domain events are integration/audit signals (camp lifecycle,
+/// assessments, health records, medicines/stock, student records) consumed
+/// inside the school domain and by school-reporting — they are NOT user
+/// notifications for the HR communications dispatcher. Until a real
+/// [`dispatch`] arm is added for one, the relay acknowledges these instead of
+/// parking them in `notify.dead_letters`, so dead letters keep reflecting
+/// genuine failures. The `school.` prefix is the explicit domain boundary and
+/// covers events added by the school services without touching this file.
+pub fn is_intentionally_unmapped(event_type: &str) -> bool {
+    event_type.starts_with("school.")
+}
+
 /// Event -> notifications. Pure: the worker owns persistence, this owns the
 /// business mapping, and events without a known recipient produce nothing.
 pub fn dispatch(event_type: &str, payload: &Value) -> Vec<Outgoing> {
@@ -185,5 +197,25 @@ mod tests {
             .is_empty()
         );
         assert!(dispatch("leave.decided", &json!({ "recipient_id": "not-a-uuid" })).is_empty());
+    }
+
+    #[test]
+    fn school_events_are_intentionally_unmapped_but_other_unknowns_are_not() {
+        for event in [
+            "school.student.created",
+            "school.assessment.published",
+            "school.health_camp.completed",
+            "school.medicine.created",
+            "school.stock.issued",
+        ] {
+            assert!(!is_known(event), "{event} has no notification arm yet");
+            assert!(
+                is_intentionally_unmapped(event),
+                "{event} should be acknowledged as a school integration event"
+            );
+        }
+        // A genuinely unknown event must still be dead-lettered.
+        assert!(!is_intentionally_unmapped("billing.invoice.exploded"));
+        assert!(!is_intentionally_unmapped(""));
     }
 }

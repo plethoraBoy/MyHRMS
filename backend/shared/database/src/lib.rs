@@ -20,7 +20,12 @@ tokio::task_local! {
 }
 
 /// Runs `future` with `tenant_id` visible to the database pool hooks.
-async fn with_tenant_context<F: std::future::Future>(tenant_id: Uuid, future: F) -> F::Output {
+///
+/// Request handling enters this through [`tenant_db_middleware`]; background
+/// workers that process one tenant database (e.g. the outbox relay) MUST also
+/// wrap their per-tenant work in this scope, otherwise the pooled connections
+/// carry an empty `app.tenant_id` and fail-closed RLS policies hide every row.
+pub async fn with_tenant_context<F: std::future::Future>(tenant_id: Uuid, future: F) -> F::Output {
     TENANT_CONTEXT.scope(tenant_id, future).await
 }
 
@@ -509,8 +514,8 @@ where
 {
     sqlx::query(
         r#"INSERT INTO shared.outbox_events
-           (tenant_id, aggregate_type, aggregate_id, event_type, payload)
-           VALUES ($1, $2, $3, $4, $5)"#,
+           (tenant_id, aggregate_type, aggregate_id, event_type, payload, schema_version)
+           VALUES ($1, $2, $3, $4, $5, 1)"#,
     )
     .bind(tenant_id)
     .bind(aggregate_type)
