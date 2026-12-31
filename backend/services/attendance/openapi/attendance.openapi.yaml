@@ -252,6 +252,49 @@
             "format": "uuid"
       "x-required-permissions":
         - "attendance.approve"
+  "/api/v1/attendance/import":
+    "post":
+      "summary": "Import attendance"
+      "operationId": "import_attendance_post_api_v1_attendance_import"
+      "responses":
+        "200":
+          "description": "Success envelope: { data, meta? }"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponse"
+        "409":
+          "description": "Conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "422":
+          "description": "Validation failed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Authentication required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "description": "Internal error"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+      "x-required-permissions":
+        - "attendance.manage"
   "/api/v1/attendance/policy":
     "get":
       "summary": "Get policy"

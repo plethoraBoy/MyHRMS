@@ -301,3 +301,145 @@ pub(super) async fn summary(
         }
     }))))
 }
+fn parse_csv(input: &str) -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut chars = input.chars().peekable();
+    let mut in_quotes = false;
+    while let Some(c) = chars.next() {
+        if in_quotes {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    field.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                field.push(c);
+            }
+        } else {
+            match c {
+                '"' if field.is_empty() => in_quotes = true,
+                ',' => {
+                    row.push(std::mem::take(&mut field));
+                }
+                '\r' => {}
+                '\n' => {
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                }
+                _ => field.push(c),
+            }
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    rows.into_iter()
+        .filter(|r| r.iter().any(|f| !f.trim().is_empty()))
+        .collect()
+}
+fn cell(row: &[String], col: &impl Fn(&str) -> Option<usize>, name: &str) -> String {
+    col(name)
+        .and_then(|i| row.get(i))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+#[derive(Debug, serde::Deserialize)]
+pub(super) struct ImportCsvBody {
+    pub csv: String,
+}
+
+pub(super) async fn import_attendance(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Json(body): Json<ImportCsvBody>,
+) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
+    require(&user, "attendance.manage")?;
+    let rows = parse_csv(&body.csv);
+    if rows.len() < 2 {
+        return Err(ApiError::Validation(
+            "csv must contain a header row and at least one data row".into(),
+        ));
+    }
+    let header: Vec<String> = rows[0].iter().map(|h| h.trim().to_lowercase()).collect();
+    let col = |name: &str| header.iter().position(|h| h == name);
+    for required in ["employee_id", "work_date"] {
+        if col(required).is_none() {
+            return Err(ApiError::Validation(format!(
+                "csv is missing required column {required}"
+            )));
+        }
+    }
+    let data_rows = &rows[1..];
+    if data_rows.len() > 2000 {
+        return Err(ApiError::Validation(
+            "import is limited to 2000 rows".into(),
+        ));
+    }
+    let mut created = 0usize;
+    let mut errors: Vec<serde_json::Value> = Vec::new();
+    for (index, row) in data_rows.iter().enumerate() {
+        let row_number = index + 2;
+        let employee_id = cell(row, &col, "employee_id");
+        let work_date = cell(row, &col, "work_date");
+        let status = {
+            let v = cell(row, &col, "status");
+            if v.is_empty() {
+                "present".to_string()
+            } else {
+                v.to_lowercase()
+            }
+        };
+        let worked_minutes = cell(row, &col, "worked_minutes");
+        let notes = cell(row, &col, "notes");
+        let check_in = cell(row, &col, "check_in_at");
+        let check_out = cell(row, &col, "check_out_at");
+        let parsed = (|| -> ApiResult<(uuid::Uuid, NaiveDate, i32, Option<chrono::DateTime<Utc>>, Option<chrono::DateTime<Utc>>)> {
+            let employee_id = uuid::Uuid::parse_str(employee_id.trim()).map_err(|_| ApiError::Validation("employee_id must be a UUID".into()))?;
+            let work_date = NaiveDate::parse_from_str(work_date.trim(), "%Y-%m-%d").map_err(|_| ApiError::Validation("work_date must be YYYY-MM-DD".into()))?;
+            let worked_minutes: i32 = if worked_minutes.trim().is_empty() { 0 } else { worked_minutes.trim().parse().map_err(|_| ApiError::Validation("worked_minutes must be an integer".into()))? };
+            let parse_dt = |v: &str, field: &str| -> ApiResult<Option<chrono::DateTime<Utc>>> {
+                let t = v.trim();
+                if t.is_empty() { return Ok(None); }
+                chrono::DateTime::parse_from_rfc3339(t).map(|d| Some(d.with_timezone(&Utc))).map_err(|_| ApiError::Validation(format!("{field} must be RFC3339 datetime")))
+            };
+            Ok((employee_id, work_date, worked_minutes, parse_dt(&check_in, "check_in_at")?, parse_dt(&check_out, "check_out_at")?))
+        })();
+        match parsed {
+            Err(e) => errors.push(serde_json::json!({ "row": row_number, "error": e.to_string() })),
+            Ok((employee_id, work_date, worked_minutes, check_in_at, check_out_at)) => {
+                let emp_ok: Option<uuid::Uuid> = sqlx::query_scalar(
+                    "SELECT id FROM emp.employees WHERE id = $1 AND tenant_id = $2",
+                )
+                .bind(employee_id)
+                .bind(user.tenant_id())
+                .fetch_optional(&db)
+                .await
+                .map_err(map_db_error)?;
+                if emp_ok.is_none() {
+                    errors.push(serde_json::json!({ "row": row_number, "error": "employee not found in this tenant" }));
+                    continue;
+                }
+                let res = sqlx::query(
+                    r#"INSERT INTO att.attendance_records (tenant_id, employee_id, work_date, check_in_at, check_out_at, status, source, worked_minutes, notes)
+                       VALUES ($1,$2,$3,$4,$5,$6,'import',$7,$8)
+                       ON CONFLICT (tenant_id, employee_id, work_date) DO NOTHING"#,
+                )
+                .bind(user.tenant_id()).bind(employee_id).bind(work_date).bind(check_in_at).bind(check_out_at)
+                .bind(&status).bind(worked_minutes).bind(if notes.trim().is_empty() { None } else { Some(notes.trim().to_string()) })
+                .execute(&db).await;
+                match res {
+                    Ok(r) => { if r.rows_affected() > 0 { created += 1; } else { errors.push(serde_json::json!({ "row": row_number, "error": "attendance record already exists for this employee/date" })); } }
+                    Err(e) => errors.push(serde_json::json!({ "row": row_number, "error": map_db_error(e).to_string() })),
+                }
+            }
+        }
+    }
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "created": created, "errors": errors, "total": data_rows.len() }),
+    )))
+}

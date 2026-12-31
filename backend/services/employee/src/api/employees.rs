@@ -836,3 +836,64 @@ where
     .map_err(map_db_error)?;
     Ok(())
 }
+pub(super) async fn delete_employee(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    if !user
+        .0
+        .roles
+        .iter()
+        .any(|r| r == "tenant_admin" || r == "super_admin")
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let before = sqlx::query_as::<_, Employee>(
+        r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
+                  last_name, date_of_birth, joining_date, employment_type, status,
+                  designation, company_id, department_id, manager_id, created_at
+           FROM emp.employees WHERE id = $1 AND tenant_id = $2"#,
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)?;
+
+    sqlx::query("DELETE FROM emp.employment_history WHERE tenant_id = $1 AND employee_id = $2")
+        .bind(user.tenant_id())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+
+    let res = sqlx::query("DELETE FROM emp.employees WHERE id = $1 AND tenant_id = $2")
+        .bind(id)
+        .bind(user.tenant_id())
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(db_err) if db_err.is_foreign_key_violation() => {
+                ApiError::Conflict("cannot delete employee because related records exist (attendance/payroll/leave etc.). Deactivate/terminate instead.".into())
+            }
+            _ => map_db_error(e),
+        })?;
+    if res.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    enqueue_event(
+        &mut *tx,
+        user.tenant_id(),
+        "employee",
+        id,
+        "employee.deleted",
+        serde_json::json!({ "employee_id": id, "employee_number": before.employee_number }),
+    )
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}

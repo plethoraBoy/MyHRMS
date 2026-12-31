@@ -57,7 +57,9 @@ pub fn domain_router(db: Db, jwt: JwtConfig, internal_token: String) -> Router {
         .route("/api/v1/employees/import", post(bulk::import_employees))
         .route(
             "/api/v1/employees/{id}",
-            get(employees::get_employee).patch(employees::update_employee),
+            get(employees::get_employee)
+                .patch(employees::update_employee)
+                .delete(employees::delete_employee),
         )
         .route(
             "/api/v1/employees/{id}/employment",

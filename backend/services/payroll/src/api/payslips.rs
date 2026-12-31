@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::extract::{Extension, Path, Query};
-use axum::http::{HeaderMap, HeaderValue, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use hrms_common::{ApiError, ApiResponse, ApiResult};
 use hrms_database::{Db, map_db_error};
@@ -74,7 +74,17 @@ pub(super) async fn get_payslip_pdf(
 ) -> ApiResult<Response> {
     let (slip, items) = load_payslip(&user, &db, &clients, id).await?;
     let company = company_name(&db, user.tenant_id()).await;
-    let pdf = super::payslip_pdf::render_payslip(company.as_deref(), &slip, &items);
+    let employee = employee_details(&db, user.tenant_id(), slip.employee_id).await;
+    let pdf = super::payslip_pdf::render_payslip(
+        super::payslip_pdf::PayslipPdfContext {
+            company: company.as_deref(),
+            employee_name: employee.as_ref().map(|e| e.0.as_str()),
+            employee_number: employee.as_ref().and_then(|e| e.1.as_deref()),
+            designation: employee.as_ref().and_then(|e| e.2.as_deref()),
+        },
+        &slip,
+        &items,
+    );
     let filename = format!(
         "payslip-{:04}-{:02}.pdf",
         slip.period_year, slip.period_month
@@ -127,6 +137,27 @@ async fn load_payslip(
     .await
     .map_err(map_db_error)?;
     Ok((slip, items))
+}
+
+/// Best-effort employee details for payslip header (name, number, designation).
+async fn employee_details(
+    db: &Db,
+    tenant: Uuid,
+    employee_id: Uuid,
+) -> Option<(String, Option<String>, Option<String>)> {
+    let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+        r#"SELECT COALESCE(NULLIF(TRIM(CONCAT(first_name,' ',last_name)), ''), employee_number) AS name,
+                  employee_number,
+                  designation
+           FROM emp.employees WHERE id = $1 AND tenant_id = $2"#,
+    )
+    .bind(employee_id)
+    .bind(tenant)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten();
+    row.map(|(name, number, designation)| (name, Some(number), designation))
 }
 
 /// Company (or tenant) display name for the payslip header. Best effort: the
@@ -201,4 +232,56 @@ pub(super) async fn export_run_payslips(
         "TOTAL,,,{gross_total},{deduction_total},{net_total},\n"
     ));
     Ok(Json(ApiResponse::new(csv)))
+}
+pub(super) async fn delete_payslip(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    if !user
+        .0
+        .roles
+        .iter()
+        .any(|r| r == "tenant_admin" || r == "super_admin")
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let row: Option<(Uuid, String, Decimal, Decimal, Decimal)> = sqlx::query_as(
+        r#"SELECT p.run_id, r.status, p.gross, p.deductions, p.net
+           FROM payroll.payslips p JOIN payroll.runs r ON r.id = p.run_id AND r.tenant_id = p.tenant_id
+           WHERE p.id = $1 AND p.tenant_id = $2 FOR UPDATE OF p, r"#,
+    )
+    .bind(id).bind(user.tenant_id()).fetch_optional(&mut *tx).await.map_err(map_db_error)?;
+    let (run_id, status, gross, deductions, net) = row.ok_or(ApiError::NotFound)?;
+    if status == "finalized" || status == "reversed" {
+        return Err(ApiError::Conflict(
+            "cannot delete a payslip from a finalized or reversed run".into(),
+        ));
+    }
+    sqlx::query("DELETE FROM payroll.items WHERE tenant_id=$1 AND run_id=$2 AND employee_id = (SELECT employee_id FROM payroll.payslips WHERE id=$3 AND tenant_id=$1)")
+        .bind(user.tenant_id()).bind(run_id).bind(id).execute(&mut *tx).await.map_err(map_db_error)?;
+    sqlx::query("DELETE FROM payroll.payslips WHERE id=$1 AND tenant_id=$2")
+        .bind(id)
+        .bind(user.tenant_id())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    sqlx::query(
+        r#"UPDATE payroll.runs SET totals_earnings = GREATEST(totals_earnings - $1, 0),
+                                   totals_deductions = GREATEST(totals_deductions - $2, 0),
+                                   totals_net = GREATEST(totals_net - $3, 0),
+                                   updated_at = now()
+           WHERE id=$4 AND tenant_id=$5"#,
+    )
+    .bind(gross)
+    .bind(deductions)
+    .bind(net)
+    .bind(run_id)
+    .bind(user.tenant_id())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }

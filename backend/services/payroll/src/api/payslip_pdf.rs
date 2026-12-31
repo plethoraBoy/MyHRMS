@@ -7,169 +7,43 @@ use printpdf::{
     BuiltinFont, Mm, Op, PdfDocument, PdfFontHandle, PdfPage, PdfSaveOptions, Point, Pt, TextItem,
 };
 use rust_decimal::Decimal;
+use std::cell::Cell;
 
 use super::dto::PayslipRow;
 
 const PAGE_WIDTH_MM: f32 = 210.0;
 const PAGE_HEIGHT_MM: f32 = 297.0;
-const MARGIN_MM: f32 = 20.0;
-const FIRST_LINE_MM: f32 = 275.0;
-const LAST_LINE_MM: f32 = 30.0;
-const LINE_HEIGHT_MM: f32 = 6.0;
+const MARGIN_MM: f32 = 18.0;
+const LINE_H: f32 = 5.5;
 const FOOTER_MM: f32 = 12.0;
 
-/// One line of flowing text, positioned at an absolute x offset.
-struct TextLine {
-    text: String,
-    x_mm: f32,
-    size_pt: f32,
-    bold: bool,
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct PayslipPdfContext<'a> {
+    pub company: Option<&'a str>,
+    pub employee_name: Option<&'a str>,
+    pub employee_number: Option<&'a str>,
+    pub designation: Option<&'a str>,
 }
 
-impl TextLine {
-    fn new(text: impl Into<String>, x_mm: f32, size_pt: f32, bold: bool) -> Self {
+struct Line {
+    text: String,
+    x: f32,
+    y: f32,
+    size: f32,
+    bold: bool,
+}
+impl Line {
+    fn new(text: impl Into<String>, x: f32, y: f32, size: f32, bold: bool) -> Self {
         Self {
             text: text.into(),
-            x_mm,
-            size_pt,
+            x,
+            y,
+            size,
             bold,
         }
     }
 }
 
-/// Renders a single-payslip PDF. `items` are `(code, name, kind, amount)` rows
-/// as served by `get_payslip`.
-pub(super) fn render_payslip(
-    company: Option<&str>,
-    payslip: &PayslipRow,
-    items: &[(String, String, String, Decimal)],
-) -> Vec<u8> {
-    let currency = payslip.currency.trim();
-    let period = format!("{:04}-{:02}", payslip.period_year, payslip.period_month);
-    let mut lines = Vec::new();
-
-    lines.push(TextLine::new("PAYSLIP", MARGIN_MM, 20.0, true));
-    if let Some(company) = company.filter(|name| !name.trim().is_empty()) {
-        lines.push(TextLine::new(company.trim(), MARGIN_MM, 12.0, true));
-    }
-    lines.push(TextLine::new(String::new(), MARGIN_MM, 6.0, false));
-    lines.push(TextLine::new(
-        format!("Period: {period}"),
-        MARGIN_MM,
-        10.0,
-        false,
-    ));
-    lines.push(TextLine::new(
-        format!("Employee: {}", payslip.employee_id),
-        MARGIN_MM,
-        10.0,
-        false,
-    ));
-    lines.push(TextLine::new(
-        format!("Currency: {currency}"),
-        MARGIN_MM,
-        10.0,
-        false,
-    ));
-    lines.push(TextLine::new(
-        format!(
-            "Payslip generated: {}",
-            payslip.generated_at.format("%Y-%m-%d %H:%M UTC")
-        ),
-        MARGIN_MM,
-        9.0,
-        false,
-    ));
-    lines.push(TextLine::new(
-        format!("PDF generated: {}", Utc::now().format("%Y-%m-%d %H:%M UTC")),
-        MARGIN_MM,
-        9.0,
-        false,
-    ));
-    lines.push(TextLine::new(String::new(), MARGIN_MM, 6.0, false));
-
-    lines.push(TextLine::new("Components", MARGIN_MM, 12.0, true));
-    lines.push(TextLine::new(
-        component_row("Code", "Name", "Kind", "Amount"),
-        MARGIN_MM,
-        9.0,
-        false,
-    ));
-    let mut current_kind: Option<&str> = None;
-    for (code, name, kind, amount) in items {
-        if current_kind != Some(kind.as_str()) {
-            lines.push(TextLine::new(
-                format!("{}s", title_case(kind)),
-                MARGIN_MM,
-                10.0,
-                true,
-            ));
-            current_kind = Some(kind.as_str());
-        }
-        lines.push(TextLine::new(
-            component_row(code, name, kind, &amount.to_string()),
-            MARGIN_MM,
-            9.0,
-            false,
-        ));
-    }
-    if items.is_empty() {
-        lines.push(TextLine::new(
-            "(no component items recorded)",
-            MARGIN_MM,
-            9.0,
-            false,
-        ));
-    }
-    lines.push(TextLine::new(String::new(), MARGIN_MM, 6.0, false));
-
-    lines.push(TextLine::new(
-        format!("Gross:      {} {currency}", payslip.gross),
-        MARGIN_MM,
-        10.0,
-        false,
-    ));
-    lines.push(TextLine::new(
-        format!("Deductions: {} {currency}", payslip.deductions),
-        MARGIN_MM,
-        10.0,
-        false,
-    ));
-    lines.push(TextLine::new(
-        format!("Net:        {} {currency}", payslip.net),
-        MARGIN_MM,
-        11.0,
-        true,
-    ));
-
-    render_pages(&lines)
-}
-
-fn title_case(value: &str) -> String {
-    let mut chars = value.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
-/// Monospaced column row so amounts stay aligned without a table layout engine.
-fn component_row(code: &str, name: &str, kind: &str, amount: &str) -> String {
-    format!(
-        "{:<12} {:<40} {:<10} {:>12}",
-        truncate(code, 12),
-        truncate(name, 40),
-        truncate(kind, 10),
-        truncate(amount, 12)
-    )
-}
-
-fn truncate(value: &str, max_chars: usize) -> String {
-    value.chars().take(max_chars).collect()
-}
-
-/// Built-in PDF fonts use single-byte encodings; replace anything outside
-/// printable ASCII so a stray glyph in a component name cannot corrupt output.
 fn sanitize(text: &str) -> String {
     text.chars()
         .map(|c| match c {
@@ -179,8 +53,7 @@ fn sanitize(text: &str) -> String {
         })
         .collect()
 }
-
-fn text_ops(line: &TextLine, y_mm: f32) -> Vec<Op> {
+fn txt(line: &Line) -> Vec<Op> {
     vec![
         Op::StartTextSection,
         Op::SetFont {
@@ -189,10 +62,10 @@ fn text_ops(line: &TextLine, y_mm: f32) -> Vec<Op> {
             } else {
                 BuiltinFont::Helvetica
             }),
-            size: Pt(line.size_pt),
+            size: Pt(line.size),
         },
         Op::SetTextCursor {
-            pos: Point::new(Mm(line.x_mm), Mm(y_mm)),
+            pos: Point::new(Mm(line.x), Mm(line.y)),
         },
         Op::ShowText {
             items: vec![TextItem::Text(sanitize(&line.text))],
@@ -200,39 +73,223 @@ fn text_ops(line: &TextLine, y_mm: f32) -> Vec<Op> {
         Op::EndTextSection,
     ]
 }
+#[allow(dead_code)]
+fn _hr(_y: f32) -> Vec<Op> {
+    vec![]
+}
+fn fmt_money(v: Decimal) -> String {
+    format!("{v:.2}")
+}
+fn month_name(month: i32) -> &'static str {
+    match month {
+        1 => "January",
+        2 => "February",
+        3 => "March",
+        4 => "April",
+        5 => "May",
+        6 => "June",
+        7 => "July",
+        8 => "August",
+        9 => "September",
+        10 => "October",
+        11 => "November",
+        12 => "December",
+        _ => "Month",
+    }
+}
 
-fn render_pages(lines: &[TextLine]) -> Vec<u8> {
-    let lines_per_page = ((FIRST_LINE_MM - LAST_LINE_MM) / LINE_HEIGHT_MM).floor() as usize;
-    let mut chunks: Vec<&[TextLine]> = lines.chunks(lines_per_page.max(1)).collect();
-    if chunks.is_empty() {
-        chunks.push(&[]);
+/// Renders a single-payslip PDF.
+pub(super) fn render_payslip(
+    ctx: PayslipPdfContext<'_>,
+    payslip: &PayslipRow,
+    items: &[(String, String, String, Decimal)],
+) -> Vec<u8> {
+    let currency = payslip.currency.trim();
+    let period = format!(
+        "{} {}",
+        month_name(payslip.period_month),
+        payslip.period_year
+    );
+    let mut ops: Vec<Op> = Vec::new();
+    let y = Cell::new(278.0f32);
+
+    let mut push = |text: String, x: f32, size: f32, bold: bool| {
+        let yy = y.get();
+        ops.extend(txt(&Line::new(text, x, yy, size, bold)));
+        y.set(yy - LINE_H);
+    };
+
+    // Header
+    let company = ctx
+        .company
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Company");
+    push(company.to_string(), MARGIN_MM, 16.0, true);
+    push("Payslip".to_string(), MARGIN_MM, 11.0, false);
+    push(
+        format!(
+            "Period: {period} ({:04}-{:02})",
+            payslip.period_year, payslip.period_month
+        ),
+        MARGIN_MM,
+        10.0,
+        false,
+    );
+    push(
+        format!("Generated on: {}", Utc::now().format("%d %b %Y")),
+        MARGIN_MM,
+        9.0,
+        false,
+    );
+    y.set(y.get() - 2.0);
+    push("-".repeat(95), MARGIN_MM, 8.0, false);
+
+    // Employee details
+    push("Employee Details".to_string(), MARGIN_MM, 11.0, true);
+    let emp_name = ctx.employee_name.unwrap_or("Employee");
+    push(format!("Name: {emp_name}"), MARGIN_MM, 10.0, false);
+    if let Some(no) = ctx.employee_number.filter(|s| !s.trim().is_empty()) {
+        push(format!("Employee No: {no}"), MARGIN_MM, 10.0, false);
     }
-    let page_count = chunks.len();
-    let mut pages = Vec::with_capacity(page_count);
-    for (index, chunk) in chunks.iter().enumerate() {
-        let mut ops = Vec::new();
-        for (line_index, line) in chunk.iter().enumerate() {
-            let y = FIRST_LINE_MM - line_index as f32 * LINE_HEIGHT_MM;
-            ops.extend(text_ops(line, y));
+    if let Some(desig) = ctx.designation.filter(|s| !s.trim().is_empty()) {
+        push(format!("Designation: {desig}"), MARGIN_MM, 10.0, false);
+    }
+    push(
+        format!("Employee ID: {}", payslip.employee_id),
+        MARGIN_MM,
+        9.0,
+        false,
+    );
+    y.set(y.get() - 2.0);
+    push("-".repeat(95), MARGIN_MM, 8.0, false);
+
+    // Table header
+    push("Earnings / Deductions".to_string(), MARGIN_MM, 11.0, true);
+    let header = format!(
+        "{:<10} {:<34} {:<10} {:>12}",
+        "Code",
+        "Component",
+        "Type",
+        format!("Amount ({currency})")
+    );
+    push(header, MARGIN_MM, 9.0, true);
+    push("-".repeat(95), MARGIN_MM, 8.0, false);
+
+    let mut earnings_total = Decimal::ZERO;
+    let mut deductions_total = Decimal::ZERO;
+    if items.is_empty() {
+        push(
+            "(No component lines recorded)".to_string(),
+            MARGIN_MM,
+            9.0,
+            false,
+        );
+    } else {
+        for (code, name, kind, amount) in items {
+            let kind_l = kind.to_lowercase();
+            if kind_l == "deduction" {
+                deductions_total += *amount;
+            } else {
+                earnings_total += *amount;
+            }
+            let row = format!(
+                "{:<10} {:<34} {:<10} {:>12}",
+                trunc(code, 10),
+                trunc(name, 34),
+                trunc(&kind_l, 10),
+                fmt_money(*amount)
+            );
+            push(row, MARGIN_MM, 9.0, false);
         }
-        ops.extend(text_ops(
-            &TextLine::new("Generated by MyHRMS", MARGIN_MM, 8.0, false),
-            FOOTER_MM,
-        ));
-        ops.extend(text_ops(
-            &TextLine::new(
-                format!("Page {} of {page_count}", index + 1),
-                PAGE_WIDTH_MM - MARGIN_MM - 18.0,
-                8.0,
-                false,
-            ),
-            FOOTER_MM,
-        ));
-        pages.push(PdfPage::new(Mm(PAGE_WIDTH_MM), Mm(PAGE_HEIGHT_MM), ops));
     }
+    push("-".repeat(95), MARGIN_MM, 8.0, false);
+
+    // Totals
+    y.set(y.get() - 1.0);
+    push(
+        format!("{:<56} {:>12}", "Gross Earnings", fmt_money(payslip.gross)),
+        MARGIN_MM,
+        10.0,
+        false,
+    );
+    push(
+        format!(
+            "{:<56} {:>12}",
+            "Total Deductions",
+            fmt_money(payslip.deductions)
+        ),
+        MARGIN_MM,
+        10.0,
+        false,
+    );
+    push("-".repeat(95), MARGIN_MM, 8.0, false);
+    push(
+        format!(
+            "{:<56} {:>12}",
+            "NET PAY",
+            format!("{} {}", currency, fmt_money(payslip.net))
+        ),
+        MARGIN_MM,
+        12.0,
+        true,
+    );
+    y.set(y.get() - 2.0);
+    push(
+        format!(
+            "Generated (system): {}",
+            payslip.generated_at.format("%Y-%m-%d %H:%M UTC")
+        ),
+        MARGIN_MM,
+        8.0,
+        false,
+    );
+
+    // Signature block
+    y.set(y.get() - 12.0);
+    push(
+        "__________________________          __________________________".to_string(),
+        MARGIN_MM,
+        9.0,
+        false,
+    );
+    push(
+        "Employee Signature                  Authorized Signatory".to_string(),
+        MARGIN_MM,
+        9.0,
+        false,
+    );
+    y.set(y.get() - 4.0);
+    push(
+        "This is a system-generated payslip.".to_string(),
+        MARGIN_MM,
+        8.0,
+        false,
+    );
+
+    // Footer
+    ops.extend(txt(&Line::new(
+        "MyHRMS • Confidential",
+        MARGIN_MM,
+        FOOTER_MM,
+        8.0,
+        false,
+    )));
+    ops.extend(txt(&Line::new(
+        "Page 1 of 1",
+        PAGE_WIDTH_MM - MARGIN_MM - 20.0,
+        FOOTER_MM,
+        8.0,
+        false,
+    )));
+
+    let page = PdfPage::new(Mm(PAGE_WIDTH_MM), Mm(PAGE_HEIGHT_MM), ops);
     let mut document = PdfDocument::new("Payslip");
     let mut warnings = Vec::new();
     document
-        .with_pages(pages)
+        .with_pages(vec![page])
         .save(&PdfSaveOptions::default(), &mut warnings)
+}
+
+fn trunc(value: &str, max: usize) -> String {
+    value.chars().take(max).collect()
 }

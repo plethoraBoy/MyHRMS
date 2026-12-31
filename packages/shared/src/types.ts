@@ -505,6 +505,7 @@ export interface AccessRoleRow {
   is_custom: boolean;
   label: string | null;
   user_count: number;
+  color: string | null;
 }
 
 export interface AccessPermissionRow {

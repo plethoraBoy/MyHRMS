@@ -50,8 +50,20 @@ pub fn domain_router_with_employee_url(
             get(masters::list_components).post(masters::create_component),
         )
         .route(
+            "/api/v1/payroll/components/seed-defaults",
+            post(masters::seed_default_components),
+        )
+        .route(
+            "/api/v1/payroll/components/{id}",
+            axum::routing::patch(masters::update_component).delete(masters::delete_component),
+        )
+        .route(
             "/api/v1/payroll/salaries",
             get(masters::list_salaries).post(masters::create_salary),
+        )
+        .route(
+            "/api/v1/payroll/salaries/import",
+            post(masters::import_salaries),
         )
         .route(
             "/api/v1/payroll/runs",
@@ -65,6 +77,7 @@ pub fn domain_router_with_employee_url(
             post(runs::finalize_run),
         )
         .route("/api/v1/payroll/runs/{id}/reverse", post(runs::reverse_run))
+        .route("/api/v1/payroll/runs/{id}/reset", post(runs::reset_run))
         .route(
             "/api/v1/payroll/runs/{id}/payslips.csv",
             get(payslips::export_run_payslips),
@@ -94,12 +107,16 @@ pub fn domain_router_with_employee_url(
             "/api/v1/payroll/cycles/{id}/reverse",
             post(runs::reverse_run),
         )
+        .route("/api/v1/payroll/cycles/{id}/reset", post(runs::reset_run))
         .route(
             "/api/v1/payroll/cycles/{id}/payslips.csv",
             get(payslips::export_run_payslips),
         )
         .route("/api/v1/payroll/payslips", get(payslips::list_payslips))
-        .route("/api/v1/payroll/payslips/{id}", get(payslips::get_payslip))
+        .route(
+            "/api/v1/payroll/payslips/{id}",
+            get(payslips::get_payslip).delete(payslips::delete_payslip),
+        )
         .route(
             "/api/v1/payroll/payslips/{id}/pdf",
             get(payslips::get_payslip_pdf),

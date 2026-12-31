@@ -462,10 +462,20 @@ export const api = {
     ),
 
   activateMfa: (code: string) =>
-    request<void>("/api/v1/auth/mfa/activate", { method: "POST", body: { code } }),
+    request<void>("/api/v1/auth/mfa/activate", {
+      method: "POST",
+      body: { code },
+      // A wrong TOTP code is a validation 401, not an expired session.
+      skipAuthHandling: true,
+    }),
 
-  disableMfa: (password: string) =>
-    request<void>("/api/v1/auth/mfa/disable", { method: "POST", body: { password } }),
+  disableMfa: (confirmation: { password?: string; code?: string }) =>
+    request<void>("/api/v1/auth/mfa/disable", {
+      method: "POST",
+      body: confirmation,
+      // A wrong password/code is a validation 401, not an expired session.
+      skipAuthHandling: true,
+    }),
 
   audit: (page = 1, perPage = 25) =>
     request<Page<Array<[string, string, string, string]>>>(
@@ -514,6 +524,18 @@ export const api = {
     account_password?: string;
     account_roles?: string[];
   }) => request<{ data: Employee }>("/api/v1/employees", { method: "POST", body }),
+
+  updateEmployee: (id: string, body: {
+    first_name?: string;
+    middle_name?: string;
+    last_name?: string;
+    date_of_birth?: string;
+    employment_type?: string;
+    designation?: string;
+  }) => request<{ data: Employee }>(`/api/v1/employees/${id}`, { method: "PATCH", body }),
+
+  deleteEmployee: (id: string) =>
+    request<void>(`/api/v1/employees/${id}`, { method: "DELETE" }),
 
   updateEmployeeStatus: (id: string, body: { status: string; reason?: string }) =>
     request<{ data: Employee }>(`/api/v1/employees/${id}/status`, { method: "PATCH", body }),
@@ -630,6 +652,21 @@ export const api = {
     percent?: string;
   }) => request<{ data: SalaryComponentRow }>("/api/v1/payroll/components", { method: "POST", body }),
 
+  updatePayrollComponent: (id: string, body: {
+    name: string;
+    kind: "earning" | "deduction";
+    calc_type: "fixed" | "percent_of_basic";
+    amount?: string | null;
+    percent?: string | null;
+    taxable?: boolean;
+  }) => request<void>(`/api/v1/payroll/components/${id}`, { method: "PATCH", body }),
+
+  deletePayrollComponent: (id: string) =>
+    request<void>(`/api/v1/payroll/components/${id}`, { method: "DELETE" }),
+
+  seedDefaultPayrollComponents: () =>
+    request<{ data: { created: number } }>("/api/v1/payroll/components/seed-defaults", { method: "POST", body: {} }),
+
   payrollSalaries: (employeeId?: string) =>
     request<{ data: EmployeeSalaryRow[] }>(
       `/api/v1/payroll/salaries${query({ employee_id: employeeId, page: 1, per_page: 100 })}`,
@@ -666,6 +703,9 @@ export const api = {
   exportPayrollRunCsv: (id: string) =>
     request<{ data: string }>(`/api/v1/payroll/runs/${id}/payslips.csv`),
 
+  resetPayrollRun: (id: string) =>
+    request<void>(`/api/v1/payroll/runs/${id}/reset`, { method: "POST" }),
+
   payslips: (params: { employee_id?: string; page?: number; per_page?: number } = {}) =>
     request<{ data: PayslipRow[] }>(`/api/v1/payroll/payslips${query(params)}`),
 
@@ -673,6 +713,9 @@ export const api = {
     request<{ data: { payslip: PayslipRow; items: Array<[string, string, string, string]> } }>(
       `/api/v1/payroll/payslips/${id}`,
     ),
+
+  deletePayslip: (id: string) =>
+    request<void>(`/api/v1/payroll/payslips/${id}`, { method: "DELETE" }),
 
   recruitmentStages: () =>
     request<{ data: StageRow[] }>("/api/v1/recruitment/stages"),
@@ -1034,10 +1077,10 @@ export const api = {
   setDatabaseServerStatus: (tenantId: string, status: string) =>
     request<void>(`/api/v1/platform/database-servers/${tenantId}`, { method: "PATCH", body: { status } }),
 
-  createAccessRole: (body: { name: string; permissions: string[] }) =>
+  createAccessRole: (body: { name: string; permissions: string[]; color?: string | null }) =>
     request<{ data: { id: string; name: string } }>("/api/v1/auth/access/roles", { method: "POST", body }),
 
-  updateAccessRole: (name: string, body: { permissions: string[]; label?: string }) =>
+  updateAccessRole: (name: string, body: { permissions: string[]; label?: string; color?: string | null }) =>
     request<void>(`/api/v1/auth/access/roles/${encodeURIComponent(name)}`, { method: "PATCH", body }),
 
   deleteAccessRole: (name: string) =>
@@ -1967,6 +2010,18 @@ export const api = {
   importEmployeesCsv: (body: { csv: string }) =>
     request<{ data: { total: number; created: number; failed: number; errors: Array<{ row: number; error: string }> } }>(
       "/api/v1/employees/import",
+      { method: "POST", body },
+    ),
+
+  importSalariesCsv: (body: { csv: string }) =>
+    request<{ data: { created: number; total: number; errors: Array<{ row: number; error: string }> } }>(
+      "/api/v1/payroll/salaries/import",
+      { method: "POST", body },
+    ),
+
+  importAttendanceCsv: (body: { csv: string }) =>
+    request<{ data: { created: number; total: number; errors: Array<{ row: number; error: string }> } }>(
+      "/api/v1/attendance/import",
       { method: "POST", body },
     ),
 

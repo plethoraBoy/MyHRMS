@@ -56,6 +56,12 @@ impl CalcType {
             _ => None,
         }
     }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::PercentOfBasic => "percent_of_basic",
+        }
+    }
 }
 
 /// A configured earning or deduction. Effective-dated; the repository only

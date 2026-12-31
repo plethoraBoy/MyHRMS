@@ -47,6 +47,10 @@ pub fn router_with_employee_url(
         .route("/api/v1/attendance/check-out", post(records::check_out))
         .route("/api/v1/attendance/summary", get(records::summary))
         .route(
+            "/api/v1/attendance/import",
+            post(records::import_attendance),
+        )
+        .route(
             "/api/v1/attendance/policy",
             get(policy::get_policy).put(policy::update_policy),
         )

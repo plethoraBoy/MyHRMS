@@ -173,3 +173,51 @@ macro_rules! transition_handler {
 transition_handler!(approve_run, approve_run, "payroll.approve");
 transition_handler!(finalize_run, finalize_run, "payroll.approve");
 transition_handler!(reverse_run, reverse_run, "payroll.approve");
+pub(super) async fn reset_run(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    if !user
+        .0
+        .roles
+        .iter()
+        .any(|r| r == "tenant_admin" || r == "super_admin")
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let status: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM payroll.runs WHERE id=$1 AND tenant_id=$2 FOR UPDATE",
+    )
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let status = status.ok_or(ApiError::NotFound)?;
+    if status == "finalized" || status == "reversed" || status == "draft" {
+        return Err(ApiError::Conflict(format!("cannot reset a {status} run")));
+    }
+    sqlx::query("DELETE FROM payroll.items WHERE tenant_id=$1 AND run_id=$2")
+        .bind(user.tenant_id())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    sqlx::query("DELETE FROM payroll.payslips WHERE tenant_id=$1 AND run_id=$2")
+        .bind(user.tenant_id())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    sqlx::query(
+        r#"UPDATE payroll.runs
+           SET status='draft', totals_earnings=0, totals_deductions=0, totals_net=0,
+               processed_by=NULL, processed_at=NULL, approved_by=NULL, approved_at=NULL, updated_at=now()
+           WHERE id=$1 AND tenant_id=$2"#,
+    )
+    .bind(id).bind(user.tenant_id()).execute(&mut *tx).await.map_err(map_db_error)?;
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
