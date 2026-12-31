@@ -56,7 +56,7 @@ jobs:
           test -f apps/native/dist/index.html
           test -f apps/native/dist/login/index.html
           test -d apps/native/dist/employees
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: native-static-export
           path: apps/native/dist
