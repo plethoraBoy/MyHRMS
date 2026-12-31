@@ -12,7 +12,13 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "warn"
 # Unmaintained is noisy for transitive deps; track via audit workflow.
 unmaintained = "workspace"
-ignore = []
+ignore = [
+  # chrono is flagged unmaintained (not vulnerable): it is a direct
+  # workspace dependency (DateTime handling + sqlx "chrono" feature)
+  # across every service, so removing it is a dedicated migration to
+  # time/jiff, not a patch. Keep the advisory visible here until then.
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained only; direct workspace dep pending planned migration to time/jiff" },
+]
 
 [licenses]
 version = 2
