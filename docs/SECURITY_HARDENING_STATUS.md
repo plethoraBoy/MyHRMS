@@ -134,14 +134,13 @@ run 52875034696 — backend/frontend/E2E/links all passed).
   enabling "Include administrators" once the team workflow is settled.
   Verify/export with:
   `gh api repos/plethoraBoy/MyHRMS/branches/main/protection`.
-- **Remaining CI scanners — PARTIAL.** Gitleaks, cargo-audit and yarn
-  npm-audit run in `security.yml` (SHA-pinned, required checks). Added now:
-  `cargo-deny` (advisories/bans/sources, `backend/deny.toml`) in
-  `security.yml`; Trivy fs/config scan and Checkov (Dockerfile/GitHub
-  Actions/Terraform) in `security.yml` as reporting jobs (soft-fail/exit 0
-  until baseline triage) so findings are visible without blocking on
-  pre-existing noise; CodeQL workflow
-  (`.github/workflows/codeql.yml`, JS/TS + GitHub Actions). Still not added:
+- **Remaining CI scanners — PARTIAL.** Gitleaks, cargo-audit, yarn
+  npm-audit, and `cargo-deny` (advisories/bans/sources, `backend/deny.toml`,
+  `unmaintained = "workspace"`) run in `security.yml` as blocking checks
+  (cargo-deny promoted after clean db1bb5a security run). Trivy fs/config
+  scan and Checkov (Dockerfile/GitHub Actions/Terraform) remain reporting
+  jobs (soft-fail/exit 0) until baseline triage; CodeQL runs in
+  `.github/workflows/codeql.yml` (JS/TS + GitHub Actions). Still not added:
   container image scan on built images, axe-core as a required gate, and
   promotion of Trivy/Checkov to blocking after triage. Do not add new
   required checks before their GitHub runs are green.
