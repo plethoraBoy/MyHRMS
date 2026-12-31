@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-hrms}
       POSTGRES_USER: ${POSTGRES_USER:-hrms}
@@ -18,7 +18,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
@@ -26,6 +26,17 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Malware scanning for document uploads (ClamAV INSTREAM on 3310).
+  # Mandatory in production: work-management refuses to start without it
+  # (APP_ENV=production). Internal network only — no host port.
+  clamav:
+    image: clamav/clamav:1.4@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
+    healthcheck:
+      test: ["CMD-SHELL", "pidof clamd >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
 
   # Deployables (8 incl. gateway): gateway, auth (identity-access),
   # organization (platform control plane), people-workforce,
@@ -109,9 +120,14 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-hrms}:${POSTGRES_PASSWORD:-change-me-in-local-dev}@postgres:5432/${POSTGRES_DB:-hrms}
       BIND_ADDR: ${WORK_ADDR:-0.0.0.0:8094}
       EMPLOYEE_URL: http://people-workforce:8083
+      CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
     depends_on:
       postgres: { condition: service_healthy }
       people-workforce: { condition: service_started }
+      # Started, not healthy: first-boot database downloads can take
+      # minutes; scans fail closed (503) until clamd answers.
+      clamav: { condition: service_started }
     ports: ["8094:8094"]
 
   communications:

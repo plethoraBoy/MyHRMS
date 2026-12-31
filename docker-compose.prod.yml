@@ -16,29 +16,55 @@ services:
     ports: !reset []
   auth:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   organization:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     user: "10001:10001"
     volumes: !reset []
   people-workforce:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   talent-hiring:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   finance-payroll:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   work-management:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   communications:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   school-core:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   school-student:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   school-health:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   school-pharmacy:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   school-reporting:
     ports: !reset []
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
   gateway:
     ports: !override ["8080:8080"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
