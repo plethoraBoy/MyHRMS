@@ -442,3 +442,58 @@ async fn scanner_rejection_counts_nothing_against_the_quota(db: PgPool) {
     let (_, usage) = send(&app, "GET", "/api/v1/documents/usage", &hr, None).await;
     assert_eq!(usage["data"]["used_bytes"], 0);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn version_that_is_not_clean_cannot_be_downloaded(db: PgPool) {
+    let tenant = seed_tenant(&db, "scan-gate").await;
+    let hr = token(
+        tenant,
+        &["hr_manager"],
+        &["documents.view", "documents.manage"],
+    );
+    let app = app_with_scanner(db.clone(), MalwareScanning::new(MarkerScanner));
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/v1/documents",
+        &hr,
+        Some(upload("clean", b"innocent text")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let doc_id = body["data"]["id"].as_str().unwrap().to_string();
+
+    let (status, _) = send(
+        &app,
+        "GET",
+        &format!("/api/v1/documents/{doc_id}/versions/1/content"),
+        &hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // A version whose recorded scan status is not clean (here: flagged after
+    // storage, as a rescan finding would) must stop downloading immediately.
+    sqlx::query("UPDATE org.document_versions SET scan_status = 'infected' WHERE tenant_id = $1")
+        .bind(tenant)
+        .execute(&db)
+        .await
+        .unwrap();
+    let (status, body) = send(
+        &app,
+        "GET",
+        &format!("/api/v1/documents/{doc_id}/versions/1/content"),
+        &hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("scan status")
+    );
+}

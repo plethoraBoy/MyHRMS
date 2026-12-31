@@ -260,6 +260,9 @@ impl MalwareScanning {
     }
 
     /// `CLAMAV_HOST` selects ClamAV; otherwise the honest no-op default.
+    /// In production (`APP_ENV=production`, the same switch the JWT config
+    /// uses) a missing scanner is a startup failure, not a silent pass:
+    /// unscanned documents must never be producible in a real deployment.
     pub fn from_env() -> Self {
         match ClamAvConfig::from_env() {
             Some(config) => {
@@ -271,11 +274,23 @@ impl MalwareScanning {
                 Self::clamav(config)
             }
             None => {
+                if is_production_env() {
+                    panic!(
+                        "CLAMAV_HOST must be set in production: document malware scanning is mandatory"
+                    );
+                }
                 tracing::info!("document malware scanning disabled: CLAMAV_HOST is not set");
                 Self::noop()
             }
         }
     }
+}
+
+/// Whether this process is a production deployment (`APP_ENV=production`).
+/// Shared with callers that must fail closed only in production (the same
+/// trust level the JWT secret check already relies on).
+pub fn is_production_env() -> bool {
+    std::env::var("APP_ENV").as_deref() == Ok("production")
 }
 
 impl Deref for MalwareScanning {

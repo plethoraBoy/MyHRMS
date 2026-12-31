@@ -30,7 +30,7 @@ mod sigv4;
 
 pub use scanner::{
     ClamAvConfig, ClamAvScanner, MalwareScanner, MalwareScanning, NoopScanner, ScanError,
-    ScanFuture, ScanOutcome,
+    ScanFuture, ScanOutcome, is_production_env,
 };
 use sigv4::Credentials;
 

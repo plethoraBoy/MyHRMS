@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::modules::document_store::{DocumentStorage, MalwareScanning, PresignedUrl, ScanOutcome};
+use crate::modules::document_store::{
+    DocumentStorage, MalwareScanning, PresignedUrl, ScanOutcome, is_production_env,
+};
 
 /// JSON bodies are capped at 2 MB service-wide; decoded content must fit
 /// comfortably inside that (base64 inflates by ~4/3). Object storage with
@@ -211,7 +213,30 @@ async fn scan_content(
             signature: signature.clone(),
         });
     }
+    // Defense in depth behind the startup check in `MalwareScanning::from_env`:
+    // even a manually wired no-op scanner must not produce unscanned stored
+    // documents in production.
+    if outcome == ScanOutcome::NotScanned && is_production_env() {
+        return Err(UploadError::ScanUnavailable(
+            "malware scanning is not configured (CLAMAV_HOST is not set)".into(),
+        ));
+    }
     Ok(outcome)
+}
+
+/// Download gate for one stored version, by its recorded scan status.
+/// `clean` always passes. `unscanned` passes only outside production, where
+/// the no-op scanner is an explicit local-dev choice (production refuses to
+/// start without ClamAV, so unscanned rows there are legacy and stay sealed).
+/// Anything else (`infected`, unknown states) never downloads.
+fn ensure_downloadable(scan_status: &str, production: bool) -> ApiResult<()> {
+    match scan_status {
+        "clean" => Ok(()),
+        "unscanned" if !production => Ok(()),
+        _ => Err(ApiError::Conflict(format!(
+            "document version cannot be downloaded: malware scan status is '{scan_status}'"
+        ))),
+    }
 }
 
 /// Effective quota in bytes: the first parseable value of tenant override then
@@ -542,8 +567,8 @@ pub(super) async fn download_version(
     require(&user, "documents.view")?;
     let doc = load_document(&db, user.tenant_id(), id).await?;
     ensure_document_visible(&db, &user, &doc).await?;
-    let content: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT content FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2 AND version = $3",
+    let row: Option<(Vec<u8>, String)> = sqlx::query_as(
+        "SELECT content, scan_status FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2 AND version = $3",
     )
     .bind(user.tenant_id())
     .bind(id)
@@ -551,7 +576,8 @@ pub(super) async fn download_version(
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    let content = content.ok_or(ApiError::NotFound)?;
+    let (content, scan_status) = row.ok_or(ApiError::NotFound)?;
+    ensure_downloadable(&scan_status, is_production_env())?;
     Ok(Json(ApiResponse::new(serde_json::json!({
         "name": doc.name,
         "mime_type": doc.mime_type,
@@ -596,6 +622,23 @@ pub(super) async fn create_download_url(
     require(&user, "documents.view")?;
     let doc = load_document(&db, user.tenant_id(), id).await?;
     ensure_document_visible(&db, &user, &doc).await?;
+    // The presigned URL is a bearer grant for 15 minutes, so the scan gate
+    // runs here, at issuance. Versions recorded through the API always have
+    // a row; a missing row means the object arrived over the presigned
+    // upload path, which has no server-side scan hook yet (known residual,
+    // tracked in docs/SECURITY_HARDENING_STATUS.md).
+    let scan_status: Option<String> = sqlx::query_scalar(
+        "SELECT scan_status FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2 AND version = $3",
+    )
+    .bind(user.tenant_id())
+    .bind(id)
+    .bind(doc.current_version)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    if let Some(status) = &scan_status {
+        ensure_downloadable(status, is_production_env())?;
+    }
     let key = storage.object_key(user.tenant_id(), doc.id, doc.current_version);
     let target = storage
         .presign_download(&key, Duration::from_secs(SIGNED_URL_TTL_SECONDS))?
@@ -914,6 +957,31 @@ mod template_tests {
             render_document_template("Dear {name}, allowance: {days} days ({missing})", &vars),
             "Dear Ada, allowance: 21 days ({missing})"
         );
+    }
+}
+
+#[cfg(test)]
+mod scan_gate_tests {
+    use super::ensure_downloadable;
+
+    #[test]
+    fn clean_versions_always_download() {
+        assert!(ensure_downloadable("clean", true).is_ok());
+        assert!(ensure_downloadable("clean", false).is_ok());
+    }
+
+    #[test]
+    fn unscanned_versions_are_sealed_in_production_only() {
+        assert!(ensure_downloadable("unscanned", true).is_err());
+        assert!(ensure_downloadable("unscanned", false).is_ok());
+    }
+
+    #[test]
+    fn infected_and_unknown_states_never_download() {
+        for status in ["infected", "pending", "quarantined", ""] {
+            assert!(ensure_downloadable(status, true).is_err(), "{status}");
+            assert!(ensure_downloadable(status, false).is_err(), "{status}");
+        }
     }
 }
 
