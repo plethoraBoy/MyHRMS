@@ -12,6 +12,19 @@ html {
   overscroll-behavior: none;
 }
 
+/* No accidental horizontal page scrolling from a wide child (tables scroll
+ * inside their own container). `clip` — unlike `hidden` — creates no scroll
+ * container, so the sticky app header keeps working. */
+body {
+  overflow-x: clip;
+}
+
+/* WCAG 2.4.11: a focused/landed element must not hide under the sticky
+ * header when the skip link jumps to the main landmark. */
+#main-content {
+  scroll-margin-top: 5rem;
+}
+
 button,
 a,
 [role="button"] {

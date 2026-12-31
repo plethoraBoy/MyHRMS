@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { RiArrowLeftLine, RiSettings3Line } from "@/lib/icons";
+import { RiArrowLeftLine } from "@/lib/icons";
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import {
   SegmentedControl,
@@ -114,7 +114,6 @@ function WarehouseHeader({ floor, onFloor }: { floor: Floor; onFloor: (floor: Fl
           <SegmentedControlItem id="1">Floor 1</SegmentedControlItem>
           <SegmentedControlItem id="2">Floor 2</SegmentedControlItem>
         </SegmentedControl>
-        <Button variant="secondary" size="small" iconOnly leadingIcon={RiSettings3Line} aria-label="Warehouse settings" />
         <Button
           variant="secondary"
           size="small"

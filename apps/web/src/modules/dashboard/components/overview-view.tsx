@@ -239,8 +239,8 @@ function TenantOverview() {
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
         <SectionCard
           className="xl:col-span-1"
-          title="Customer profile"
-          description="Key account details at a glance."
+          title="My profile"
+          description="Key employee details at a glance."
         >
           <div className="flex flex-col">
             <div className="flex items-center gap-3 border-b border-separator-border px-5 py-4">
@@ -280,8 +280,8 @@ function TenantOverview() {
 
         <SectionCard
           className="xl:col-span-2"
-          title="Customer journey"
-          description="Recent touchpoints and relationship milestones."
+          title="Recent activity"
+          description="Latest recorded actions in your workspace."
         >
           {canViewAudit && audit.isLoading ? (
             <div className="flex flex-col gap-4 p-5">
@@ -316,8 +316,8 @@ function TenantOverview() {
           ) : (
             <EmptyState
               icon={RiHistoryLine}
-              title="No journey activity yet"
-              body="Customer touchpoints, updates, and key actions will appear here as the relationship progresses."
+              title="No activity yet"
+              body="Recorded actions, updates and key events will appear here."
             />
           )}
         </SectionCard>
@@ -477,7 +477,7 @@ function PlatformOverview() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Platform overview"
-        description="Customer organizations, their dedicated databases and provisioning health."
+        description="Tenant organizations, their databases and provisioning health."
         actions={
           <LinkButton href="/platform/organizations" variant="primary" size="small" leadingIcon={RiAddLine}>
             Manage organizations

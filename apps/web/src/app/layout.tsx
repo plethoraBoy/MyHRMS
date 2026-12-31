@@ -12,7 +12,9 @@ const appSans = Urbanist({
 });
 
 export const metadata: Metadata = {
-  title: "MyHRMSAdmin",
+  // Tenant application identity. The platform control plane (MyHRMSAdmin)
+  // is a separate surface under /platform and must not label the whole app.
+  title: { default: "MyHRMS", template: "%s · MyHRMS" },
   description: "Enterprise Human Resource Management System",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon.svg" },

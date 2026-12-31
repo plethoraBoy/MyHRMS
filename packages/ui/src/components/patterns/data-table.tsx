@@ -67,7 +67,7 @@ export function DataTable<T>({
   let body: ReactNode;
   if (isLoading) {
     body = (
-      <div className="flex flex-col gap-3 p-5" aria-busy="true" aria-label="Loading">
+      <div className="flex flex-col gap-3 p-5" role="status" aria-busy="true" aria-label="Loading">
         <Skeleton shape="text" className="w-1/2" />
         <Skeleton shape="text" className="w-2/3" />
         <Skeleton shape="text" className="w-1/3" />

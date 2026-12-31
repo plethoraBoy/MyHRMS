@@ -630,6 +630,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               iconOnly
               tabIndex={0}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-expanded={!collapsed}
               leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
               onClick={toggleSidebar}
             />
@@ -825,6 +826,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Drawer placement="bottom" isOpen={menuOpen} onOpenChange={setMenuOpen} aria-label="Navigation menu">
         <DrawerHeader title="Menu" />
         <DrawerBody>
+          {/* Global search lives in the header on desktop (hidden below md);
+              the mobile drawer is where phone users navigate, so search
+              must be reachable here too instead of being desktop-only. */}
+          <div className="mb-4">
+            <GlobalSearch />
+          </div>
           <TenantPreviewSwitcher />
           <ContextSwitcher areas={areas} active={activeAreaId} onPick={pickArea} />
           <AreaPanels areas={areas} activeId={activeAreaId} pathname={pathname} />

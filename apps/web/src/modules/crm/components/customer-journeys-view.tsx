@@ -1,13 +1,15 @@
+"use client";
+
 /**
- * Customer Journeys - hardcoded recreation of the CRM reference design.
+ * Customer Journeys - recreation of the CRM reference design in Daylight
+ * tokens (semantic colors and composite type only, so dark mode follows).
  *
- * Layout, palette and copy are hardcoded to match the reference:
- *   - light canvas (#EDEEF0), white cards, near-black ink (#10141A)
- *   - brand accents: lavender-blue #B3A2DB and coral red #CE6969
- *   - top nav (Relationship / Opportunities / Leads / Calendar / Cases / Reports / Quotes)
- *   - left icon rail, avatar strip with count badges
- *   - case flow board: Case Allocation -> Issue Identification -> Technical Resolution -> New Tasks
- *   - Suggested Knowledge table and Support Ticket Journey gauges
+ * Layout follows the reference: top nav, left icon rail, avatar strip with
+ * count badges, case flow board (Case Allocation -> Issue Identification ->
+ * Technical Resolution -> New Tasks), Suggested Knowledge table and Support
+ * Ticket Journey gauges. NOTE: this screen renders reference content (no
+ * CRM backend endpoint exists yet); interaction wiring is limited to the
+ * theme toggle until a real data source is available.
  */
 
 import { ListCard, ListRow } from "@workspace/ui/components/patterns/list-card";
@@ -15,9 +17,9 @@ import { ListCard, ListRow } from "@workspace/ui/components/patterns/list-card";
 // ---------------------------------------------------------------------------
 // Palette
 // ---------------------------------------------------------------------------
-const INK = "#10141A";
-const BLUE = "#B3A2DB";
-const RED = "#CE6969";
+const INK = "var(--color-text-primary)";
+const BLUE = "var(--color-periwinkle-500)";
+const RED = "var(--color-coral-500)";
 
 // ---------------------------------------------------------------------------
 // Icons (inline, stroke-based)
@@ -227,13 +229,14 @@ const KNOWLEDGE_ROWS = [
 // ---------------------------------------------------------------------------
 // Small building blocks
 // ---------------------------------------------------------------------------
-function RoundButton({ children, label, light }: { children: React.ReactNode; label: string; light?: boolean }) {
+function RoundButton({ children, label, light, onClick }: { children: React.ReactNode; label: string; light?: boolean; onClick?: () => void }) {
   return (
     <button
       type="button"
       aria-label={label}
-      className={`flex size-10 items-center justify-center rounded-full border text-[#3A3D42] transition-colors ${
-        light ? "border-transparent bg-white hover:bg-[#F2F3F5]" : "border-[#E3E4E7] bg-white/70 hover:bg-white"
+      onClick={onClick}
+      className={`flex size-10 items-center justify-center rounded-full border text-text-secondary transition-colors ${
+        light ? "border-transparent bg-background-primary-default hover:bg-background-secondary-hover" : "border-border-button-default bg-background-primary-default hover:bg-background-primary-default"
       }`}
     >
       {children}
@@ -279,11 +282,11 @@ function FlowRowView({ row }: { row: FlowRow }) {
     return (
       <ListRow
         leading={
-          <span className="flex size-9 items-center justify-center rounded-full border border-[#E3E4E7] bg-white">
-            <Plus className="size-4 text-[#3A3D42]" />
+          <span className="flex size-9 items-center justify-center rounded-full border border-border-button-default bg-background-primary-default">
+            <Plus className="size-4 text-text-secondary" />
           </span>
         }
-        title={<span className="font-normal leading-snug text-[#55585E]">{row.title}</span>}
+        title={<span className="text-body-2-regular text-text-secondary">{row.title}</span>}
         className="py-2.5"
       />
     );
@@ -291,17 +294,17 @@ function FlowRowView({ row }: { row: FlowRow }) {
   return (
     <ListRow
       leading={<Avatar src={row.avatar} size={34} />}
-      title={<span className="font-normal leading-snug text-[#55585E]">{row.title}</span>}
+      title={<span className="text-body-2-regular text-text-secondary">{row.title}</span>}
       trailing={
         <>
-          {row.check === "double" && <DoubleCheck className="size-4 text-[#3A3D42]" />}
-          {row.check === "single" && <Check className="size-4 text-[#3A3D42]" />}
+          {row.check === "double" && <DoubleCheck className="size-4 text-text-secondary" />}
+          {row.check === "single" && <Check className="size-4 text-text-secondary" />}
           {row.calendar && (
-            <span className="flex size-8 items-center justify-center rounded-full border border-[#E3E4E7] text-[#3A3D42]">
+            <span className="flex size-8 items-center justify-center rounded-full border border-border-button-default text-text-secondary">
               <Calendar className="size-4" />
             </span>
           )}
-          {row.more && <Dots className="size-4 text-[#7A7D83]" />}
+          {row.more && <Dots className="size-4 text-text-tertiary" />}
         </>
       }
       className="py-2.5"
@@ -313,11 +316,11 @@ function FlowRowView({ row }: { row: FlowRow }) {
 function Connector({ left }: { left: string }) {
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-y-6 w-6" style={{ left }}>
-      <span className="absolute left-1 top-[8%] h-[46%] w-px rounded bg-[#A9BDF0]" />
-      <span className="absolute left-1 top-[54%] h-[38%] w-px rounded border-l border-dashed border-[#E8A9A9]" />
-      <span className="absolute -left-0.5 top-[8%] size-2 rounded-full bg-[#A9BDF0] ring-2 ring-[#EDEEF0]" />
-      <span className="absolute -left-0.5 top-[52%] size-2 rounded-full bg-[#E8A9A9] ring-2 ring-[#EDEEF0]" />
-      <span className="absolute -left-0.5 top-[90%] size-2 rounded-full bg-[#E8A9A9] ring-2 ring-[#EDEEF0]" />
+      <span className="absolute left-1 top-[8%] h-[46%] w-px rounded bg-periwinkle-300" />
+      <span className="absolute left-1 top-[54%] h-[38%] w-px rounded border-l border-dashed border-coral-300" />
+      <span className="absolute -left-0.5 top-[8%] size-2 rounded-full bg-periwinkle-300 ring-2 ring-background-full" />
+      <span className="absolute -left-0.5 top-[52%] size-2 rounded-full bg-coral-300 ring-2 ring-background-full" />
+      <span className="absolute -left-0.5 top-[90%] size-2 rounded-full bg-coral-300 ring-2 ring-background-full" />
     </div>
   );
 }
@@ -330,7 +333,7 @@ function FlowColumn({ label, rows }: { label: string; rows: FlowRow[] }) {
           <FlowRowView key={i} row={row} />
         ))}
       </ListCard>
-      <p className="mt-4 text-center text-[13px] font-medium text-[#3A3D42]">{label}</p>
+      <p className="mt-4 text-center text-body-2-medium text-text-secondary">{label}</p>
     </div>
   );
 }
@@ -341,17 +344,17 @@ function NewTasksColumn() {
       <div className="relative">
         <ArrowCurve className="absolute -left-7 top-8 h-12 w-8" />
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="flex min-h-24 items-center rounded-[22px] bg-[#10141A] p-4 text-white">
-            <p className="text-[13px] font-medium leading-snug">Request Processing</p>
+          <div className="flex min-h-24 items-center rounded-[22px] bg-text-primary p-4 text-text-white">
+            <p className="text-body-2-medium">Request Processing</p>
           </div>
           {NEW_TASKS.map((task) => (
-            <div key={task} className="flex min-h-24 items-center rounded-[22px] bg-white/60 backdrop-blur-xl p-4">
-              <p className="text-[13px] leading-snug text-[#3A3D42]">{task}</p>
+            <div key={task} className="flex min-h-24 items-center rounded-[22px] bg-background-primary-default p-4">
+              <p className="text-body-2-regular text-text-secondary">{task}</p>
             </div>
           ))}
         </div>
       </div>
-      <p className="mt-4 text-center text-[13px] font-medium text-[#3A3D42]">New Tasks</p>
+      <p className="mt-4 text-center text-body-2-medium text-text-secondary">New Tasks</p>
     </div>
   );
 }
@@ -366,12 +369,22 @@ function Gauge({ value, label, color }: { value: number; label: string; color: s
         className="absolute left-1/2 top-6 aspect-square w-[130%] -translate-x-1/2 rounded-full border-[20px]"
         style={{ borderColor: color }}
       />
-      <span className="absolute left-4 top-3 flex size-9 items-center justify-center rounded-full bg-white text-sm font-semibold text-[#10141A] shadow-sm">
+      <span className="absolute left-4 top-3 flex size-9 items-center justify-center rounded-full bg-background-primary-default text-body-2-medium text-text-primary shadow-sm">
         {value}
       </span>
-      <span className="absolute left-1/2 top-24 -translate-x-1/2 text-xs font-medium text-[#3A3D42]">{label}</span>
+      <span className="absolute left-1/2 top-24 -translate-x-1/2 text-caption-1-medium text-text-secondary">{label}</span>
     </div>
   );
+}
+
+/** Real theme toggle (same storage key the root layout reads pre-paint). */
+function setTheme(dark: boolean) {
+  document.documentElement.classList.toggle("dark", dark);
+  try {
+    localStorage.setItem("myhrms-theme", dark ? "dark" : "light");
+  } catch {
+    // Storage may be unavailable (private mode); the toggle still applies.
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -380,14 +393,13 @@ function Gauge({ value, label, color }: { value: number; label: string; color: s
 export function CustomerJourneysView() {
   return (
     <div
-      className="min-h-full w-full bg-[#EDEEF0] pb-10 text-[#10141A]"
-      style={{ fontFamily: "var(--font-inter), ui-sans-serif, system-ui, sans-serif" }}
+      className="min-h-full w-full bg-background-full pb-10 text-text-primary"
     >
       {/* Top bar */}
       <header className="flex flex-wrap items-center gap-6 px-8 pt-7">
-        <a href="/crm" className="flex items-center gap-2 text-[#10141A]">
+        <a href="/crm" className="flex items-center gap-2 text-text-primary">
           <Layers className="size-6" />
-          <span className="text-[17px] font-semibold tracking-tight">dorcas</span>
+          <span className="text-title-3-semibold">MyHRMS</span>
         </a>
         <nav className="mx-auto hidden items-center gap-1 lg:flex" aria-label="CRM sections">
           {NAV_ITEMS.map((item) => (
@@ -395,8 +407,8 @@ export function CustomerJourneysView() {
               key={item}
               type="button"
               aria-current={item === "Cases" ? "page" : undefined}
-              className={`rounded-full px-4 py-2 text-[13px] transition-colors ${
-                item === "Cases" ? "bg-[#10141A] font-medium text-white" : "text-[#3A3D42] hover:bg-white/70"
+              className={`rounded-full px-4 py-2 text-body-2-regular transition-colors ${
+                item === "Cases" ? "bg-text-primary font-medium text-text-white" : "text-text-secondary hover:bg-background-primary-default"
               }`}
             >
               {item}
@@ -439,13 +451,14 @@ export function CustomerJourneysView() {
             </RoundButton>
           ))}
           <div className="mt-auto flex flex-col items-center gap-2 pt-6">
-            <RoundButton label="Light mode" light>
+            <RoundButton label="Light mode" light onClick={() => setTheme(false)}>
               <Moon className="size-4.5" />
             </RoundButton>
             <button
               type="button"
               aria-label="Dark mode"
-              className="flex size-10 items-center justify-center rounded-full bg-[#10141A] text-white"
+              onClick={() => setTheme(true)}
+              className="flex size-10 items-center justify-center rounded-full bg-text-primary text-text-white"
             >
               <Sun className="size-4.5" />
             </button>
@@ -454,29 +467,29 @@ export function CustomerJourneysView() {
 
         {/* Main column */}
         <main className="min-w-0 flex-1">
-          <h1 className="text-[26px] font-semibold tracking-tight text-[#10141A]">Customer Journeys</h1>
+          <h1 className="text-title-1-semibold text-text-primary">Customer Journeys</h1>
 
           {/* Case flow board */}
-          <section className="relative mt-4 rounded-[28px] bg-white/55 backdrop-blur-xl px-6 pb-6 pt-5">
+          <section className="relative mt-4 rounded-[28px] bg-background-primary-default px-6 pb-6 pt-5">
             <div className="flex items-center justify-between gap-4">
-              <p className="text-[14px] font-medium text-[#10141A]">New Case Management</p>
+              <p className="text-body-2-medium text-text-primary">New Case Management</p>
               <ActionCluster />
             </div>
 
             {/* Avatar strip */}
-            <div className="mx-auto -mt-9 mb-3 flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full bg-white/70 backdrop-blur-xl px-3 py-2 shadow-[0_1px_3px_rgba(16,20,26,0.06)]">
+            <div className="mx-auto -mt-9 mb-3 flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full bg-background-primary-default px-3 py-2 shadow-card">
               {AVATARS.map((a, i) => (
                 <div key={i} className="relative shrink-0">
-                  <Avatar src={a.src} size={34} className="ring-2 ring-white" />
+                  <Avatar src={a.src} size={34} className="ring-2 ring-background-primary-default" />
                   {a.badge !== undefined ? (
                     <span
-                      className="absolute -bottom-1 left-1/2 flex size-4 -translate-x-1/2 items-center justify-center rounded-full text-[9px] font-semibold text-white ring-2 ring-white"
+                      className="absolute -bottom-1 left-1/2 flex size-4 -translate-x-1/2 items-center justify-center rounded-full text-caption-2-semibold text-text-white ring-2 ring-background-primary-default"
                       style={{ backgroundColor: a.tone === "red" ? RED : BLUE }}
                     >
                       {a.badge}
                     </span>
                   ) : (
-                    <span className="absolute -bottom-1 left-1/2 flex size-4 -translate-x-1/2 items-center justify-center rounded-full bg-white text-[9px] font-semibold text-[#3A3D42] ring-1 ring-[#E3E4E7]">
+                    <span className="absolute -bottom-1 left-1/2 flex size-4 -translate-x-1/2 items-center justify-center rounded-full bg-background-primary-default text-caption-2-semibold text-text-secondary ring-1 ring-border-button-default">
                       +
                     </span>
                   )}
@@ -501,34 +514,34 @@ export function CustomerJourneysView() {
           {/* Bottom row */}
           <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[3fr_2fr]">
             {/* Suggested Knowledge */}
-            <section className="rounded-[28px] bg-white/55 backdrop-blur-xl px-6 pb-6 pt-5">
+            <section className="rounded-[28px] bg-background-primary-default px-6 pb-6 pt-5">
               <div className="flex items-center justify-between gap-4">
-                <p className="text-[14px] font-medium text-[#10141A]">Suggested Knowledge</p>
+                <p className="text-body-2-medium text-text-primary">Suggested Knowledge</p>
                 <ActionCluster />
               </div>
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full min-w-[560px] border-collapse text-left">
                   <thead>
-                    <tr className="text-[11px] font-medium uppercase tracking-wide text-[#8A8D93]">
-                      <th className="py-2 pr-4 font-medium">Subject</th>
-                      <th className="py-2 pr-4 font-medium">Status</th>
-                      <th className="py-2 pr-4 font-medium">Start Date</th>
-                      <th className="py-2 pr-4 font-medium">End Date</th>
-                      <th className="py-2 font-medium">Assigned User</th>
+                    <tr className="text-caption-2-semibold uppercase text-text-tertiary">
+                      <th scope="col" className="py-2 pr-4 font-medium">Subject</th>
+                      <th scope="col" className="py-2 pr-4 font-medium">Status</th>
+                      <th scope="col" className="py-2 pr-4 font-medium">Start Date</th>
+                      <th scope="col" className="py-2 pr-4 font-medium">End Date</th>
+                      <th scope="col" className="py-2 font-medium">Assigned User</th>
                     </tr>
                   </thead>
                   <tbody>
                     {KNOWLEDGE_ROWS.map((row) => (
-                      <tr key={row.subject} className="border-t border-[#E7E8EB] text-[13px] text-[#3A3D42]">
+                      <tr key={row.subject} className="border-t border-separator-border text-body-2-regular text-text-secondary">
                         <td className="py-3 pr-4">
                           <span className="flex items-center gap-2">
-                            <Star className="size-3.5 text-[#8A8D93]" />
+                            <Star className="size-3.5 text-text-tertiary" />
                             {row.subject}
                           </span>
                         </td>
                         <td className="py-3 pr-4">
                           <span
-                            className="inline-flex rounded-full px-3 py-1 text-[11px] font-medium text-white"
+                            className="inline-flex rounded-full px-3 py-1 text-caption-2-medium text-text-white"
                             style={{ backgroundColor: row.status === "Executed" ? BLUE : RED }}
                           >
                             {row.status}
@@ -545,9 +558,9 @@ export function CustomerJourneysView() {
             </section>
 
             {/* Support Ticket Journey */}
-            <section className="rounded-[28px] bg-white/55 backdrop-blur-xl px-6 pb-6 pt-5">
+            <section className="rounded-[28px] bg-background-primary-default px-6 pb-6 pt-5">
               <div className="flex items-center justify-between gap-4">
-                <p className="text-[14px] font-medium text-[#10141A]">Support Ticket Journey</p>
+                <p className="text-body-2-medium text-text-primary">Support Ticket Journey</p>
                 <ActionCluster />
               </div>
               <div className="mt-4 flex gap-3 overflow-hidden">
