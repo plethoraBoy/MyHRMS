@@ -30,3 +30,7 @@ deploy/k8s/secret.yaml
 # Local database backups produced during ops/runbooks (never commit dumps).
 backups/
 *.dump
+
+# Python bytecode
+__pycache__/
+*.pyc
