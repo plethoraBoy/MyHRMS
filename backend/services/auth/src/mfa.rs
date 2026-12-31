@@ -130,7 +130,10 @@ struct CodeRequest {
 
 #[derive(Debug, Deserialize)]
 struct DisableRequest {
-    password: String,
+    /// Current password (one step-up factor). Optional when `code` is supplied.
+    password: Option<String>,
+    /// Current 6-digit TOTP code from the authenticator app (alternative factor).
+    code: Option<String>,
 }
 
 /// Starts enrollment: stores a fresh secret (not yet enabled) and returns the
@@ -223,17 +226,51 @@ async fn disable(
     Extension(db): Extension<Db>,
     Json(body): Json<DisableRequest>,
 ) -> ApiResult<StatusCode> {
-    let hash: Option<String> =
-        sqlx::query_scalar("SELECT password_hash FROM auth.users WHERE id = $1 AND tenant_id = $2")
-            .bind(user.user_id())
-            .bind(user.tenant_id())
-            .fetch_optional(&db)
-            .await
-            .map_err(map_db_error)?;
-    let hash = hash.ok_or(ApiError::NotFound)?;
-    if !verify_password(&body.password, &hash)? {
+    let password = body
+        .password
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let code = body
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if password.is_none() && code.is_none() {
+        return Err(ApiError::Validation(
+            "provide your password or a current authenticator code".into(),
+        ));
+    }
+
+    let row: Option<(String, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT password_hash, email, mfa_secret, mfa_enabled
+         FROM auth.users WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(user.user_id())
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let (hash, email, secret, mfa_enabled) = row.ok_or(ApiError::NotFound)?;
+
+    // Either step-up factor is sufficient: the password, or a current TOTP
+    // code from the authenticator app. A wrong value for either is a single
+    // 401 so the client can show one inline error without signing the user out.
+    let password_ok = match password {
+        Some(value) => verify_password(value, &hash)?,
+        None => false,
+    };
+    let code_ok = match code {
+        Some(value) if mfa_enabled => secret
+            .as_deref()
+            .map(|stored| verify_code(stored, &email, value))
+            .unwrap_or(false),
+        _ => false,
+    };
+    if !password_ok && !code_ok {
         return Err(ApiError::Unauthorized);
     }
+
     sqlx::query(
         r#"UPDATE auth.users
            SET mfa_enabled = false, mfa_secret = NULL, mfa_recovery_codes = '{}'

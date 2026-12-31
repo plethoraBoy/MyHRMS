@@ -38,6 +38,10 @@ struct SsoConfig {
     frontend_callback: String,
     default_role: String,
     auto_provision: bool,
+    /// Explicit trust in the pinned IdP's directory identifiers for account
+    /// linking when it omits the standard `email_verified` claim (Entra ID).
+    /// Must stay false for any multi-tenant/common issuer.
+    trust_email: bool,
 }
 
 fn env_value(key: &str) -> Option<String> {
@@ -67,6 +71,10 @@ fn config() -> Option<SsoConfig> {
         auto_provision: !matches!(
             std::env::var("SSO_AUTO_PROVISION").as_deref(),
             Ok("0") | Ok("false") | Ok("FALSE")
+        ),
+        trust_email: matches!(
+            std::env::var("SSO_TRUST_EMAIL").as_deref(),
+            Ok("1") | Ok("true") | Ok("TRUE")
         ),
     })
 }
@@ -195,13 +203,23 @@ struct CallbackQuery {
     error: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct IdClaims {
     sub: String,
     email: Option<String>,
     email_verified: Option<bool>,
     name: Option<String>,
     nonce: Option<String>,
+    // Microsoft Entra ID claims. A managed Entra tenant often omits the
+    // standard `email` and `email_verified` claims and identifies the user by
+    // UPN (`preferred_username`/`upn`) plus the stable object/tenant ids.
+    preferred_username: Option<String>,
+    upn: Option<String>,
+    oid: Option<String>,
+    tid: Option<String>,
+    /// Entra "email domain owner verified": true when the email domain is
+    /// verified in the tenant. Used in place of `email_verified` when present.
+    xms_edov: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -272,17 +290,28 @@ async fn sso_callback(
     if claims.email_verified == Some(false) {
         return Err(ApiError::Forbidden);
     }
-    let email = claims
-        .email
-        .as_deref()
-        .map(str::trim)
-        .filter(|email| email.contains('@'))
-        .map(str::to_lowercase)
-        .ok_or_else(|| {
-            ApiError::Validation("the identity provider returned no email address".into())
-        })?;
+    let identity = resolve_identity(&claims, cfg.trust_email)?;
 
-    let user_id = resolve_user(&tenant_db, tenant_id, &claims, &email, &cfg).await?;
+    // The platform control plane only links pre-existing operator accounts:
+    // a tenant IdP must never auto-provision a platform administrator.
+    let platform_slug = std::env::var("PLATFORM_TENANT_SLUG").unwrap_or_else(|_| "platform".into());
+    let auto_provision = cfg.auto_provision && tenant_slug != platform_slug;
+
+    let user_id = resolve_sso_user(
+        &tenant_db,
+        tenant_id,
+        &SsoIdentity {
+            subject: Some(&identity.subject),
+            email: &identity.email,
+            email_verified: identity.email_verified,
+            full_name: identity.full_name.as_deref(),
+        },
+        &Provisioning {
+            default_role: &cfg.default_role,
+            auto_provision,
+        },
+    )
+    .await?;
     let login = complete_login(&tenant_db, &jwt, &tenant_slug, user_id).await?;
     hand_off(&db, &cfg.frontend_callback, &login, return_to.as_deref()).await
 }
@@ -364,30 +393,82 @@ async fn verify_id_token(
     Ok(data.claims)
 }
 
-/// Links the IdP identity to a tenant account: by subject first, then by
-/// verified email; otherwise provisions one with the configured default role.
-async fn resolve_user(
-    tenant_db: &Db,
-    tenant_id: Uuid,
-    claims: &IdClaims,
-    email: &str,
-    cfg: &SsoConfig,
-) -> ApiResult<Uuid> {
-    resolve_sso_user(
-        tenant_db,
-        tenant_id,
-        &SsoIdentity {
-            subject: Some(&claims.sub),
-            email,
-            email_verified: claims.email_verified == Some(true),
-            full_name: claims.name.as_deref(),
-        },
-        &Provisioning {
-            default_role: &cfg.default_role,
-            auto_provision: cfg.auto_provision,
-        },
-    )
-    .await
+/// Provider-neutral identity extracted from a verified ID token. Owned so its
+/// fields can be borrowed into the database-layer [`SsoIdentity`].
+#[derive(Debug, PartialEq, Eq)]
+struct ResolvedIdentity {
+    /// Stable account-linking key (Entra tenant/object id, otherwise `sub`).
+    subject: String,
+    email: String,
+    email_verified: bool,
+    full_name: Option<String>,
+}
+
+/// Maps verified OIDC claims to the identity used for account linking.
+///
+/// `trust_email` is a deployment-level opt-in for a pinned corporate IdP whose
+/// directory is authoritative for employee addresses (a single-tenant Entra
+/// issuer). It must stay false for a multi-tenant/`common` issuer, where an
+/// external directory could assert an arbitrary email. An explicit
+/// `email_verified: false` is never upgraded, even with `trust_email`.
+fn resolve_identity(claims: &IdClaims, trust_email: bool) -> ApiResult<ResolvedIdentity> {
+    let email = [
+        claims.email.as_deref(),
+        claims.preferred_username.as_deref(),
+        claims.upn.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .find(|value| value.contains('@'))
+    .map(str::to_lowercase)
+    .ok_or_else(|| {
+        ApiError::Validation("the identity provider returned no email address".into())
+    })?;
+
+    let email_verified = match claims.email_verified {
+        Some(false) => false,
+        Some(true) => true,
+        // Entra omits the standard claim; accept its domain-verified claim or
+        // the explicit pinned-directory trust opt-in.
+        None => claims.xms_edov == Some(true) || trust_email,
+    };
+
+    // Entra's oid+tid stay stable if the app registration is recreated, unlike
+    // the app-specific `sub`. Other providers keep linking on `sub` unchanged.
+    let subject = match (
+        claims
+            .oid
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty()),
+        claims
+            .tid
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty()),
+    ) {
+        (Some(oid), Some(tid)) => format!("entra:{tid}:{oid}"),
+        (Some(oid), None) => format!("entra:{oid}"),
+        _ => claims.sub.trim().to_owned(),
+    };
+    if subject.is_empty() {
+        return Err(ApiError::Unauthorized);
+    }
+
+    let full_name = claims
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned);
+
+    Ok(ResolvedIdentity {
+        subject,
+        email,
+        email_verified,
+        full_name,
+    })
 }
 
 #[derive(Deserialize)]
@@ -412,4 +493,130 @@ async fn sso_exchange(
     .map_err(map_db_error)?;
     let payload = payload.ok_or(ApiError::Unauthorized)?;
     Ok(Json(ApiResponse::new(payload)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hrms_common::ApiError;
+
+    fn claims() -> IdClaims {
+        IdClaims {
+            sub: "sub-123".to_owned(),
+            name: Some("Ada Lovelace".to_owned()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn standard_verified_email_is_normalized_with_subject() {
+        let mut c = claims();
+        c.email = Some("  Ada@Example.COM ".to_owned());
+        c.email_verified = Some(true);
+
+        let identity = resolve_identity(&c, false).expect("identity");
+        assert_eq!(identity.email, "ada@example.com");
+        assert!(identity.email_verified);
+        assert_eq!(identity.subject, "sub-123");
+        assert_eq!(identity.full_name.as_deref(), Some("Ada Lovelace"));
+    }
+
+    #[test]
+    fn entra_upn_fallback_is_not_verified_without_trust() {
+        let mut c = claims();
+        c.email = None;
+        c.preferred_username = Some("ada@contoso.com".to_owned());
+        c.oid = Some("oid-1".to_owned());
+        c.tid = Some("tid-1".to_owned());
+
+        let identity = resolve_identity(&c, false).expect("identity");
+        assert_eq!(identity.email, "ada@contoso.com");
+        assert!(
+            !identity.email_verified,
+            "a UPN alone must not count as a verified email"
+        );
+        assert_eq!(identity.subject, "entra:tid-1:oid-1");
+    }
+
+    #[test]
+    fn entra_upn_is_verified_with_explicit_trust() {
+        let mut c = claims();
+        c.preferred_username = Some("ada@contoso.com".to_owned());
+
+        let identity = resolve_identity(&c, true).expect("identity");
+        assert!(identity.email_verified);
+    }
+
+    #[test]
+    fn entra_domain_verified_claim_verifies_without_trust_flag() {
+        let mut c = claims();
+        c.email = Some("ada@contoso.com".to_owned());
+        c.xms_edov = Some(true);
+
+        let identity = resolve_identity(&c, false).expect("identity");
+        assert!(identity.email_verified);
+    }
+
+    #[test]
+    fn explicit_unverified_email_is_never_upgraded_by_trust() {
+        let mut c = claims();
+        c.email = Some("ada@contoso.com".to_owned());
+        c.email_verified = Some(false);
+
+        let identity = resolve_identity(&c, true).expect("identity");
+        assert!(!identity.email_verified);
+    }
+
+    #[test]
+    fn missing_every_email_identifier_is_rejected() {
+        let c = claims();
+        let error = resolve_identity(&c, false).expect_err("no email must fail");
+        assert!(matches!(error, ApiError::Validation(_)));
+    }
+
+    #[test]
+    fn generic_oidc_keeps_subject_even_with_entra_fields_absent() {
+        let mut c = claims();
+        c.email = Some("ada@example.com".to_owned());
+        c.email_verified = Some(true);
+
+        let identity = resolve_identity(&c, false).expect("identity");
+        assert_eq!(identity.subject, "sub-123");
+    }
+
+    #[test]
+    fn entra_object_id_without_tenant_is_still_namespaced() {
+        let mut c = claims();
+        c.email = Some("ada@contoso.com".to_owned());
+        c.oid = Some("oid-only".to_owned());
+
+        let identity = resolve_identity(&c, false).expect("identity");
+        assert_eq!(identity.subject, "entra:oid-only");
+    }
+
+    #[test]
+    fn blank_name_becomes_none_and_blank_subject_is_rejected() {
+        let mut c = claims();
+        c.email = Some("ada@example.com".to_owned());
+        c.email_verified = Some(true);
+        c.name = Some("   ".to_owned());
+        c.sub = "   ".to_owned();
+
+        let error = resolve_identity(&c, false).expect_err("blank subject must fail");
+        assert!(matches!(error, ApiError::Unauthorized));
+
+        c.sub = "sub-123".to_owned();
+        let identity = resolve_identity(&c, false).expect("identity");
+        assert_eq!(identity.full_name, None);
+    }
+
+    #[test]
+    fn standard_email_takes_precedence_over_upn() {
+        let mut c = claims();
+        c.email = Some("primary@example.com".to_owned());
+        c.preferred_username = Some("upn@contoso.com".to_owned());
+
+        let identity = resolve_identity(&c, false).expect("identity");
+        assert_eq!(identity.email, "primary@example.com");
+    }
 }

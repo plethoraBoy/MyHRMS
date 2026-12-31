@@ -32,7 +32,7 @@ function AcceptInviteForm() {
       <div className="flex flex-col items-center gap-4 text-center">
         <p className="text-title-3-semibold text-text-primary">Account created</p>
         <p className="text-body-2-regular text-text-secondary">You can now sign in with your email and the password you set.</p>
-        <Link href="/login" className="text-body-2-medium text-accent-700 hover:underline">
+        <Link href="/login" className="text-body-2-medium text-text-accent hover:underline">
           Go to sign in
         </Link>
       </div>

@@ -143,13 +143,14 @@ pub(super) async fn access_roles(
     let offset = params.page.offset();
     let search = params.search.as_ref().map(|s| format!("%{}%", s));
     let rows = sqlx::query_as::<_, RoleRow>(
-        r#"SELECT name, permissions, is_custom, label, user_count FROM (
+        r#"SELECT name, permissions, is_custom, label, user_count, color FROM (
              SELECT DISTINCT ON (r.name) r.name,
                    ARRAY(SELECT rp.permission_code FROM auth.role_permissions rp
                          WHERE rp.role_id = r.id ORDER BY rp.permission_code) AS permissions,
                    (r.tenant_id IS NOT NULL) AS is_custom,
                    r.label,
-                   (SELECT count(*) FROM auth.user_roles ur WHERE ur.role_id = r.id) AS user_count
+                   (SELECT count(*) FROM auth.user_roles ur WHERE ur.role_id = r.id) AS user_count,
+                   r.color
              FROM auth.roles r
              WHERE (r.tenant_id IS NULL OR r.tenant_id = $1)
                AND ($2::boolean OR r.name <> 'super_admin')
@@ -784,6 +785,23 @@ pub(super) async fn create_access_user(
     ))
 }
 
+fn validate_role_color(color: &Option<String>) -> ApiResult<Option<String>> {
+    match color.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(None),
+        Some(c) => {
+            const ALLOWED: &[&str] = &[
+                "blue", "purple", "orange", "lime", "rose", "yellow", "cyan", "gray", "soft",
+                "neutral",
+            ];
+            if ALLOWED.contains(&c) {
+                Ok(Some(c.to_owned()))
+            } else {
+                Err(ApiError::Validation(format!("invalid role color: {c}")))
+            }
+        }
+    }
+}
+
 pub(super) async fn create_role(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -796,6 +814,7 @@ pub(super) async fn create_role(
     if name.is_empty() || name == "super_admin" {
         return Err(ApiError::Validation("invalid role name".into()));
     }
+    let color = validate_role_color(&body.color)?;
     let exists: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM auth.roles WHERE name = $1 AND tenant_id IS NULL")
             .bind(&name)
@@ -828,20 +847,22 @@ pub(super) async fn create_role(
         }
     }
     let mut tx = db.begin().await.map_err(map_db_error)?;
-    let role_id: Uuid =
-        sqlx::query_scalar("INSERT INTO auth.roles (tenant_id, name) VALUES ($1, $2) RETURNING id")
-            .bind(user.tenant_id())
-            .bind(&name)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|e| match &e {
-                sqlx::Error::Database(db_err)
-                    if db_err.constraint() == Some("roles_tenant_id_name_key") =>
-                {
-                    ApiError::Conflict("a role with this name already exists".into())
-                }
-                _ => map_db_error(e),
-            })?;
+    let role_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO auth.roles (tenant_id, name, color) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(user.tenant_id())
+    .bind(&name)
+    .bind(&color)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(db_err)
+            if db_err.constraint() == Some("roles_tenant_id_name_key") =>
+        {
+            ApiError::Conflict("a role with this name already exists".into())
+        }
+        _ => map_db_error(e),
+    })?;
     for code in &body.permissions {
         sqlx::query(
             "INSERT INTO auth.role_permissions (role_id, permission_code) VALUES ($1, $2) ON CONFLICT DO NOTHING",
@@ -959,6 +980,15 @@ pub(super) async fn update_role(
         sqlx::query("UPDATE auth.roles SET label = $2 WHERE id = $1")
             .bind(role_id)
             .bind(label)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+    }
+    if body.color.is_some() {
+        let color = validate_role_color(&body.color)?;
+        sqlx::query("UPDATE auth.roles SET color = $2 WHERE id = $1")
+            .bind(role_id)
+            .bind(color)
             .execute(&mut *tx)
             .await
             .map_err(map_db_error)?;

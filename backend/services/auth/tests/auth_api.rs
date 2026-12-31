@@ -89,6 +89,14 @@ async fn seed_user(db: &PgPool, tenant: Uuid, email: &str, roles: &[&str]) -> Uu
     user
 }
 
+async fn mfa_is_enabled(db: &PgPool, user: Uuid) -> bool {
+    sqlx::query_scalar("SELECT mfa_enabled FROM auth.users WHERE id = $1")
+        .bind(user)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
 async fn post_json(app: Router, uri: &str, body: Value) -> (StatusCode, Value) {
     send_json(app, "POST", uri, None, Some(body)).await
 }
@@ -268,7 +276,7 @@ async fn audit_requires_permission_and_never_crosses_tenants(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn mfa_login_requires_a_valid_second_factor_and_consumes_recovery_codes(db: PgPool) {
+async fn mfa_login_accepts_password_or_authenticator_code_and_consumes_recovery_codes(db: PgPool) {
     let tenant = seed_tenant(&db, "ABC").await;
     let user = seed_user(&db, tenant, "mfa@ABC.test", &["employee"]).await;
     let token = issue(
@@ -308,32 +316,31 @@ async fn mfa_login_requires_a_valid_second_factor_and_consumes_recovery_codes(db
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    // Password alone is no longer enough.
+    // Option 1: either password OR an authenticator code can sign in.
     let (status, body) = post_json(
         app(db.clone()),
         "/api/v1/auth/login",
         login_body("ABC", "mfa@ABC.test", PASSWORD),
     )
     .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(body["error"]["code"], "MFA_REQUIRED");
+    assert_eq!(status, StatusCode::OK, "{body}");
 
     // Wrong code is rejected.
-    let mut wrong = login_body("ABC", "mfa@ABC.test", PASSWORD);
+    let mut wrong = login_body("ABC", "mfa@ABC.test", "");
     wrong["totp_code"] = "000000".into();
     let (status, _) = post_json(app(db.clone()), "/api/v1/auth/login", wrong).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // Current TOTP succeeds.
-    let mut good = login_body("ABC", "mfa@ABC.test", PASSWORD);
-    good["totp_code"] = hrms_auth::mfa::current_code(&secret, "mfa@ABC.test")
+    // Authenticator code alone succeeds (no password).
+    let mut code_only = login_body("ABC", "mfa@ABC.test", "");
+    code_only["totp_code"] = hrms_auth::mfa::current_code(&secret, "mfa@ABC.test")
         .unwrap()
         .into();
-    let (status, body) = post_json(app(db.clone()), "/api/v1/auth/login", good).await;
+    let (status, body) = post_json(app(db.clone()), "/api/v1/auth/login", code_only).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    // A recovery code works exactly once.
-    let mut recovery_login = login_body("ABC", "mfa@ABC.test", PASSWORD);
+    // A recovery code works exactly once (no password).
+    let mut recovery_login = login_body("ABC", "mfa@ABC.test", "");
     recovery_login["totp_code"] = recovery.clone().into();
     let (status, _) = post_json(
         app(db.clone()),
@@ -344,6 +351,114 @@ async fn mfa_login_requires_a_valid_second_factor_and_consumes_recovery_codes(db
     assert_eq!(status, StatusCode::OK);
     let (status, _) = post_json(app(db), "/api/v1/auth/login", recovery_login).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn mfa_disable_accepts_current_totp_or_password(db: PgPool) {
+    let tenant = seed_tenant(&db, "MFAOFF").await;
+    let user = seed_user(&db, tenant, "off@mfaoff.test", &["employee"]).await;
+    let token = issue(
+        &jwt_config(),
+        user,
+        tenant,
+        vec!["employee".into()],
+        vec![],
+        0,
+        900,
+    )
+    .unwrap();
+
+    // Enroll and activate an authenticator.
+    let (status, enrolled) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/enroll",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{enrolled}");
+    let secret = enrolled["data"]["secret"].as_str().unwrap().to_string();
+    let code = hrms_auth::mfa::current_code(&secret, "off@mfaoff.test").unwrap();
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/activate",
+        Some(&token),
+        Some(serde_json::json!({ "code": code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(mfa_is_enabled(&db, user).await);
+
+    // No confirmation factor at all is a validation error.
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/disable",
+        Some(&token),
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A wrong code is rejected and MFA stays enabled.
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/disable",
+        Some(&token),
+        Some(serde_json::json!({ "code": "000000" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(mfa_is_enabled(&db, user).await);
+
+    // A current TOTP code disables MFA without the password.
+    let code = hrms_auth::mfa::current_code(&secret, "off@mfaoff.test").unwrap();
+    let (status, body) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/disable",
+        Some(&token),
+        Some(serde_json::json!({ "code": code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert!(!mfa_is_enabled(&db, user).await);
+
+    // Re-enroll to cover the password confirmation path as well.
+    let (status, enrolled) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/enroll",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{enrolled}");
+    let secret = enrolled["data"]["secret"].as_str().unwrap().to_string();
+    let code = hrms_auth::mfa::current_code(&secret, "off@mfaoff.test").unwrap();
+    let (status, _) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/activate",
+        Some(&token),
+        Some(serde_json::json!({ "code": code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, body) = send_json(
+        app(db.clone()),
+        "POST",
+        "/api/v1/auth/mfa/disable",
+        Some(&token),
+        Some(serde_json::json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert!(!mfa_is_enabled(&db, user).await);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

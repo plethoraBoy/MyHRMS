@@ -122,6 +122,7 @@ pub(super) struct RoleRow {
     pub is_custom: bool,
     pub label: Option<String>,
     pub user_count: i64,
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,6 +190,9 @@ pub(super) struct CreateRoleRequest {
     pub name: String,
     #[serde(default)]
     pub permissions: Vec<String>,
+    /// Optional semantic chip color key (e.g. "blue", "rose"). Stored as-is.
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -199,6 +203,9 @@ pub(super) struct UpdateRoleRequest {
     /// current label untouched; an empty string clears it back to the code.
     #[serde(default)]
     pub label: Option<String>,
+    /// Optional semantic chip color key. `None` leaves current color unchanged; empty string clears it.
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 #[derive(Serialize, FromRow)]

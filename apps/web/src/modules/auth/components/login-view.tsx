@@ -15,6 +15,7 @@ import { api, ApiError } from "@workspace/api-client/client";
 
 import { useAuth } from "@/stores/auth-store";
 import { apiBaseUrl } from "@/lib/api-base";
+import { ssoEntryState } from "@/modules/auth/lib/sso-entry";
 
 const schema = z.object({
   tenant_slug: z.string().trim().min(1, "Workspace is required"),
@@ -48,18 +49,30 @@ export function LoginView({
     if (token) router.replace(redirectTo);
   }, [token, router, redirectTo]);
 
+  // Step 2: move focus to the code box as soon as it appears so pressing
+  // Enter / typing does not re-submit the still-focused password field empty.
+  useEffect(() => {
+    if (!mfaRequired) return;
+    const t = window.setTimeout(() => {
+      document.querySelector<HTMLInputElement>('input[name="totp_code"]')?.focus();
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [mfaRequired]);
+
   const {
     control,
     handleSubmit,
     watch,
     formState: { errors, isSubmitting },
     setError,
+    setValue,
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: { tenant_slug: defaultWorkspace, email: "", password: "", totp_code: "" },
   });
   const [sso, setSso] = useState<{ enabled: boolean; display_name: string } | null>(null);
   const workspace = watch("tenant_slug");
+  const ssoEntry = ssoEntryState(sso?.enabled ?? false, variant, workspace);
 
   useEffect(() => {
     api
@@ -95,6 +108,19 @@ export function LoginView({
       if (error instanceof ApiError && error.code === "MFA_REQUIRED") {
         setMfaRequired(true);
         setError("root", { message: "This account requires a second factor. Enter your code to continue." });
+        return;
+      }
+      if (mfaRequired) {
+        // The password was already accepted to reach this step, so a 401 here
+        // is the second factor: clear just the code and guide a retry.
+        setValue("totp_code", "");
+        setError("root", {
+          message:
+            "That code was invalid or expired. Enter the current 6-digit code (it refreshes every 30 seconds), or one of your recovery codes.",
+        });
+        window.setTimeout(() => {
+          document.querySelector<HTMLInputElement>('input[name="totp_code"]')?.focus();
+        }, 0);
         return;
       }
       const message =
@@ -239,7 +265,7 @@ export function LoginView({
               </Button>
             </form>
 
-            {sso?.enabled && variant === "tenant" && (
+            {sso && ssoEntry.visible && (
               <div className="mt-6 flex flex-col gap-3">
                 <div className="flex items-center gap-3" aria-hidden>
                   <span className="h-px flex-1 bg-separator-border" />
@@ -250,15 +276,13 @@ export function LoginView({
                   variant="secondary"
                   size="medium"
                   className="w-full"
-                  disabled={!workspace.trim()}
+                  disabled={ssoEntry.disabled}
                   onClick={startSso}
                 >
                   Continue with {sso.display_name}
                 </Button>
-                {!workspace.trim() && (
-                  <p className="text-caption-1-regular text-text-tertiary">
-                    Enter your workspace to use single sign-on.
-                  </p>
+                {ssoEntry.hint && (
+                  <p className="text-caption-1-regular text-text-tertiary">{ssoEntry.hint}</p>
                 )}
               </div>
             )}
