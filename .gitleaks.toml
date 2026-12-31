@@ -6,7 +6,12 @@ title = "MyHRMS gitleaks config"
 
 [allowlist]
 description = "Documented placeholders (.env.example) and test-only credentials"
-paths = ['''^\.env\.example$''']
+paths = [
+  '''^\.env\.example$''',
+  # Throwaway SAML signing keys include_str!'d only by auth SAML unit tests;
+  # they are not used by any running service or deployment.
+  '''backend/services/auth/tests/fixtures/.*\.pem$''',
+]
 regexes = [
   '''replace-with-[A-Za-z0-9-]+''',
   '''change-me-[A-Za-z0-9-]+''',
