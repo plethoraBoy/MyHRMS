@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /**
  * Full HR workflow against the real API and database:
@@ -63,7 +63,7 @@ async function pickDay(page: Page, triggerName: string, day: number) {
   await apply.click({ force: true, timeout: 5_000 }).catch(() => undefined);
 }
 
-async function pickOption(page: Page, dialog: ReturnType<Page["getByRole"]>, trigger: RegExp, option: string) {
+async function pickOption(page: Page, dialog: Locator, trigger: RegExp, option: string) {
   const target = page.getByRole("option", { name: option });
   const triggerButton = dialog.getByRole("button", { name: trigger });
   await triggerButton.waitFor({ state: "visible" });
@@ -110,7 +110,7 @@ function weekdayWindow(): [number, number] {
 test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   test.skip(!ADMIN_PASSWORD, "E2E_ADMIN_PASSWORD is required");
 
-  const companyName = `E2E Corp ${unique}`;
+  const companyName = process.env.E2E_COMPANY_NAME ?? "E2E Corp";
   const employeeEmail = `e2e.employee.${unique}@abc.local`;
   const leaveReason = `E2E trip ${unique}`;
   const [startDay, endDay] = weekdayWindow();
@@ -118,31 +118,17 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   // 1. Administrator signs in.
   await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
 
-  // 2. Create a company and a department.
-  await page.getByRole("button", { name: "Add company" }).click();
-  await page.getByRole("dialog", { name: "Create company" }).getByLabel("Company name").fill(companyName);
-  await page.getByRole("dialog", { name: "Create company" }).getByRole("button", { name: "Create company" }).click();
-  await expect(page.getByText(companyName)).toBeVisible();
-
-  await dismissToasts(page);
-  await page.getByRole("button", { name: "Add department" }).click();
-  const deptDialog = page.getByRole("dialog", { name: "Create department" });
-  await pickOption(page, deptDialog, /Company/, companyName);
-  await deptDialog.getByLabel("Department name").fill("Engineering");
-  await deptDialog.getByLabel("Code").fill(`ENG${unique.slice(-5)}`);
-  await deptDialog.getByRole("button", { name: "Create department" }).click();
-
+  // 2. Company/department are pre-seeded for tenant E2E (Add company UI is platform-only).
   // 3. Create an employee with a login account.
   await dismissToasts(page);
   await page.getByRole("link", { name: "Employees" }).first().click();
   await page.getByRole("button", { name: "Add employee" }).click();
-  const empDialog = page.getByRole("dialog", { name: "Add employee" });
+  const empDialog = page.getByRole("dialog", { name: "Add employee" }).or(page.getByRole("complementary", { name: "Add employee" }));
   await empDialog.getByLabel("Employee number").fill(`E2E-${unique.slice(-6)}`);
   await empDialog.getByLabel("First name").fill("E2E");
   await empDialog.getByLabel("Last name").fill("Employee");
   await empDialog.getByLabel("Designation").fill("QA Engineer");
   await pickDay(page, "Joining date", 1);
-  await pickOption(page, empDialog, /Company/, companyName);
   await pickOption(page, empDialog, /Department/, "Engineering");
   await empDialog.getByLabel("Work email").fill(employeeEmail);
   await empDialog.getByLabel("Temporary password").fill(EMPLOYEE_PASSWORD);
@@ -156,7 +142,7 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   await page.getByRole("link", { name: "Leave" }).first().click();
   await dismissToasts(page);
   await page.getByRole("button", { name: "Apply for leave" }).click();
-  const leaveDialog = page.getByRole("dialog", { name: "Apply for leave" });
+  const leaveDialog = page.getByRole("dialog", { name: "Apply for leave" }).or(page.getByRole("complementary", { name: "Apply for leave" }));
   await pickOption(page, leaveDialog, /Leave type/, "Annual leave");
   await pickDay(page, "Start date", startDay);
   await pickDay(page, "End date", endDay);
@@ -173,7 +159,7 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   const row = page.getByRole("row").filter({ hasText: leaveReason });
   await expect(row).toBeVisible();
   await row.getByRole("button", { name: "Review" }).click();
-  const reviewDialog = page.getByRole("dialog", { name: "Review leave request" });
+  const reviewDialog = page.getByRole("dialog", { name: "Review leave request" }).or(page.getByRole("complementary", { name: "Review leave request" }));
   await reviewDialog.getByLabel("Comment").fill("Approved in E2E");
   await reviewDialog.getByRole("button", { name: "Approve" }).click();
   await expect(reviewDialog).toBeHidden();

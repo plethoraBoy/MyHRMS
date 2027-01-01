@@ -44,12 +44,39 @@ Push-Location (Join-Path $root "backend")
 cargo run -q -p hrms-auth -- bootstrap | Out-Null
 Pop-Location
 
+# Seed minimal org data needed by tenant workflow E2E (company/department).
+$gateway = $env:E2E_GATEWAY_URL
+if ([string]::IsNullOrWhiteSpace($gateway)) { $gateway = "http://localhost:8080" }
+$companyName = "E2E Corp"
+$departmentName = "Engineering"
+$departmentCode = "ENG001"
+try {
+  $loginBody = @{ tenant_slug = $slug; email = $email; password = $password } | ConvertTo-Json
+  $lr = Invoke-RestMethod -Method POST -Uri "$gateway/api/v1/auth/login" -ContentType 'application/json' -Body $loginBody -TimeoutSec 20
+  $token = $lr.data.access_token
+  $headers = @{ Authorization = "Bearer $token" }
+  $companyBody = @{ name=$companyName; country_code="IN"; timezone="Asia/Kolkata"; default_locale="en"; default_currency="INR" } | ConvertTo-Json
+  $cr = Invoke-RestMethod -Method POST -Uri "$gateway/api/v1/organization/companies" -Headers $headers -ContentType 'application/json' -Body $companyBody -TimeoutSec 20
+  $companyId = $cr.data.id
+  $deptBody = @{ company_id=$companyId; name=$departmentName; code=$departmentCode } | ConvertTo-Json
+  Invoke-RestMethod -Method POST -Uri "$gateway/api/v1/organization/departments" -Headers $headers -ContentType 'application/json' -Body $deptBody -TimeoutSec 20 | Out-Null
+  # Best-effort leave type seed (ignore if endpoint/schema differs)
+  try {
+    $leaveBody = @{ name="Annual leave"; code="ANNUAL"; days_per_year=12; carry_forward_days=0; is_paid=$true } | ConvertTo-Json
+    Invoke-RestMethod -Method POST -Uri "$gateway/api/v1/leave/types" -Headers $headers -ContentType 'application/json' -Body $leaveBody -TimeoutSec 20 | Out-Null
+  } catch { }
+} catch {
+  Write-Output "WARN: org seed failed: $($_.Exception.Message)"
+}
+
 $envFile = Join-Path $root ".env.e2e"
 @(
   "E2E_RUN_ID=$runId"
   "E2E_TENANT_SLUG=$slug"
   "E2E_ADMIN_EMAIL=$email"
   "E2E_ADMIN_PASSWORD=$password"
+  "E2E_COMPANY_NAME=$companyName"
+  "E2E_DEPARTMENT_NAME=$departmentName"
   "E2E_BASE_URL=http://localhost:3000"
   "E2E_GATEWAY_URL=http://localhost:8080"
 ) | Set-Content -Path $envFile -Encoding UTF8
