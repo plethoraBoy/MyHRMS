@@ -202,8 +202,8 @@ export interface AttendanceAnalytics {
   weekdayLabels: string[];
 }
 
-const HOUR_START = 8;
-const HOUR_END = 20;
+const HOUR_START = 0;
+const HOUR_END = 24;
 
 export function aggregateAttendance(
   records: AttendanceRecord[],

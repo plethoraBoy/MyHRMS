@@ -546,35 +546,36 @@ export function HeatmapChart({
       }
     >
       <div className="overflow-x-auto pb-1" onMouseLeave={() => setHovered(null)}>
-        <div className="inline-flex min-w-full flex-col gap-1">
-          <div className="flex gap-1 ps-10">
-            {xLabels.map((label) => (
-              <span
-                key={label}
-                className="shrink-0 text-center text-[10px] leading-3 text-text-tertiary"
-                style={{ width: cellSize }}
-              >
-                {label}
-              </span>
-            ))}
-          </div>
+        <div
+          className="grid min-w-[36rem] gap-1 sm:min-w-0"
+          style={{ gridTemplateColumns: `2.25rem repeat(${xLabels.length}, minmax(0, 1fr))` }}
+        >
+          <span aria-hidden />
+          {xLabels.map((label) => (
+            <span
+              key={label}
+              className="text-center text-[10px] leading-3 text-text-tertiary"
+            >
+              {label}
+            </span>
+          ))}
           {yLabels.map((y) => (
-            <div key={y} className="flex items-center gap-1">
-              <span className="w-9 shrink-0 truncate text-end text-[10px] text-text-tertiary">{y}</span>
+            <div key={y} className="contents">
+              <span className="self-center truncate pe-1 text-end text-[10px] text-text-tertiary">{y}</span>
               {xLabels.map((x) => {
                 const cell = lookup.get(`${y}|${x}`);
                 const value = cell?.value ?? 0;
                 return (
                   <button
-                    key={x}
+                    key={`${y}-${x}`}
                     type="button"
                     tabIndex={value > 0 ? 0 : -1}
                     aria-label={`${y} ${x}: ${formatValue(value)}`}
                     onMouseEnter={() => setHovered({ x, y, value })}
                     onFocus={() => setHovered({ x, y, value })}
                     onClick={() => cell && onCellClick?.(cell)}
-                    className="shrink-0 rounded-[3px] outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                    style={{ width: cellSize, height: cellSize, backgroundColor: heatColor(value / max) }}
+                    className="aspect-square w-full rounded-[3px] outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                    style={{ minHeight: Math.max(12, Math.round(cellSize * 0.75)), backgroundColor: heatColor(value / max) }}
                   />
                 );
               })}
