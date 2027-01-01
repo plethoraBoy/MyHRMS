@@ -117,9 +117,7 @@ export function OrganizationPanel() {
         </ul>
       )}
 
-      {isPlatform && (
-      <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.organizationManage}>
-        <div className="flex flex-wrap gap-2 border-t border-separator-border px-5 py-3">
+      <div className="flex flex-wrap gap-2 border-t border-separator-border px-5 py-3">
           <DrawerTrigger isOpen={companyOpen} onOpenChange={setCompanyOpen}>
             <Button variant="secondary" size="small" leadingIcon={RiBuilding2Line}>
               Add company
@@ -204,8 +202,6 @@ export function OrganizationPanel() {
             </Drawer>
           </DrawerTrigger>
         </div>
-      </PermissionGate>
-      )}
     </SectionCard>
   );
 }
