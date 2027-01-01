@@ -293,6 +293,16 @@ pub(super) async fn refresh(
         .split_once('.')
         .ok_or(ApiError::Unauthorized)?;
     let tenant_id: Uuid = tenant_part.parse().map_err(|_| ApiError::Unauthorized)?;
+    let tenant_active: bool =
+        sqlx::query_scalar("SELECT status = 'active' FROM org.tenants WHERE id = $1")
+            .bind(tenant_id)
+            .fetch_optional(&db)
+            .await
+            .map_err(map_db_error)?
+            .unwrap_or(false);
+    if !tenant_active {
+        return Err(ApiError::Unauthorized);
+    }
     let tenant_db = hrms_database::pool_for_tenant(&db, tenant_id, 5).await?;
     super::enforce_ip_allowlist(&tenant_db, tenant_id, &headers).await?;
     let hash = refresh_hash(&body.refresh_token);

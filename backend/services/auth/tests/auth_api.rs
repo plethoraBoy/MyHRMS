@@ -316,31 +316,32 @@ async fn mfa_login_accepts_password_or_authenticator_code_and_consumes_recovery_
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    // Option 1: either password OR an authenticator code can sign in.
+    // Password alone is rejected once MFA is enabled.
     let (status, body) = post_json(
         app(db.clone()),
         "/api/v1/auth/login",
         login_body("ABC", "mfa@ABC.test", PASSWORD),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"]["code"], "MFA_REQUIRED");
 
-    // Wrong code is rejected.
-    let mut wrong = login_body("ABC", "mfa@ABC.test", "");
+    // Wrong MFA code is rejected (password is still required).
+    let mut wrong = login_body("ABC", "mfa@ABC.test", PASSWORD);
     wrong["totp_code"] = "000000".into();
     let (status, _) = post_json(app(db.clone()), "/api/v1/auth/login", wrong).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // Authenticator code alone succeeds (no password).
-    let mut code_only = login_body("ABC", "mfa@ABC.test", "");
-    code_only["totp_code"] = hrms_auth::mfa::current_code(&secret, "mfa@ABC.test")
+    // Correct password + authenticator code succeeds.
+    let mut with_code = login_body("ABC", "mfa@ABC.test", PASSWORD);
+    with_code["totp_code"] = hrms_auth::mfa::current_code(&secret, "mfa@ABC.test")
         .unwrap()
         .into();
-    let (status, body) = post_json(app(db.clone()), "/api/v1/auth/login", code_only).await;
+    let (status, body) = post_json(app(db.clone()), "/api/v1/auth/login", with_code).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    // A recovery code works exactly once (no password).
-    let mut recovery_login = login_body("ABC", "mfa@ABC.test", "");
+    // A recovery code works exactly once (with password).
+    let mut recovery_login = login_body("ABC", "mfa@ABC.test", PASSWORD);
     recovery_login["totp_code"] = recovery.clone().into();
     let (status, _) = post_json(
         app(db.clone()),
