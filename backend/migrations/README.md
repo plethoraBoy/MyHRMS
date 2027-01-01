@@ -21,5 +21,9 @@ every tenant database by `sqlx::migrate!` at service startup.
 The table is a map, not a fixed list: the latest number is always the newest
 migration on disk.
 
+Known numbering gaps (intentional/no missing schema): `0084` (never committed;
+adjacent history jumps 0083→0085) and `0089` (replaced by
+`0090_query_performance_indexes_v2.sql`, which never applied successfully as 0089).
+
 Tenant business tables always carry `tenant_id`; the platform database holds the
 control-plane registry and never a tenant's HR records.

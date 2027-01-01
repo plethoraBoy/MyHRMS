@@ -44,7 +44,10 @@ BEGIN
             -- Roles are cluster-wide: two tenant/test databases migrating at
             -- once can update the same role concurrently. The winning
             -- transaction sets the identical NOBYPASSRLS value, so losing the
-            -- race is safe to ignore; the sub-block keeps this tx usable.
+            -- race (deadlock/lock contention) is safe to ignore; the
+            -- sub-block keeps this tx usable.
+            WHEN SQLSTATE '40P01' THEN NULL; -- deadlock_detected
+            WHEN SQLSTATE '42501' THEN NULL; -- insufficient_privilege (non-superuser admin)
             WHEN SQLSTATE 'XX000' THEN NULL;
         END;
     END LOOP;
