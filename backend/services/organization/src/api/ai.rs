@@ -657,16 +657,30 @@ pub(super) async fn document_intelligence(
     require(&user, "ai.use")?;
     let _settings = ai_gate(&db, &user).await?;
     require(&user, "documents.view")?;
-    let (name, category, text): (String, String, String) = sqlx::query_as(
-        r#"SELECT name, category, text_content FROM org.documents
+    let (name, category, text, owner_employee_id): (String, String, String, Option<Uuid>) =
+        sqlx::query_as(
+            r#"SELECT name, category, text_content, owner_employee_id FROM org.documents
            WHERE id = $1 AND tenant_id = $2"#,
-    )
-    .bind(body.document_id)
-    .bind(user.tenant_id())
-    .fetch_optional(&db)
-    .await
-    .map_err(map_db_error)?
-    .ok_or(ApiError::NotFound)?;
+        )
+        .bind(body.document_id)
+        .bind(user.tenant_id())
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?
+        .ok_or(ApiError::NotFound)?;
+    if !user.has("documents.manage") && category != "policy" {
+        let mine: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2",
+        )
+        .bind(user.user_id())
+        .bind(user.tenant_id())
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?;
+        if mine.is_none() || mine != owner_employee_id {
+            return Err(ApiError::NotFound);
+        }
+    }
 
     let words: Vec<String> = text
         .to_lowercase()
@@ -1397,15 +1411,28 @@ pub(super) async fn document_classify(
     require(&user, "ai.use")?;
     require(&user, "documents.view")?;
     let _settings = ai_gate(&db, &user).await?;
-    let row: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT name, category, text_content FROM org.documents WHERE id = $1 AND tenant_id = $2",
+    let row: Option<(String, String, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT name, category, text_content, owner_employee_id FROM org.documents WHERE id = $1 AND tenant_id = $2",
     )
     .bind(body.document_id)
     .bind(user.tenant_id())
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    let (name, current, text) = row.ok_or(ApiError::NotFound)?;
+    let (name, current, text, owner_employee_id) = row.ok_or(ApiError::NotFound)?;
+    if !user.has("documents.manage") && current != "policy" {
+        let mine: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2",
+        )
+        .bind(user.user_id())
+        .bind(user.tenant_id())
+        .fetch_optional(&db)
+        .await
+        .map_err(map_db_error)?;
+        if mine.is_none() || mine != owner_employee_id {
+            return Err(ApiError::NotFound);
+        }
+    }
     let haystack = format!("{name} {text}").to_lowercase();
     let categories: &[(&str, &[&str])] = &[
         (
