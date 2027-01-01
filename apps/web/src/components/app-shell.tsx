@@ -252,7 +252,7 @@ function NotificationBell() {
       {count > 0 && (
         <span
           aria-hidden
-          className="pointer-events-none absolute -end-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-text-primary px-1 text-[10px] leading-4 font-semibold text-background-primary-default ring-2 ring-background-full"
+          className="pointer-events-none absolute -end-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-text-primary px-1 text-caption leading-4 font-semibold text-background-primary-default ring-2 ring-background-full"
         >
           {count > 9 ? "9+" : count}
         </span>

@@ -82,6 +82,47 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 
 /* ---------------------------------------------------------------------------
+ * Typography base + semantic component classes
+ * ------------------------------------------------------------------------ */
+@layer base {
+  body {
+    font-feature-settings: "ss01", "cv11";
+  }
+
+  h1 { font-size: var(--text-h1); line-height: var(--text-h1--line-height); letter-spacing: var(--text-h1--letter-spacing); font-weight: var(--text-h1--font-weight); text-wrap: balance; }
+  h2 { font-size: var(--text-h2); line-height: var(--text-h2--line-height); letter-spacing: var(--text-h2--letter-spacing); font-weight: var(--text-h2--font-weight); text-wrap: balance; }
+  h3 { font-size: var(--text-h3); line-height: var(--text-h3--line-height); letter-spacing: var(--text-h3--letter-spacing); font-weight: var(--text-h3--font-weight); }
+
+  button { font-size: var(--text-label); line-height: var(--text-label--line-height); font-weight: var(--text-label--font-weight); }
+  input, select, textarea { font-size: var(--text-body); line-height: var(--text-body--line-height); font-weight: var(--text-body--font-weight); }
+
+  table, .tabular, .num { font-variant-numeric: tabular-nums; }
+  code, kbd, pre, samp { font-family: var(--font-mono); font-size: var(--text-code); line-height: var(--text-code--line-height); }
+}
+
+@layer components {
+  .page-title { font-size: var(--text-h1); line-height: var(--text-h1--line-height); letter-spacing: var(--text-h1--letter-spacing); font-weight: var(--text-h1--font-weight); color: var(--color-text-primary); text-wrap: balance; }
+  .page-subtitle { font-size: var(--text-body); line-height: var(--text-body--line-height); font-weight: 400; color: var(--color-text-secondary); }
+  .section-title { font-size: var(--text-h2); line-height: var(--text-h2--line-height); letter-spacing: var(--text-h2--letter-spacing); font-weight: var(--text-h2--font-weight); color: var(--color-text-primary); text-wrap: balance; }
+  .card-title { font-size: var(--text-h3); line-height: var(--text-h3--line-height); letter-spacing: var(--text-h3--letter-spacing); font-weight: var(--text-h3--font-weight); color: var(--color-text-primary); }
+  .muted { color: var(--color-text-secondary); }
+  .field-label { font-size: var(--text-label); line-height: var(--text-label--line-height); font-weight: 500; color: var(--color-text-primary); }
+  .field-help { font-size: var(--text-caption); line-height: var(--text-caption--line-height); font-weight: 400; color: var(--color-text-secondary); }
+  .field-error { font-size: var(--text-caption); line-height: var(--text-caption--line-height); font-weight: 500; color: var(--color-text-error-primary); }
+  .btn { font-size: var(--text-label); line-height: var(--text-label--line-height); font-weight: 500; }
+  .nav-item { font-size: var(--text-small); line-height: var(--text-small--line-height); font-weight: 500; }
+  .nav-item-active { font-size: var(--text-small); line-height: var(--text-small--line-height); font-weight: 600; }
+  .table-head { font-size: var(--text-caption); line-height: var(--text-caption--line-height); font-weight: 500; letter-spacing: 0.02em; color: var(--color-text-secondary); }
+  .table-cell { font-size: var(--text-body); line-height: var(--text-body--line-height); font-weight: 400; color: var(--color-text-primary); }
+  .table-num { font-size: var(--text-body); line-height: var(--text-body--line-height); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .badge { font-size: var(--text-caption); line-height: var(--text-caption--line-height); font-weight: 500; }
+  .stat-value { font-size: var(--text-h1); line-height: var(--text-h1--line-height); letter-spacing: var(--text-h1--letter-spacing); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
+  .stat-label { font-size: var(--text-caption); line-height: var(--text-caption--line-height); font-weight: 500; color: var(--color-text-secondary); }
+  .alert-title { font-size: var(--text-body); line-height: var(--text-body--line-height); font-weight: 600; color: var(--color-text-primary); }
+  .alert-body { font-size: var(--text-small); line-height: var(--text-small--line-height); font-weight: 400; color: var(--color-text-secondary); }
+}
+
+/* ---------------------------------------------------------------------------
  * Dark elevation
  *
  * Tailwind expands shadow utilities into `--tw-shadow` at build time. These

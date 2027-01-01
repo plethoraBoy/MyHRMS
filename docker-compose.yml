@@ -1,13 +1,25 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-rust-service-defaults: &rust-service-defaults
+  restart: unless-stopped
+  mem_limit: 512m
+  cpus: "1.00"
+  logging: *default-logging
+
 services:
   postgres:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    command: ["postgres", "-c", "max_connections=300"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-hrms}
       POSTGRES_USER: ${POSTGRES_USER:-hrms}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-in-local-dev}
-    ports:
-      # Localhost only: the dev password is public in .env.example.
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    expose:
+      - "5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./backend/migrations:/migrations:ro
@@ -16,27 +28,43 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: "1.00"
+    logging: *default-logging
 
   redis:
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
-    ports:
-      - "127.0.0.1:6379:6379"
+    expose:
+      - "6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.50"
+    logging: *default-logging
 
   # Malware scanning for document uploads (ClamAV INSTREAM on 3310).
   # Mandatory in production: work-management refuses to start without it
-  # (APP_ENV=production). Internal network only — no host port.
+  # (APP_ENV=production). Internal network only - no host port.
   clamav:
-    image: clamav/clamav:1.4@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
+    image: clamav/clamav:1.4.3
+    expose:
+      - "3310"
+    volumes:
+      - clamav_data:/var/lib/clamav
     healthcheck:
       test: ["CMD-SHELL", "pidof clamd >/dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 20
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: "1.00"
+    logging: *default-logging
 
   # Deployables (8 incl. gateway): gateway, auth (identity-access),
   # organization (platform control plane), people-workforce,
@@ -46,7 +74,9 @@ services:
   # projects, servicedesk, notification, connect) are internal modules
   # of the merged binaries; their public routes are unchanged.
 
+
   auth:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/auth/Dockerfile }
     env_file: .env
     environment:
@@ -54,9 +84,16 @@ services:
       BIND_ADDR: ${AUTH_ADDR:-0.0.0.0:8081}
     depends_on:
       postgres: { condition: service_healthy }
-    ports: ["8081:8081"]
+    expose: ["8081"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   organization:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/organization/Dockerfile }
     env_file: .env
     environment:
@@ -71,9 +108,16 @@ services:
       - /run/kiri/docker.sock:/run/kiri/docker.sock
     depends_on:
       postgres: { condition: service_healthy }
-    ports: ["8082:8082"]
+    expose: ["8082"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8082/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   people-workforce:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/people-workforce/Dockerfile }
     env_file: .env
     environment:
@@ -85,11 +129,16 @@ services:
       LEAVE_URL: http://people-workforce:8083
     depends_on:
       postgres: { condition: service_healthy }
-      auth: { condition: service_started }
-      organization: { condition: service_started }
-    ports: ["8083:8083"]
+    expose: ["8083"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   talent-hiring:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/talent-hiring/Dockerfile }
     env_file: .env
     environment:
@@ -98,10 +147,16 @@ services:
       EMPLOYEE_URL: http://people-workforce:8083
     depends_on:
       postgres: { condition: service_healthy }
-      people-workforce: { condition: service_started }
-    ports: ["8088:8088"]
+    expose: ["8088"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8088/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   finance-payroll:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/finance-payroll/Dockerfile }
     env_file: .env
     environment:
@@ -110,10 +165,16 @@ services:
       EMPLOYEE_URL: http://people-workforce:8083
     depends_on:
       postgres: { condition: service_healthy }
-      people-workforce: { condition: service_started }
-    ports: ["8087:8087"]
+    expose: ["8087"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8087/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   work-management:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/work-management/Dockerfile }
     env_file: .env
     environment:
@@ -124,13 +185,19 @@ services:
       CLAMAV_PORT: ${CLAMAV_PORT:-3310}
     depends_on:
       postgres: { condition: service_healthy }
-      people-workforce: { condition: service_started }
       # Started, not healthy: first-boot database downloads can take
       # minutes; scans fail closed (503) until clamd answers.
       clamav: { condition: service_started }
-    ports: ["8094:8094"]
+    expose: ["8094"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8094/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   communications:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/communications/Dockerfile }
     env_file: .env
     environment:
@@ -138,9 +205,16 @@ services:
       BIND_ADDR: ${COMMS_ADDR:-0.0.0.0:8085}
     depends_on:
       postgres: { condition: service_healthy }
-    ports: ["8085:8085"]
+    expose: ["8085"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8085/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   school-core:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/school-core/Dockerfile }
     env_file: .env
     environment:
@@ -148,9 +222,16 @@ services:
       BIND_ADDR: ${SCHOOL_CORE_ADDR:-0.0.0.0:8095}
     depends_on:
       postgres: { condition: service_healthy }
-    ports: ["8095:8095"]
+    expose: ["8095"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8095/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   school-student:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/school-student/Dockerfile }
     env_file: .env
     environment:
@@ -158,9 +239,16 @@ services:
       BIND_ADDR: ${SCHOOL_STUDENT_ADDR:-0.0.0.0:8096}
     depends_on:
       postgres: { condition: service_healthy }
-    ports: ["8096:8096"]
+    expose: ["8096"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8096/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   school-health:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/school-health/Dockerfile }
     env_file: .env
     environment:
@@ -168,9 +256,16 @@ services:
       BIND_ADDR: ${SCHOOL_HEALTH_ADDR:-0.0.0.0:8097}
     depends_on:
       postgres: { condition: service_healthy }
-    ports: ["8097:8097"]
+    expose: ["8097"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8097/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   school-pharmacy:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/school-pharmacy/Dockerfile }
     env_file: .env
     environment:
@@ -178,9 +273,16 @@ services:
       BIND_ADDR: ${SCHOOL_PHARMACY_ADDR:-0.0.0.0:8098}
     depends_on:
       postgres: { condition: service_healthy }
-    ports: ["8098:8098"]
+    expose: ["8098"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8098/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   school-reporting:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/school-reporting/Dockerfile }
     env_file: .env
     environment:
@@ -189,10 +291,16 @@ services:
       ORG_URL: http://organization:8082
     depends_on:
       postgres: { condition: service_healthy }
-      organization: { condition: service_started }
-    ports: ["8099:8099"]
+    expose: ["8099"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8099/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   gateway:
+    <<: *rust-service-defaults
     build: { context: ./backend, dockerfile: services/gateway/Dockerfile }
     env_file: .env
     environment:
@@ -215,19 +323,13 @@ services:
       SCHOOL_REPORTING_URL: http://school-reporting:8099
     depends_on:
       redis: { condition: service_healthy }
-      auth: { condition: service_started }
-      organization: { condition: service_started }
-      people-workforce: { condition: service_started }
-      talent-hiring: { condition: service_started }
-      finance-payroll: { condition: service_started }
-      work-management: { condition: service_started }
-      communications: { condition: service_started }
-      school-core: { condition: service_started }
-      school-student: { condition: service_started }
-      school-health: { condition: service_started }
-      school-pharmacy: { condition: service_started }
-      school-reporting: { condition: service_started }
     ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   # On-demand backup / restore verification (profile: ops). Examples:
   #   docker compose run --rm --profile ops backup backup
@@ -253,3 +355,4 @@ services:
 volumes:
   postgres_data:
   hrms_backups:
+  clamav_data:

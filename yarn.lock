@@ -3243,6 +3243,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"geist@npm:^1.10.0":
+  version: 1.10.0
+  resolution: "geist@npm:1.10.0"
+  peerDependencies:
+    next: ">=13.2.0"
+  peerDependenciesMeta:
+    next:
+      optional: true
+  checksum: 10c0/a9b402b3f7dba364062bf49d6f66cf7f89ea36b1681dd66a7b755b98f4d591494cfec7af5ad4540e16df13260003299bf5ab89f7ea3770a2408ba69006d6520f
+  languageName: node
+  linkType: hard
+
 "generator-function@npm:^2.0.0, generator-function@npm:^2.0.1":
   version: 2.0.1
   resolution: "generator-function@npm:2.0.1"
@@ -5565,6 +5577,7 @@ __metadata:
     "@workspace/ui": "workspace:*"
     eslint: "npm:^9.0.0"
     eslint-config-next: "npm:16.5.1"
+    geist: "npm:^1.10.0"
     motion: "npm:^15.0.3"
     next: "npm:^16.0.0"
     react: "npm:^19.0.0"

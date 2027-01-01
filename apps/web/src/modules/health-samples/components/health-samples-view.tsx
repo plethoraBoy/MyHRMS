@@ -409,7 +409,7 @@ function GradientCards() {
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-linear-to-br from-text-white/25 via-transparent to-transparent"
         />
-        <p className="text-[9px] font-medium tracking-wide text-text-white/90">Superpower Score</p>
+        <p className="text-caption font-medium tracking-wide text-text-white/90">Superpower Score</p>
         <div className="flex flex-1 items-center justify-center">
           <DotNumber value="70" height={86} />
         </div>
@@ -434,7 +434,7 @@ function GradientCards() {
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-linear-to-br from-text-white/25 via-transparent to-transparent"
         />
-        <p className="text-[9px] font-medium tracking-wide text-text-white/90">Biological age</p>
+        <p className="text-caption font-medium tracking-wide text-text-white/90">Biological age</p>
         <div className="flex flex-1 items-center justify-center">
           <DotNumber value="25" height={72} />
         </div>
@@ -587,7 +587,7 @@ export function HealthSamplesView() {
 
       {/* Top bar */}
       <header className="relative flex items-center justify-between">
-        <span className="text-[15px] font-semibold lowercase tracking-[-0.03em] text-text-primary">superpower</span>
+        <span className="text-body-lg font-semibold lowercase tracking-[-0.03em] text-text-primary">superpower</span>
         <div className="flex items-center gap-2">
           <RoundIconButton label="Cart" icon={CartIcon} onClick={() => toast.success("Your cart is empty.")} />
           <RoundIconButton label="Account" icon={AccountIcon} />
@@ -606,7 +606,7 @@ export function HealthSamplesView() {
                 aria-selected={tab === key}
                 onClick={() => setTab(key)}
                 className={cx(
-                  "text-[24px] font-medium capitalize leading-8 tracking-[-0.02em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                  "text-h2 font-medium capitalize leading-8 tracking-[-0.02em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring",
                   tab === key ? "text-text-primary" : "text-text-tertiary hover:text-text-secondary",
                 )}
               >
@@ -647,7 +647,7 @@ export function HealthSamplesView() {
           </span>
 
           <div className={cx("rounded-[18px] p-3.5", GLASS)}>
-            <p className="text-[11px] font-semibold text-text-primary">Free Premium Subscription</p>
+            <p className="text-caption font-semibold text-text-primary">Free Premium Subscription</p>
             <p className="mt-1 text-[9px] leading-3.5 text-text-tertiary">
               Get even better understanding of your health data.
             </p>
@@ -670,7 +670,7 @@ export function HealthSamplesView() {
         {/* Centre column */}
         <div className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-            <h1 className="min-w-0 text-[28px] font-medium leading-9 tracking-[-0.02em] text-text-primary sm:text-[30px]">
+            <h1 className="min-w-0 text-h1 font-medium leading-9 tracking-[-0.02em] text-text-primary sm:text-display">
               {PATIENT_NAME}
             </h1>
             <StatRow />
@@ -795,7 +795,7 @@ export function HealthSamplesView() {
                 <span className="absolute inset-2.5 rounded-full border border-transparent border-b-text-white/50" />
                 <span className="size-6 rounded-full bg-[radial-gradient(circle_at_35%_30%,var(--color-health-cream),var(--color-health-yellow)_45%,var(--color-health-pink))] shadow-[0_0_18px_rgb(255_255_255/0.45)]" />
               </div>
-              <div className="mt-2 flex items-center justify-center gap-0.5 text-[6px] tracking-[0.24em] text-text-white/70" aria-hidden>
+              <div className="mt-2 flex items-center justify-center gap-0.5 text-caption tracking-[0.24em] text-text-white/70" aria-hidden>
                 <span>(((</span>
                 <span className="tracking-normal">●</span>
                 <span>)))</span>

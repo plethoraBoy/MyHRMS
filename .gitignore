@@ -34,3 +34,8 @@ backups/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# E2E disposable credentials/artifacts
+.env.e2e
+.env.e2e.*
+

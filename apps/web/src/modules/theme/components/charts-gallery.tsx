@@ -77,7 +77,7 @@ const contributions = Array.from({ length: 182 }, (_, index) => {
   };
 });
 
-const hours = ["08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"];
+const hours = Array.from({ length: 24 }, (_, i) => `${i}`.padStart(2, "0"));
 const dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const punchMatrix = dayLabels.flatMap((day, row) =>
   hours.map((hour, column) => ({

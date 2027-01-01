@@ -18,9 +18,9 @@ export function PageHeader({ title, description, eyebrow, actions, className }: 
   return (
     <div className={cx("flex flex-wrap items-end justify-between gap-4", className)}>
       <div className="min-w-0">
-        {eyebrow && <p className="text-caption-1-semibold text-text-tertiary">{eyebrow}</p>}
-        <h1 className="mt-1 text-display-4-medium text-text-primary">{title}</h1>
-        {description && <p className="mt-1 max-w-2xl text-body-regular text-text-secondary">{description}</p>}
+        {eyebrow && <p className="text-overline text-text-tertiary">{eyebrow}</p>}
+        <h1 className="page-title mt-1">{title}</h1>
+        {description && <p className="page-subtitle mt-1 max-w-2xl">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>

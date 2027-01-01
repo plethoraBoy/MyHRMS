@@ -208,6 +208,11 @@ function TenantOverview() {
       />
 
       {canManageOrg && <SetupProgressCard />}
+      {canManageOrg && (
+        <div id="organization">
+          <OrganizationPanel />
+        </div>
+      )}
 
       {stats.length > 0 && ((employees.isLoading || leave.isLoading || (!canViewWorkforce && (leaveBalances.isLoading || attendanceSummary.isLoading || payslips.isLoading))) ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

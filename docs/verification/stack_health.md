@@ -1,0 +1,27 @@
+﻿# Stack health
+
+Captured: 2027-01-01 (local docker compose)
+
+| service | state | health | note |
+|---|---|---|---|
+| postgres | Up | healthy |  |
+| redis | Up | healthy |  |
+| clamav | Up | healthy |  |
+| auth | Up | healthy |  |
+| organization | Up | healthy |  |
+| people-workforce | Up | healthy |  |
+| communications | Up | healthy |  |
+| finance-payroll | Up | healthy |  |
+| talent-hiring | Up | healthy |  |
+| work-management | Up | healthy |  |
+| school-core | Up | healthy |  |
+| school-student | Up | healthy |  |
+| school-health | Up | healthy |  |
+| school-pharmacy | Up | healthy |  |
+| school-reporting | Up | healthy |  |
+| gateway | Up | healthy |  |
+
+## Cleanup
+- Disposable E2E tenant created this session (slug=e2ee2e20270101144853e69b, name E2E e2e-20270101144853-e69b73) was deleted from dmin_hrms using FK-safe SQL (auth.refresh_tokens/user_roles/users, org.tenant_settings, org.tenants) with SET LOCAL hrms.allow_destructive = 'on'. Verified: 0 rows remain for that slug/name.
+- Pre-existing local tenant e2elocal (MyHRMS E2E Local) was **not** touched.
+- .env.e2e (git-ignored) was removed after teardown.
