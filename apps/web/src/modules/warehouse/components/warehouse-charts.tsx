@@ -1,11 +1,9 @@
 "use client";
 
-import { Button } from "@workspace/ui/components/base/buttons/button";
 import { cx } from "@workspace/ui/utils/cx";
 import { RiBarChartLine, RiLineChartLine } from "@/lib/icons";
 
 import { PICKED_ORDER_POINTS, WORKLOAD_BARS } from "./warehouse-data";
-import { RiArrowUpRightLine } from "./warehouse-icons";
 
 function MetricChip() {
   return (
@@ -39,13 +37,13 @@ function ProgressMeter({ label, value, className }: { label: string; value: numb
   );
 }
 
-function CardHeader({ title, icon: Icon }: { title: string; icon: typeof RiBarChartLine }) {
+function CardHeader({ title }: { title: string; icon?: typeof RiBarChartLine }) {
   return (
     <header className="flex items-center justify-between gap-3">
       <h2 className="text-body-2-medium text-text-primary">{title}</h2>
       <div className="flex items-center gap-1">
-        <Button variant="secondary" size="xs" iconOnly leadingIcon={Icon} aria-label={`${title} chart options`} />
-        <Button variant="secondary" size="xs" iconOnly leadingIcon={RiArrowUpRightLine} aria-label={`Open ${title}`} />
+        
+        
       </div>
     </header>
   );

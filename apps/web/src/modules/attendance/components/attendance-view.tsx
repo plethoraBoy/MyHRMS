@@ -72,6 +72,11 @@ export function AttendanceView() {
   const user = useAuth((state) => state.user);
   const queryClient = useQueryClient();
   const today = useAttendanceToday();
+  // The attendance API answers 422 when the signed-in account has no
+  // linked employee record (pure admins). That is not a load failure —
+  // render the plain not-checked-in state instead of an error + retry
+  // that can never succeed. Genuine failures still show the error block.
+  const todayUnavailable = today.isError && today.error instanceof ApiError && today.error.status === 422;
   const month = new Date().toISOString().slice(0, 7);
   const summary = useAttendanceSummary({ month });
   const corrections = useCorrections({ page: 1, per_page: 50 });
@@ -252,14 +257,14 @@ export function AttendanceView() {
                   <Skeleton shape="text" className="w-2/3" />
                   <Skeleton shape="text" className="w-1/2" />
                 </div>
-              ) : today.isError ? (
+              ) : today.isError && !todayUnavailable ? (
                 <>
                   <p className="text-body-medium text-text-primary">Could not load today’s record</p>
                   <Button variant="secondary" size="small" className="mt-2" onClick={() => today.refetch()}>
                     Try again
                   </Button>
                 </>
-              ) : record ? (
+              ) : record && !todayUnavailable ? (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-body-medium text-text-primary">

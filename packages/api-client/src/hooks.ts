@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api } from "./client";
+import { api, ApiError } from "./client";
 
 export function useCompanies() {
   return useQuery({ queryKey: ["companies"], queryFn: () => api.companies() });
@@ -99,7 +99,13 @@ export function useMfaStatus() {
 }
 
 export function useAttendanceToday() {
-  return useQuery({ queryKey: ["attendance", "today"], queryFn: () => api.attendanceToday() });
+  return useQuery({
+    queryKey: ["attendance", "today"],
+    queryFn: () => api.attendanceToday(),
+    // 422 = no employee record linked to this account: retrying cannot
+    // change that, so surface it once instead of hammering the API.
+    retry: (count, error) => !(error instanceof ApiError && error.status === 422) && count < 2,
+  });
 }
 
 export function useAttendanceSummary(params: { month?: string; employee_id?: string } = {}, enabled = true) {
@@ -209,7 +215,13 @@ export function usePerformanceCycles() {
 }
 
 export function usePerformanceMe() {
-  return useQuery({ queryKey: ["performance", "me"], queryFn: () => api.performanceMe() });
+  return useQuery({
+    queryKey: ["performance", "me"],
+    queryFn: () => api.performanceMe(),
+    // 422 = no employee record linked to this account (pure admins);
+    // the value is undefined in that case, so never retry it.
+    retry: (count, error) => !(error instanceof ApiError && error.status === 422) && count < 2,
+  });
 }
 
 export function useGoals(params: { cycle_id?: string; employee_id?: string; page?: number; per_page?: number } = {}) {

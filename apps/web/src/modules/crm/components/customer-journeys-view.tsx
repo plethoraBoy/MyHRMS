@@ -13,6 +13,7 @@
  */
 
 import { ListCard, ListRow } from "@workspace/ui/components/patterns/list-card";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 // ---------------------------------------------------------------------------
 // Palette
@@ -125,17 +126,6 @@ const Alert = ({ className }: IconProps) => (
   <Ico className={className}>
     <path d="M10.3 4 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 4a2 2 0 0 0-3.4 0Z" />
     <path d="M12 9v4M12 17h.01" />
-  </Ico>
-);
-const Moon = ({ className }: IconProps) => (
-  <Ico className={className}>
-    <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />
-  </Ico>
-);
-const Sun = ({ className }: IconProps) => (
-  <Ico className={className}>
-    <circle cx="12" cy="12" r="4" />
-    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
   </Ico>
 );
 const Check = ({ className }: IconProps) => (
@@ -344,7 +334,7 @@ function NewTasksColumn() {
       <div className="relative">
         <ArrowCurve className="absolute -left-7 top-8 h-12 w-8" />
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="flex min-h-24 items-center rounded-[22px] bg-text-primary p-4 text-text-white">
+          <div className="flex min-h-24 items-center rounded-[22px] bg-background-inverse-default p-4 text-text-inverse">
             <p className="text-body-2-medium">Request Processing</p>
           </div>
           {NEW_TASKS.map((task) => (
@@ -377,15 +367,6 @@ function Gauge({ value, label, color }: { value: number; label: string; color: s
   );
 }
 
-/** Real theme toggle (same storage key the root layout reads pre-paint). */
-function setTheme(dark: boolean) {
-  document.documentElement.classList.toggle("dark", dark);
-  try {
-    localStorage.setItem("myhrms-theme", dark ? "dark" : "light");
-  } catch {
-    // Storage may be unavailable (private mode); the toggle still applies.
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Main view
@@ -395,6 +376,7 @@ export function CustomerJourneysView() {
     <div
       className="min-h-full w-full bg-background-full pb-10 text-text-primary"
     >
+      <p role="note" className="mx-8 mt-5 rounded-full border border-border-button-default bg-background-primary-default px-4 py-2 text-body-2-regular text-text-secondary">Demo surface — illustrative reference content only. No CRM backend is connected yet.</p>
       {/* Top bar */}
       <header className="flex flex-wrap items-center gap-6 px-8 pt-7">
         <a href="/crm" className="flex items-center gap-2 text-text-primary">
@@ -408,7 +390,7 @@ export function CustomerJourneysView() {
               type="button"
               aria-current={item === "Cases" ? "page" : undefined}
               className={`rounded-full px-4 py-2 text-body-2-regular transition-colors ${
-                item === "Cases" ? "bg-text-primary font-medium text-text-white" : "text-text-secondary hover:bg-background-primary-default"
+                item === "Cases" ? "bg-background-inverse-default font-medium text-text-inverse" : "text-text-secondary hover:bg-background-primary-default"
               }`}
             >
               {item}
@@ -451,17 +433,7 @@ export function CustomerJourneysView() {
             </RoundButton>
           ))}
           <div className="mt-auto flex flex-col items-center gap-2 pt-6">
-            <RoundButton label="Light mode" light onClick={() => setTheme(false)}>
-              <Moon className="size-4.5" />
-            </RoundButton>
-            <button
-              type="button"
-              aria-label="Dark mode"
-              onClick={() => setTheme(true)}
-              className="flex size-10 items-center justify-center rounded-full bg-text-primary text-text-white"
-            >
-              <Sun className="size-4.5" />
-            </button>
+            <ThemeToggle />
           </div>
         </aside>
 

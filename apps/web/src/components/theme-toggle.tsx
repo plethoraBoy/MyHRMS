@@ -32,13 +32,20 @@ function applyTheme(theme: Theme) {
  * The root layout applies the class before paint, so there is no flash.
  */
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>("light");
+  // The root layout script has already applied the correct class pre-paint;
+  // seed state from it so the label never flashes the wrong mode.
+  const [theme, setTheme] = useState<Theme>(() =>
+    typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light",
+  );
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const current = readTheme();
     setTheme(current);
-    applyTheme(current);
+    // Persist only an explicit preference; an unset value means "follow the
+    // OS", and writing it on mount would freeze that first value forever.
+    const stored = localStorage.getItem(THEME_KEY) ?? localStorage.getItem(LEGACY_THEME_KEY);
+    if (stored === "dark" || stored === "light") applyTheme(current);
   }, []);
 
   const toggle = useCallback(async () => {

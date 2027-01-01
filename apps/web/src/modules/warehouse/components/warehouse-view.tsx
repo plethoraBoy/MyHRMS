@@ -20,7 +20,7 @@ import { PickedOrdersCard, WorkloadCard } from "./warehouse-charts";
 import { WarehouseFloorMap } from "./warehouse-map";
 import { RiBookmarkLine } from "./warehouse-icons";
 
-/** The warehouse console is a Dorcas-specific surface. */
+/** The warehouse console is a Dorcas-specific DEMO surface: no warehouse backend exists yet, so every figure is illustrative sample data. */
 const WAREHOUSE_TENANT_SLUG = "dorcas";
 
 function MiniBars({ bars, tone }: { bars: number[]; tone: "green" | "red" }) {
@@ -121,7 +121,7 @@ function WarehouseHeader({ floor, onFloor }: { floor: Floor; onFloor: (floor: Fl
           leadingIcon={RiBookmarkLine}
           aria-label={bookmarked ? "Remove warehouse bookmark" : "Bookmark warehouse"}
           aria-pressed={bookmarked}
-          className={bookmarked ? "border-accent-500 bg-accent-500 text-text-white hover:bg-accent-600" : undefined}
+          className={bookmarked ? "border-accent-800 bg-accent-800 text-text-on-accent hover:bg-accent-700" : undefined}
           onClick={() => setBookmarked((value) => !value)}
         />
       </div>
@@ -137,6 +137,7 @@ export function WarehouseView() {
 
   return (
     <div className="relative flex min-h-[calc(100dvh-9rem)] flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default p-3 sm:p-4">
+      <p role="note" className="mb-3 rounded-full border border-border-button-default bg-background-secondary-default px-4 py-2 text-body-2-regular text-text-secondary">Demo surface — illustrative sample data only. No warehouse backend is connected yet.</p>
       <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-4">
         <WarehouseHeader floor={floor} onFloor={setFloor} />
 

@@ -88,7 +88,7 @@ function SliderBase<T extends SliderValue>({
                     className={cx(
                       "absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full",
                       "bg-linear-to-r from-accent-500 to-accent-600",
-                      "shadow-[inset_0_1px_0_rgb(255_255_255/0.24),0_1px_2px_rgb(4_80_226/0.16)]",
+                      "shadow-slider-fill",
                     )}
                     style={{
                       insetInlineStart: `${startPercent * 100}%`,

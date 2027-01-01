@@ -538,7 +538,7 @@ export function HealthSamplesView() {
         date: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
       },
     ]);
-    toast.success("Record uploaded.");
+    toast.success("Record added on this device (demo — not uploaded to a server).");
   };
 
   const recordColumns: DataTableColumn<(typeof records)[number]>[] = [
@@ -563,6 +563,7 @@ export function HealthSamplesView() {
 
   return (
     <div className="relative overflow-hidden rounded-[28px] border border-border-button-default bg-background-secondary-default p-5 sm:p-6 xl:p-8">
+      <p role="note" className="relative mb-4 rounded-full border border-border-button-default bg-background-primary-default px-4 py-2 text-body-2-regular text-text-secondary">Demo surface — illustrative sample data only. Uploads stay on this device; no health-samples backend is connected yet.</p>
       {/* Ambient colour the glass surfaces pick up */}
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <span className="absolute -left-24 -top-24 size-[480px] rounded-full bg-health-green/30 blur-[110px]" />

@@ -11,9 +11,7 @@ import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@
 import { Select, SelectItem } from "@workspace/ui/components/base/select/select";
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { EmptyState } from "@workspace/ui/components/patterns/empty-state";
-import { PermissionGate } from "@workspace/ui/components/patterns/permission-gate";
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
-import { PERMISSIONS } from "@workspace/shared/permissions";
 import { api, ApiError } from "@workspace/api-client/client";
 import { useCompanies, useDepartments } from "@workspace/api-client/hooks";
 

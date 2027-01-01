@@ -44,7 +44,7 @@ const THUMB = [
 const HAIRLINE = "pointer-events-none absolute inset-0 shadow-[inset_0_0_0_1px_rgb(0_0_0/0.06)]";
 
 const CHECKERBOARD =
-  "bg-[repeating-conic-gradient(#e6e6e6_0%_25%,#ffffff_0%_50%)] bg-[length:8px_8px] dark:bg-[repeating-conic-gradient(#3a3a3a_0%_25%,#262626_0%_50%)]";
+  "bg-[repeating-conic-gradient(var(--color-checkerboard-a)_0%_25%,var(--color-checkerboard-b)_0%_50%)] bg-[length:8px_8px]";
 
 interface EditorProps {
   showAlpha?: boolean;

@@ -22,6 +22,7 @@ import { LineChart } from "@workspace/ui/components/application/charts/charts/re
 import { BarList } from "@workspace/ui/components/application/charts/charts/traffic-charts";
 import { chartColor } from "@workspace/ui/components/application/charts/chart-utils";
 import { formatDate } from "@workspace/shared/format";
+import type { OPCase } from "@workspace/shared/types";
 import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
 import { cx } from "@workspace/ui/utils/cx";
 import { api } from "@workspace/api-client/client";
@@ -55,6 +56,11 @@ interface MedicineFlagRow {
   min_threshold: number;
   is_low_stock: boolean;
   expiring_soon: boolean;
+}
+
+interface FrequentVisitorRow {
+  studentId: string;
+  visits: number;
 }
 
 interface CampCompletionRow {
@@ -479,7 +485,7 @@ export function SchoolHealthDashboardView() {
                   id: "case_number",
                   isRowHeader: true,
                   header: "Case",
-                  cell: (row: any) => (
+                  cell: (row) => (
                     <span className="whitespace-nowrap rounded-md border border-border-button-default px-1.5 py-0.5 text-caption-1-medium text-text-secondary">
                       {row.case_number}
                     </span>
@@ -488,7 +494,7 @@ export function SchoolHealthDashboardView() {
                 {
                   id: "patient",
                   header: "Patient",
-                  cell: (row: any) => {
+                  cell: (row) => {
                     const student = studentById.get(row.student_id_ref);
                     const label = student
                       ? `${student.first_name} ${student.last_name}`.trim()
@@ -503,7 +509,7 @@ export function SchoolHealthDashboardView() {
                 {
                   id: "school",
                   header: "School",
-                  cell: (row: any) => {
+                  cell: (row) => {
                     const label = row.institution_id
                       ? (schoolNameById.get(row.institution_id) ?? "–")
                       : "–";
@@ -514,10 +520,10 @@ export function SchoolHealthDashboardView() {
                     );
                   },
                 },
-                { id: "date", header: "Date", cell: (row: any) => formatDate(row.visit_date) },
+                { id: "date", header: "Date", cell: (row) => formatDate(row.visit_date) },
               ]}
               rows={recentOpCases}
-              rowId={(row: any) => row.id}
+              rowId={(row) => row.id}
               empty={<EmptyState title="No OP cases" body="OP visits will appear here." />}
             />
           ) : (
@@ -588,7 +594,7 @@ export function SchoolHealthDashboardView() {
                   id: "student",
                   isRowHeader: true,
                   header: "Student",
-                  cell: (row: any) => {
+                  cell: (row) => {
                     const student = studentById.get(row.studentId);
                     const label = student
                       ? `${student.first_name} ${student.last_name}`.trim()
@@ -603,7 +609,7 @@ export function SchoolHealthDashboardView() {
                 {
                   id: "school",
                   header: "School",
-                  cell: (row: any) => {
+                  cell: (row) => {
                     const student = studentById.get(row.studentId);
                     const label = student?.institution_id
                       ? (schoolNameById.get(student.institution_id) ?? "–")
@@ -618,7 +624,7 @@ export function SchoolHealthDashboardView() {
                 {
                   id: "class",
                   header: "Class",
-                  cell: (row: any) => {
+                  cell: (row) => {
                     const student = studentById.get(row.studentId);
                     const label = student?.class_id
                       ? (classNameById.get(student.class_id) ?? "–")
@@ -633,13 +639,13 @@ export function SchoolHealthDashboardView() {
                 {
                   id: "visits",
                   header: "Visits",
-                  cell: (row: any) => (
+                  cell: (row) => (
                     <span className="tabular-nums text-text-secondary">{row.visits}</span>
                   ),
                 },
               ]}
               rows={frequentVisitors}
-              rowId={(row: any) => row.studentId}
+              rowId={(row) => row.studentId}
               empty={<EmptyState title="No OP visitors yet" />}
             />
           ) : (
@@ -666,23 +672,23 @@ export function SchoolHealthDashboardView() {
               aria-label="Health camp completion"
               isLoading={campReportLoading}
               columns={[
-                { id: "camp", isRowHeader: true, header: "Camp", cell: (row: any) => row.camp_name },
+                { id: "camp", isRowHeader: true, header: "Camp", cell: (row) => row.camp_name },
                 {
                   id: "school",
                   header: "School",
-                  cell: (row: any) => {
+                  cell: (row) => {
                     const institutionId = campById.get(row.camp_id)?.institution_id;
                     return institutionId
                       ? (schoolNameById.get(institutionId) ?? "–")
                       : "–";
                   },
                 },
-                { id: "assessed", header: "Assessed", cell: (row: any) => row.screened },
-                { id: "total", header: "Total", cell: (row: any) => row.total_participants },
+                { id: "assessed", header: "Assessed", cell: (row) => row.screened },
+                { id: "total", header: "Total", cell: (row) => row.total_participants },
                 {
                   id: "completion",
                   header: "Completion",
-                  cell: (row: any) => {
+                  cell: (row) => {
                     const pct =
                       Number(row.total_participants) > 0
                         ? Math.round((Number(row.screened) / Number(row.total_participants)) * 1000) / 10
@@ -699,7 +705,7 @@ export function SchoolHealthDashboardView() {
                 },
               ]}
               rows={campCompletion}
-              rowId={(row: any) => row.camp_id}
+              rowId={(row) => row.camp_id}
               empty={<EmptyState title="No health camps" />}
             />
           ) : (

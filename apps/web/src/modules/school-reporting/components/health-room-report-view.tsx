@@ -408,6 +408,8 @@ export function HealthRoomReportView() {
             columns={[
               {
                 id: "patient",
+                // React Aria tables require exactly one row-header column.
+                isRowHeader: true,
                 header: "Patient",
                 cell: (row: any) => {
                   const student = studentById.get(row.studentId);

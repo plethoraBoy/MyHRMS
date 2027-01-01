@@ -146,6 +146,7 @@
   --shadow-sidebar: 0 1px 0 0 rgb(0 0 0 / 0.0196), 0 1px 12px 0 rgb(0 0 0 / 0.0588), 0 0 1px 0 rgb(0 0 0 / 0.3216);
   --shadow-nav-selected: 0 0 0 1px var(--color-accent-500), inset 0 1px 0 0 rgb(255 255 255 / 0.251);
   --shadow-checkbox-selected: inset 0 2px 0 0 rgb(255 255 255 / 0.25), inset 0 0 0 1px var(--color-accent-500);
+  --shadow-slider-fill: inset 0 1px 0 0 rgb(255 255 255 / 0.24), 0 1px 2px 0 color-mix(in oklab, var(--color-accent-600) 16%, transparent);
   --shadow-waitlist: 0 0 6px 0 rgb(0 0 0 / 0.06), 0 0 64px 0 rgb(0 0 0 / 0.16), 0 0 1px 0 rgb(0 0 0 / 0.32), 0 1px 12px 0 rgb(0 0 0 / 0.06), 0 1px 0 0 rgb(0 0 0 / 0.02);
 
   --inset-shadow-2xs: inset 0 1px 0 0 rgb(0 0 0 / 0.05);
@@ -169,7 +170,7 @@
   --color-text-error-primary:   var(--color-red-900);
   --color-text-destructive:     color-mix(in srgb, var(--color-red-700) 80%, var(--color-neutral-600));
   --color-text-white:           var(--color-white);
-  --color-text-error-placeholder: var(--color-red-400);
+  --color-text-error-placeholder: var(--color-red-600);
   --color-text-accent:          var(--color-accent-700);
   --color-input-disabled-text:  var(--color-neutral-300);
 
@@ -189,6 +190,12 @@
   --color-button-primary-disabled-foreground: var(--color-neutral-400);
 
   /* Surfaces */
+  --color-background-inverse-default: var(--color-neutral-950);
+  --color-background-inverse-hover:   #262a33;
+  --color-text-inverse:               var(--color-white);
+  --color-text-on-accent:             var(--color-white);
+  --color-checkerboard-a:             #e6e6e6;
+  --color-checkerboard-b:             #ffffff;
   --color-background-full:              #e6e6ea;
   --color-background-primary-default:   var(--color-white);
   --color-background-primary-hover:     #f4f5fa;
@@ -221,7 +228,7 @@
   --color-border-button-group:     #dfe1ea;
   --color-separator-border:        #e2e3ea;
   --color-separator-border-strong: #d5d7e0;
-  --color-border-focus-ring:       var(--color-accent-500);
+  --color-border-focus-ring:       var(--color-accent-700);
 
   /* Controls */
   --color-control-indicator-background:        var(--color-white);
@@ -331,8 +338,8 @@
   --color-chart-6-active: var(--color-blue-500);
   --color-chart-7:        var(--color-emerald-400);
   --color-chart-7-active: var(--color-emerald-500);
-  --color-chart-8:        var(--color-yellow-400);
-  --color-chart-8-active: var(--color-yellow-500);
+  --color-chart-8:        var(--color-yellow-700);
+  --color-chart-8-active: var(--color-yellow-600);
   --color-chart-9:        var(--color-indigo-400);
   --color-chart-9-active: var(--color-indigo-500);
 
@@ -360,6 +367,7 @@
   --color-text-disabled:        var(--color-neutral-800);
   --color-text-placeholder:     var(--color-neutral-300);
   --color-text-error-primary:   var(--color-red-300);
+  --color-text-error-placeholder: var(--color-red-400);
   --color-text-destructive:     color-mix(in srgb, var(--color-red-500) 80%, var(--color-neutral-500));
   --color-text-accent:          var(--color-accent-300);
   --color-input-disabled-text:  color-mix(in srgb, var(--color-neutral-500) 40%, transparent);
@@ -380,6 +388,15 @@
   --color-button-primary-disabled-foreground: var(--color-neutral-500);
 
   /* Surfaces */
+  --color-background-inverse-default: var(--color-neutral-50);
+  --color-background-inverse-hover:   var(--color-neutral-200);
+  --color-text-inverse:               #15161c;
+  --color-text-on-accent:             var(--color-white);
+  --color-checkerboard-a:             #3a3a3a;
+  --color-checkerboard-b:             #262626;
+  --color-border-focus-ring:          var(--color-accent-400);
+  --color-chart-8:                    var(--color-yellow-400);
+  --color-chart-8-active:             var(--color-yellow-500);
   --color-background-full:              #121318;
   --color-background-primary-default:   #23252f;
   --color-background-primary-hover:     #2a2d38;
@@ -399,7 +416,7 @@
   --color-recent-hire-role:             color-mix(in srgb, var(--color-neutral-900) 60%, transparent);
 
   /* Borders */
-  --color-border-button-default:   #333645;
+  --color-border-button-default:   #454a5e;
   --color-border-button-hover:     #4a4e60;
   --color-border-button-active:    #5a5f73;
   --color-border-button-white:     #2b2e39;
@@ -408,10 +425,10 @@
   --color-border-checkbox-hover:   var(--color-neutral-500);
   --color-border-checkbox-active:  var(--color-neutral-500);
   --color-border-checkbox-white:   var(--color-white);
-  --color-border-table:            #262933;
+  --color-border-table:            #42475c;
   --color-border-button-group:     color-mix(in srgb, var(--color-neutral-600) 60%, transparent);
-  --color-separator-border:        #2b2e39;
-  --color-separator-border-strong: color-mix(in srgb, var(--color-neutral-700) 60%, transparent);
+  --color-separator-border:        #404557;
+  --color-separator-border-strong: #4a4e60;
 
   /* Controls */
   --color-control-indicator-background:        var(--color-white);
@@ -499,7 +516,7 @@
   --color-calendar-event-emerald-time:       var(--color-emerald-300);
 
   /* Charts keep their neutral structure; categorical hues are unchanged. */
-  --color-chart-track:   #2b2e39;
+  --color-chart-track:   #3a3f52;
   --color-chart-cursor:  #3a3d4a;
   --color-chart-neutral: #333645;
 
@@ -551,6 +568,12 @@
   --color-button-primary-disabled-foreground: var(--color-button-primary-disabled-foreground);
 
   --color-background-full:              var(--color-background-full);
+  --color-background-inverse-default: var(--color-background-inverse-default);
+  --color-background-inverse-hover:   var(--color-background-inverse-hover);
+  --color-text-inverse:               var(--color-text-inverse);
+  --color-text-on-accent:             var(--color-text-on-accent);
+  --color-checkerboard-a:             var(--color-checkerboard-a);
+  --color-checkerboard-b:             var(--color-checkerboard-b);
   --color-background-primary-default:   var(--color-background-primary-default);
   --color-background-primary-hover:     var(--color-background-primary-hover);
   --color-background-primary-active:    var(--color-background-primary-active);

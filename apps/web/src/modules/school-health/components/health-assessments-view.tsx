@@ -25,6 +25,7 @@ import { PermissionGate } from "@workspace/ui/components/patterns/permission-gat
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { formatDate } from "@workspace/shared/format";
 import { PERMISSIONS } from "@workspace/shared/permissions";
+import type { HealthAssessment } from "@workspace/shared/types";
 import {
   useHealthAssessments,
   useHealthCamps,
@@ -47,15 +48,19 @@ function csvEscape(value: unknown): string {
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-function heightOf(row: any): string {
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+function heightOf(row: HealthAssessment): string {
   return formatHeight(row.results) || "–";
 }
 
-function weightOf(row: any): string {
+function weightOf(row: HealthAssessment): string {
   return formatWeight(row.results) || "–";
 }
 
-function bmiOf(row: any): string {
+function bmiOf(row: HealthAssessment): string {
   return formatBmi(row.results) || "–";
 }
 
@@ -112,7 +117,7 @@ export function HealthAssessmentsView() {
     [classesData],
   );
 
-  const campNameOf = (row: any): string => {
+  const campNameOf = (row: HealthAssessment): string => {
     const results = row.results ?? {};
     if (results.camp_name) return String(results.camp_name);
     if (results.camp_id && campById.get(String(results.camp_id))) {
@@ -125,7 +130,7 @@ export function HealthAssessmentsView() {
   // the current server page (assessments have no camp link in the schema).
   const pageRows = data?.data ?? [];
   const campFiltered = campId
-    ? pageRows.filter((row: any) => {
+    ? pageRows.filter((row) => {
         const camp = campById.get(campId);
         const results = row.results ?? {};
         return (
@@ -136,7 +141,7 @@ export function HealthAssessmentsView() {
     : pageRows;
   const needle = search.trim().toLowerCase();
   const rows = needle
-    ? campFiltered.filter((row: any) => {
+    ? campFiltered.filter((row) => {
         const student = studentById.get(row.student_id_ref);
         const name = student ? `${student.first_name} ${student.last_name}` : "";
         return (
@@ -164,7 +169,7 @@ export function HealthAssessmentsView() {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState(false);
-  const [viewing, setViewing] = useState<any>(null);
+  const [viewing, setViewing] = useState<HealthAssessment | null>(null);
   const [studentId, setStudentId] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [templateVersion, setTemplateVersion] = useState("1");
@@ -174,7 +179,7 @@ export function HealthAssessmentsView() {
   const [weightKg, setWeightKg] = useState("");
   const [observations, setObservations] = useState("");
   const [referral, setReferral] = useState("");
-  const [status, setStatus] = useState("draft");
+  const [status, setStatus] = useState<HealthAssessment["status"]>("draft");
   const [followUp, setFollowUp] = useState("no");
 
   const computedBmi = () => {
@@ -202,7 +207,7 @@ export function HealthAssessmentsView() {
     setOpen(true);
   };
 
-  const openEdit = (row: any) => {
+  const openEdit = (row: HealthAssessment) => {
     setEditingId(row.id);
     setViewMode(false);
     setViewing(null);
@@ -220,7 +225,7 @@ export function HealthAssessmentsView() {
     setOpen(true);
   };
 
-  const openView = (row: any) => {
+  const openView = (row: HealthAssessment) => {
     setViewing(row);
     setViewMode(true);
     setEditingId(row.id);
@@ -242,7 +247,7 @@ export function HealthAssessmentsView() {
           observations: observations.trim() || undefined,
           referral: referral.trim() || undefined,
           follow_up_required: followUp === "yes",
-          status: status as any,
+          status,
           results: { ...(viewing?.results ?? {}), ...results },
         });
       }
@@ -263,7 +268,7 @@ export function HealthAssessmentsView() {
       setOpen(false);
       toast.success(editingId ? "Assessment updated" : "Assessment recorded");
     },
-    onError: (err: any) => toast.error(err.message ?? "Failed to save assessment"),
+    onError: (err: unknown) => toast.error(errorMessage(err, "Failed to save assessment")),
   });
 
   const publishMutate = useMutation({
@@ -272,10 +277,10 @@ export function HealthAssessmentsView() {
       invalidate();
       toast.success("Assessment published");
     },
-    onError: (err: any) => toast.error(err.message ?? "Failed to publish assessment"),
+    onError: (err: unknown) => toast.error(errorMessage(err, "Failed to publish assessment")),
   });
 
-  const downloadAssessment = (row: any) => {
+  const downloadAssessment = (row: HealthAssessment) => {
     const student = studentById.get(row.student_id_ref);
     const lines = [
       "field,value",
@@ -301,12 +306,12 @@ export function HealthAssessmentsView() {
   const permissions = user?.permissions ?? [];
   const canManage = permissions.includes(PERMISSIONS.schoolAssessmentsManage);
 
-  const columns: DataTableColumn<any>[] = [
+  const columns: DataTableColumn<HealthAssessment>[] = [
     {
       id: "student",
       isRowHeader: true,
       header: "Student",
-      cell: (row: any) => {
+      cell: (row) => {
         const student = studentById.get(row.student_id_ref);
         return (
           <div className="min-w-0">
@@ -320,11 +325,11 @@ export function HealthAssessmentsView() {
         );
       },
     },
-    { id: "camp", header: "Camp", cell: (row: any) => campNameOf(row) },
+    { id: "camp", header: "Camp", cell: (row) => campNameOf(row) },
     {
       id: "class",
       header: "Class",
-      cell: (row: any) => {
+      cell: (row) => {
         const student = studentById.get(row.student_id_ref);
         return student?.class_id ? (
           (classNameById.get(student.class_id) ?? <span className="text-text-tertiary">–</span>)
@@ -333,14 +338,14 @@ export function HealthAssessmentsView() {
         );
       },
     },
-    { id: "height", header: "Height", cell: (row: any) => heightOf(row) },
-    { id: "weight", header: "Weight", cell: (row: any) => weightOf(row) },
-    { id: "bmi", header: "BMI", cell: (row: any) => bmiOf(row) },
-    { id: "date", header: "Date", cell: (row: any) => formatDate(row.assessment_date) },
+    { id: "height", header: "Height", cell: (row) => heightOf(row) },
+    { id: "weight", header: "Weight", cell: (row) => weightOf(row) },
+    { id: "bmi", header: "BMI", cell: (row) => bmiOf(row) },
+    { id: "date", header: "Date", cell: (row) => formatDate(row.assessment_date) },
     {
       id: "status",
       header: "Status",
-      cell: (row: any) => (
+      cell: (row) => (
         <StatusBadge tone={STATUS_TONE[row.status] ?? "neutral"}>
           {String(row.status).charAt(0).toUpperCase() + String(row.status).slice(1)}
         </StatusBadge>
@@ -349,7 +354,7 @@ export function HealthAssessmentsView() {
     {
       id: "actions",
       header: "Actions",
-      cell: (row: any) => (
+      cell: (row) => (
         <div className="flex items-center justify-end gap-1">
           <PermissionGate permissions={permissions} require={PERMISSIONS.schoolAssessmentsView} fallback={null}>
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEyeLine} aria-label="View assessment" title="View assessment" onClick={() => openView(row)} />
@@ -388,7 +393,7 @@ export function HealthAssessmentsView() {
         aria-label="Health assessments"
         columns={columns}
         rows={rows}
-        rowId={(row: any) => row.id}
+        rowId={(row) => row.id}
         isLoading={isLoading}
         onResetFilters={clearFilters}
         filtersActive={filtersActive}
@@ -635,7 +640,7 @@ export function HealthAssessmentsView() {
                 </Select>
               </div>
               {editingId && (
-                <Select label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "draft")} className="w-full">
+                <Select label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? (String(key) as HealthAssessment["status"]) : "draft")} className="w-full">
                   <SelectItem id="draft">Draft</SelectItem>
                   <SelectItem id="submitted">Submitted</SelectItem>
                   <SelectItem id="published">Published</SelectItem>

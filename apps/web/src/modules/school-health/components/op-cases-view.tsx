@@ -25,6 +25,7 @@ import { PermissionGate } from "@workspace/ui/components/patterns/permission-gat
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import { formatDate } from "@workspace/shared/format";
 import { PERMISSIONS } from "@workspace/shared/permissions";
+import type { OPCase } from "@workspace/shared/types";
 import {
   useComplaints,
   useOPCases,
@@ -38,6 +39,10 @@ import { useDebouncedValue } from "@/lib/use-debounced-value";
 function csvEscape(value: unknown): string {
   const text = String(value ?? "");
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
 }
 
 function toISODate(date: Date): string {
@@ -146,7 +151,7 @@ export function OPCasesView() {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState(false);
-  const [viewing, setViewing] = useState<any>(null);
+  const [viewing, setViewing] = useState<OPCase | null>(null);
   const [caseNumber, setCaseNumber] = useState("");
   const [studentId, setStudentId] = useState("");
   const [visitDate, setVisitDate] = useState(todayISO);
@@ -158,7 +163,7 @@ export function OPCasesView() {
   const [treatment, setTreatment] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [referral, setReferral] = useState("");
-  const [status, setStatus] = useState("open");
+  const [status, setStatus] = useState<OPCase["status"]>("open");
   const [followUpDate, setFollowUpDate] = useState("");
 
   const openCreate = () => {
@@ -181,7 +186,7 @@ export function OPCasesView() {
     setOpen(true);
   };
 
-  const openEdit = (row: any) => {
+  const openEdit = (row: OPCase) => {
     setEditingId(row.id);
     setViewMode(false);
     setViewing(null);
@@ -201,7 +206,7 @@ export function OPCasesView() {
     setOpen(true);
   };
 
-  const openView = (row: any) => {
+  const openView = (row: OPCase) => {
     setViewing(row);
     setViewMode(true);
     setEditingId(row.id);
@@ -232,7 +237,7 @@ export function OPCasesView() {
           diagnosis: diagnosis.trim() || undefined,
           referred_to: referral.trim() || undefined,
           follow_up_date: followUpDate || undefined,
-          status: status as any,
+          status,
         });
       }
       return api.createOPCase(body);
@@ -242,7 +247,7 @@ export function OPCasesView() {
       setOpen(false);
       toast.success(editingId ? "OP case updated" : "OP case created");
     },
-    onError: (err: any) => toast.error(err.message ?? "Failed to save OP case"),
+    onError: (err: unknown) => toast.error(errorMessage(err, "Failed to save OP case")),
   });
 
   const closeMutate = useMutation({
@@ -251,10 +256,10 @@ export function OPCasesView() {
       invalidate();
       toast.success("OP case closed");
     },
-    onError: (err: any) => toast.error(err.message ?? "Failed to close OP case"),
+    onError: (err: unknown) => toast.error(errorMessage(err, "Failed to close OP case")),
   });
 
-  const downloadCase = (row: any) => {
+  const downloadCase = (row: OPCase) => {
     const student = studentById.get(row.student_id_ref);
     const lines = [
       "field,value",
@@ -277,7 +282,7 @@ export function OPCasesView() {
     URL.revokeObjectURL(url);
   };
 
-  const patientName = (row: any) => {
+  const patientName = (row: OPCase) => {
     const student = studentById.get(row.student_id_ref);
     return student ? `${student.first_name} ${student.last_name}`.trim() : null;
   };
@@ -285,12 +290,12 @@ export function OPCasesView() {
   const permissions = user?.permissions ?? [];
   const canManage = permissions.includes(PERMISSIONS.schoolOPCasesManage);
 
-  const columns: DataTableColumn<any>[] = [
+  const columns: DataTableColumn<OPCase>[] = [
     {
       id: "case_number",
       isRowHeader: true,
       header: "Case",
-      cell: (row: any) => (
+      cell: (row) => (
         <span className="whitespace-nowrap rounded-md border border-border-button-default bg-background-secondary-default px-1.5 py-0.5 font-mono text-caption-1-medium text-text-secondary">
           {row.case_number}
         </span>
@@ -299,7 +304,7 @@ export function OPCasesView() {
     {
       id: "date",
       header: "Date",
-      cell: (row: any) => (
+      cell: (row) => (
         <span className="flex flex-col whitespace-nowrap">
           <span className="text-body-2-medium text-text-primary">{formatDate(row.visit_date)}</span>
           <span className="text-caption-1-regular text-text-tertiary">
@@ -311,7 +316,7 @@ export function OPCasesView() {
     {
       id: "patient",
       header: "Patient",
-      cell: (row: any) => (
+      cell: (row) => (
         <div className="min-w-0">
           <p className="truncate text-text-primary">{patientName(row) ?? <span className="text-text-tertiary">–</span>}</p>
           <p className="text-caption-1-regular text-text-tertiary">Student</p>
@@ -321,7 +326,7 @@ export function OPCasesView() {
     {
       id: "institution",
       header: "Institution",
-      cell: (row: any) =>
+      cell: (row) =>
         row.institution_id ? (
           (schoolNameById.get(row.institution_id) ?? <span className="text-text-tertiary">–</span>)
         ) : (
@@ -331,7 +336,7 @@ export function OPCasesView() {
     {
       id: "class_group",
       header: "Class",
-      cell: (row: any) => {
+      cell: (row) => {
         const student = studentById.get(row.student_id_ref);
         return student?.class_id ? (
           (classNameById.get(student.class_id) ?? <span className="text-text-tertiary">–</span>)
@@ -343,7 +348,7 @@ export function OPCasesView() {
     {
       id: "complaints",
       header: "Complaint",
-      cell: (row: any) =>
+      cell: (row) =>
         row.complaint_id
           ? (complaintNameById.get(row.complaint_id) ?? row.symptoms ?? <span className="text-text-tertiary">–</span>)
           : (row.symptoms ?? <span className="text-text-tertiary">–</span>),
@@ -351,12 +356,12 @@ export function OPCasesView() {
     {
       id: "treatment",
       header: "Treatment",
-      cell: (row: any) => row.treatment ?? <span className="text-text-tertiary">–</span>,
+      cell: (row) => row.treatment ?? <span className="text-text-tertiary">–</span>,
     },
     {
       id: "status",
       header: "Status",
-      cell: (row: any) => (
+      cell: (row) => (
         <StatusBadge tone={STATUS_TONE[row.status] ?? "neutral"}>
           {STATUS_LABEL[row.status] ?? row.status}
         </StatusBadge>
@@ -365,7 +370,7 @@ export function OPCasesView() {
     {
       id: "actions",
       header: "Actions",
-      cell: (row: any) => (
+      cell: (row) => (
         <div className="flex items-center justify-end gap-1">
           <PermissionGate permissions={permissions} require={PERMISSIONS.schoolOPCasesView} fallback={null}>
             <Button variant="ghost" size="xs" iconOnly leadingIcon={RiEyeLine} aria-label="View case" title="View case" onClick={() => openView(row)} />
@@ -417,7 +422,7 @@ export function OPCasesView() {
         aria-label="OP cases"
         columns={columns}
         rows={rows}
-        rowId={(row: any) => row.id}
+        rowId={(row) => row.id}
         isLoading={isLoading}
         onResetFilters={clearFilters}
         filtersActive={filtersActive}
@@ -600,7 +605,7 @@ export function OPCasesView() {
                 <Input label="Follow-up date" value={followUpDate} onChange={(v: string) => setFollowUpDate(v)} type="date" />
               </div>
               {editingId && (
-                <Select label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? String(key) : "open")} className="w-full">
+                <Select label="Status" selectedKey={status} onSelectionChange={(key) => setStatus(key ? (String(key) as OPCase["status"]) : "open")} className="w-full">
                   <SelectItem id="open">Open</SelectItem>
                   <SelectItem id="in_treatment">In treatment</SelectItem>
                   <SelectItem id="referred">Referred</SelectItem>
