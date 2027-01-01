@@ -228,6 +228,16 @@ export function EmployeesView() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Unable to delete employee"),
   });
 
+  const updateStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: "active" | "probation" | "suspended" | "terminated" }) =>
+      api.updateEmployeeStatus(id, { status }),
+    onSuccess: (_data, variables) => {
+      toast.success(`Employee status updated to ${variables.status}.`);
+      void queryClient.invalidateQueries({ queryKey: ["employees"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Unable to update employee status"),
+  });
+
   const departmentName = useMemo(() => {
     const map = new Map((departments.data?.data ?? []).map((d) => [d.id, d.name]));
     return (id: string | null) => (id ? map.get(id) ?? "—" : "Unassigned");
@@ -293,20 +303,38 @@ export function EmployeesView() {
     {
       id: "actions",
       header: "",
-      cell: (e) => (
-        <div className="flex justify-end gap-2">
-          <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.employeeUpdate}>
-            <Button variant="ghost" size="xs" onClick={() => { setOpen(false); setImportOpen(false); setEditing(e); setEditForm({ first_name: e.first_name, last_name: e.last_name, designation: e.designation, employment_type: e.employment_type }); setEditError(null); }}>
-              Edit
-            </Button>
-          </PermissionGate>
-          {isTenantAdmin && (
-            <Button variant="danger" size="xs" disabled={deleteEmployee.isPending} onClick={() => { if (window.confirm(`Delete ${e.first_name} ${e.last_name}? This cannot be undone.`)) deleteEmployee.mutate(e.id); }}>
-              Delete
-            </Button>
-          )}
-        </div>
-      ),
+      cell: (e) => {
+        const nextStatus = e.status === "suspended" || e.status === "terminated" ? "active" : "suspended";
+        const statusLabel = nextStatus === "active" ? "Activate" : "Deactivate";
+        return (
+          <div className="flex justify-end gap-2">
+            <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.employeeUpdate}>
+              <Button variant="ghost" size="xs" onClick={() => { setOpen(false); setImportOpen(false); setEditing(e); setEditForm({ first_name: e.first_name, last_name: e.last_name, designation: e.designation, employment_type: e.employment_type }); setEditError(null); }}>
+                Edit
+              </Button>
+            </PermissionGate>
+            <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.employeeStatusManage}>
+              <Button
+                variant="secondary"
+                size="xs"
+                disabled={updateStatus.isPending}
+                onClick={() => {
+                  if (window.confirm(`${statusLabel} ${e.first_name} ${e.last_name}?`)) {
+                    updateStatus.mutate({ id: e.id, status: nextStatus });
+                  }
+                }}
+              >
+                {statusLabel}
+              </Button>
+            </PermissionGate>
+            {isTenantAdmin && (
+              <Button variant="danger" size="xs" disabled={deleteEmployee.isPending} onClick={() => { if (window.confirm(`Delete ${e.first_name} ${e.last_name}? This cannot be undone.`)) deleteEmployee.mutate(e.id); }}>
+                Delete
+              </Button>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
