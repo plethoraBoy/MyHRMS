@@ -144,6 +144,10 @@ impl Edge {
         self.stale_serves.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub fn verify_token(&self, token: &str) -> Result<hrms_security::Claims, ()> {
+        hrms_security::verify(self.jwt.as_ref(), token).map_err(|_| ())
+    }
+
     async fn is_revoked(&self, jti: &str) -> bool {
         if jti.is_empty() {
             return false;

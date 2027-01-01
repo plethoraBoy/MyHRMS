@@ -656,11 +656,11 @@ async fn openapi_aggregate(
     // The aggregate discloses the whole API surface; require a bearer token
     // to be present (services still verify it themselves — the gateway only
     // gates anonymous harvesting here).
-    let authed = headers
+    let token = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("Bearer "));
-    if !authed {
+        .and_then(|v| v.strip_prefix("Bearer "));
+    let Some(token) = token else {
         return (
             StatusCode::UNAUTHORIZED,
             axum::Json(serde_json::json!({
@@ -668,8 +668,22 @@ async fn openapi_aggregate(
             })),
         )
             .into_response();
+    };
+    if state.edge.verify_token(token).is_err() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(serde_json::json!({
+                "error": { "code": "INVALID_TOKEN", "message": "invalid or expired token" }
+            })),
+        )
+            .into_response();
     }
-    if let Err(response) = rate_limit(&state, peer.ip().to_string()).await {
+    let ip = client_ip(
+        peer.ip(),
+        headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()),
+        &state.trusted_proxies,
+    );
+    if let Err(response) = rate_limit(&state, ip.to_string()).await {
         return response;
     }
     let mut specs = Vec::new();
@@ -723,7 +737,22 @@ async fn approval_inbox(
         )
             .into_response();
     };
-    if let Err(response) = rate_limit(&state, peer.ip().to_string()).await {
+    let token = authorization.trim_start_matches("Bearer ");
+    if state.edge.verify_token(token).is_err() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(serde_json::json!({
+                "error": { "code": "INVALID_TOKEN", "message": "invalid or expired token" }
+            })),
+        )
+            .into_response();
+    }
+    let ip = client_ip(
+        peer.ip(),
+        headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()),
+        &state.trusted_proxies,
+    );
+    if let Err(response) = rate_limit(&state, ip.to_string()).await {
         return response;
     }
     // (kind, gateway route key, scoped pending-list path, module page href)
