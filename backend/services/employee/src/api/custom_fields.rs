@@ -107,21 +107,6 @@ pub(super) async fn list_definitions(
     Ok(Json(ApiResponse::new(rows)))
 }
 
-async fn employee_in_tenant(db: &Db, tenant_id: Uuid, employee_id: Uuid) -> ApiResult<()> {
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM emp.employees WHERE id = $1 AND tenant_id = $2)",
-    )
-    .bind(employee_id)
-    .bind(tenant_id)
-    .fetch_one(db)
-    .await
-    .map_err(map_db_error)?;
-    if !exists {
-        return Err(ApiError::NotFound);
-    }
-    Ok(())
-}
-
 #[derive(Debug, Serialize, FromRow)]
 pub(super) struct CustomValueRow {
     pub field_key: String,
