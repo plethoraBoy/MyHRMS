@@ -37,6 +37,13 @@ button,
   -webkit-user-select: none;
 }
 
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 @media (pointer: coarse) {
   input,
   textarea,

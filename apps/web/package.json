@@ -25,6 +25,7 @@
     "@workspace/platform": "workspace:*",
     "@workspace/shared": "workspace:*",
     "@workspace/ui": "workspace:*",
+    "geist": "^1.10.0",
     "motion": "^15.0.3",
     "next": "^16.0.0",
     "react": "^19.0.0",

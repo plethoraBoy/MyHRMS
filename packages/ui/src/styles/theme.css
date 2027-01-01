@@ -80,13 +80,9 @@
   --color-accent-950: var(--color-periwinkle-950);
 
   /* ----- Typography families ---------------------------------------------
-   * Urbanist is loaded by next/font in the web app and exposed as
-   * --font-app-sans; JetBrains Mono as --font-mono-source. */
-  --font-sans: var(--font-app-sans), ui-sans-serif, system-ui, sans-serif,
-               "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
-               "Noto Color Emoji";
-  --font-mono: var(--font-mono-source), ui-monospace, "SFMono-Regular", Menlo,
-               Consolas, "Liberation Mono", monospace;
+   * Geist is loaded by the web app and exposed as --font-geist-sans/mono. */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 
   /* ----- Radii ------------------------------------------------------------ */
   --radius-2lg: 10px;
