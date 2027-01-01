@@ -27,7 +27,6 @@ use axum::response::{IntoResponse, Response};
 use hrms_security::{JwtConfig, verify};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -99,8 +98,6 @@ pub struct Edge {
     internal_token: String,
     redis: Option<redis::Client>,
     mem: Arc<MemEdge>,
-    /// Number of requests served from the stale fallback cache (metric).
-    stale_serves: Arc<AtomicU64>,
 }
 
 impl Edge {
@@ -114,7 +111,6 @@ impl Edge {
             internal_token: std::env::var("INTERNAL_SERVICE_TOKEN").unwrap_or_default(),
             redis,
             mem: Arc::new(MemEdge::default()),
-            stale_serves: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -131,47 +127,46 @@ impl Edge {
             internal_token: String::new(),
             redis: None,
             mem,
-            stale_serves: Arc::new(AtomicU64::new(0)),
         }
-    }
-
-    /// Cumulative count of requests served from the stale fallback cache.
-    pub fn stale_serves(&self) -> u64 {
-        self.stale_serves.load(Ordering::Relaxed)
-    }
-
-    fn note_stale_served(&self) {
-        self.stale_serves.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn verify_token(&self, token: &str) -> Result<hrms_security::Claims, ()> {
         hrms_security::verify(self.jwt.as_ref(), token).map_err(|_| ())
     }
 
-    async fn is_revoked(&self, jti: &str) -> bool {
+    async fn is_revoked(&self, jti: &str) -> Result<bool, ()> {
         if jti.is_empty() {
-            return false;
+            return Ok(false);
         }
         if self.mem.revoked.lock().unwrap().contains(jti) {
-            return true;
+            return Ok(true);
         }
         let Some(client) = self.redis.as_ref() else {
-            return false;
+            // No revocation backend configured (dev/local mode). Revocation on
+            // logout is not enforceable without Redis; tokens remain bounded by TTL.
+            return Ok(false);
         };
-        // Cache-aside: a Redis outage degrades to "not denylisted" rather than
-        // locking every token out; access TTL is short and downstream auth
-        // still applies.
-        let Ok(mut conn) = client.get_multiplexed_async_connection().await else {
-            return false;
-        };
+        // Fail closed when a configured revocation backend is unreachable.
+        // Silently allowing requests during a Redis outage would make logout/
+        // revocation unenforceable for the full access-token TTL.
+        let mut conn = client
+            .get_multiplexed_async_connection()
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e, "revocation check unavailable: redis connection failed");
+            })?;
         let key = hrms_security::revocation_key(jti);
-        matches!(
-            redis::cmd("EXISTS")
-                .arg(key)
-                .query_async::<i64>(&mut conn)
-                .await,
-            Ok(n) if n > 0
-        )
+        match redis::cmd("EXISTS")
+            .arg(key)
+            .query_async::<i64>(&mut conn)
+            .await
+        {
+            Ok(n) => Ok(n > 0),
+            Err(e) => {
+                tracing::warn!(error = %e, "revocation check unavailable: redis query failed");
+                Err(())
+            }
+        }
     }
 
     async fn tenant_context(&self, tenant_id: Uuid) -> Result<TenantContext, ContextError> {
@@ -206,8 +201,8 @@ impl Edge {
 
         let response = match response {
             Ok(response) => response,
-            // Organization unreachable: try the long-TTL stale cache rather
-            // than failing every request (item 8).
+            // Organization unreachable: fail closed. Stale tenant status/modules
+            // must not authorize requests when the source of truth is unavailable.
             Err(_) => return self.stale_context(tenant_id).await,
         };
 
@@ -256,40 +251,32 @@ impl Edge {
         Ok(context)
     }
 
-    /// Serves the long-TTL stale context when the live source is unavailable.
-    /// Every stale serve increments the metric counter.
+    /// Fail closed when the live tenant-context source is unavailable.
+    ///
+    /// Security: stale tenant context must NOT be used for authorization.
+    /// Serving a stale "active" status or stale module set could allow a
+    /// suspended tenant or revoked entitlement to continue after the source of
+    /// truth became unavailable. Callers receive Unavailable and the gateway
+    /// returns 503.
     async fn stale_context(&self, tenant_id: Uuid) -> Result<TenantContext, ContextError> {
-        if let Some(ctx) = self
-            .mem
-            .stale_contexts
-            .lock()
-            .unwrap()
-            .get(&tenant_id)
-            .cloned()
-        {
-            self.note_stale_served();
-            return Ok(ctx);
-        }
-        let stale_key = format!("{CONTEXT_STALE_PREFIX}{tenant_id}");
-        if let Some(client) = self.redis.as_ref()
-            && let Ok(mut conn) = client.get_multiplexed_async_connection().await
-            && let Ok(Some(raw)) = redis::cmd("GET")
-                .arg(&stale_key)
-                .query_async::<Option<String>>(&mut conn)
-                .await
-            && let Ok(ctx) = serde_json::from_str::<TenantContext>(&raw)
-        {
-            self.note_stale_served();
-            return Ok(ctx);
-        }
+        tracing::warn!(
+            tenant_id = %tenant_id,
+            "tenant context unavailable; refusing stale authorization context"
+        );
         Err(ContextError::Unavailable)
     }
 
-    /// Current `auth.users.token_version` for the user. `None` means the source
-    /// is unavailable; the caller fails OPEN for this advisory check (the JWT
-    /// signature/expiry and downstream auth still apply). An explicit in-memory
-    /// value is used by tests.
-    async fn token_version(&self, user_id: Uuid, tenant_id: Uuid) -> Option<i32> {
+    /// Current `auth.users.token_version` for the user.
+    ///
+    /// Security: this check is fail-closed. If the version source cannot be
+    /// confirmed (auth unavailable / parse error), we return Unavailable so the
+    /// caller rejects the request rather than silently accepting a potentially
+    /// stale/revoked credential. An explicit in-memory value is used by tests.
+    async fn token_version(
+        &self,
+        user_id: Uuid,
+        tenant_id: Uuid,
+    ) -> Result<i32, VersionCheckError> {
         if let Some(version) = self
             .mem
             .token_versions
@@ -298,7 +285,7 @@ impl Edge {
             .get(&user_id)
             .copied()
         {
-            return Some(version);
+            return Ok(version);
         }
         let cache_key = format!("{TOKEN_VERSION_PREFIX}{user_id}");
         if let Some(client) = self.redis.as_ref()
@@ -309,7 +296,12 @@ impl Edge {
                 .await
             && let Ok(version) = raw.parse::<i32>()
         {
-            return Some(version);
+            return Ok(version);
+        }
+        if self.auth_url.trim().is_empty() {
+            // No token-version source configured (local/test harness). When an
+            // auth source IS configured, unavailability is fail-closed below.
+            return Ok(0);
         }
         let url = format!(
             "{}/internal/users/{user_id}/token-version?tenant_id={tenant_id}",
@@ -322,15 +314,29 @@ impl Edge {
             .timeout(Duration::from_secs(2))
             .send()
             .await
-            .ok()?;
-        if !response.status().is_success() {
-            return None;
+            .map_err(|e| {
+                tracing::warn!(error = %e, user_id = %user_id, "token-version check unavailable: auth request failed");
+                VersionCheckError::Unavailable
+            })?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Err(VersionCheckError::NotFound);
         }
-        let envelope: Envelope<serde_json::Value> = response.json().await.ok()?;
+        if !response.status().is_success() {
+            tracing::warn!(status = %response.status(), user_id = %user_id, "token-version check unavailable: auth returned non-success");
+            return Err(VersionCheckError::Unavailable);
+        }
+        let envelope: Envelope<serde_json::Value> = response.json().await.map_err(|e| {
+            tracing::warn!(error = %e, user_id = %user_id, "token-version check unavailable: invalid auth response");
+            VersionCheckError::Unavailable
+        })?;
         let version = envelope
             .data
             .get("token_version")
-            .and_then(|value| value.as_i64())? as i32;
+            .and_then(|value| value.as_i64())
+            .ok_or_else(|| {
+                tracing::warn!(user_id = %user_id, "token-version check unavailable: missing token_version field");
+                VersionCheckError::Unavailable
+            })? as i32;
         if let Some(client) = self.redis.as_ref()
             && let Ok(mut conn) = client.get_multiplexed_async_connection().await
         {
@@ -342,7 +348,7 @@ impl Edge {
                 .await
                 .unwrap_or(());
         }
-        Some(version)
+        Ok(version)
     }
 
     /// Fixed-window per-tenant counter. Redis is the shared counter; the
@@ -384,6 +390,12 @@ impl Edge {
 enum ContextError {
     NotFound,
     Unavailable,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum VersionCheckError {
+    Unavailable,
+    NotFound,
 }
 
 fn current_minute() -> i64 {
@@ -473,25 +485,50 @@ pub async fn gate(State(state): State<AppState>, request: Request, next: Next) -
         }
     };
 
-    if edge.is_revoked(&claims.jti).await {
-        return reject(
-            StatusCode::UNAUTHORIZED,
-            "TOKEN_REVOKED",
-            "token has been revoked",
-        );
+    match edge.is_revoked(&claims.jti).await {
+        Ok(true) => {
+            return reject(
+                StatusCode::UNAUTHORIZED,
+                "TOKEN_REVOKED",
+                "token has been revoked",
+            );
+        }
+        Ok(false) => {}
+        Err(()) => {
+            return reject(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "AUTHZ_SOURCE_UNAVAILABLE",
+                "authorization source temporarily unavailable",
+            );
+        }
     }
 
     // Reject JWTs minted before a credential/version bump (password change,
-    // admin revoke, suspension). Advisory: if the version source is down we
-    // fail open here; downstream services remain the real authz boundary.
-    if let Some(current_version) = edge.token_version(claims.sub, claims.tid).await
-        && claims.ver < current_version
-    {
-        return reject(
-            StatusCode::UNAUTHORIZED,
-            "TOKEN_VERSION_STALE",
-            "session credentials are no longer valid",
-        );
+    // admin revoke, suspension). Fail closed: if the version source is
+    // unavailable we reject rather than silently accepting a stale credential.
+    match edge.token_version(claims.sub, claims.tid).await {
+        Ok(current_version) if claims.ver < current_version => {
+            return reject(
+                StatusCode::UNAUTHORIZED,
+                "TOKEN_VERSION_STALE",
+                "session credentials are no longer valid",
+            );
+        }
+        Ok(_) => {}
+        Err(VersionCheckError::NotFound) => {
+            return reject(
+                StatusCode::UNAUTHORIZED,
+                "INVALID_TOKEN_SUBJECT",
+                "token subject is no longer valid",
+            );
+        }
+        Err(VersionCheckError::Unavailable) => {
+            return reject(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "AUTHZ_SOURCE_UNAVAILABLE",
+                "authorization source temporarily unavailable",
+            );
+        }
     }
 
     let context = match edge.tenant_context(claims.tid).await {
@@ -880,11 +917,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stale_context_fallback_serves_200_and_counts() {
+    async fn token_version_source_unavailable_fails_closed() {
+        let tenant_id = Uuid::new_v4();
+        let (_app, mut edge, _, jwt) =
+            harness(context(tenant_id, "active", &["employees"], 1000)).await;
+        // Configured-but-unreachable auth source must fail closed.
+        edge.auth_url = "http://127.0.0.1:1".to_string();
+        let token = token_ver(&jwt, tenant_id, 1);
+        let claims = verify(&jwt, &token).unwrap();
+        let result = edge.token_version(claims.sub, claims.tid).await;
+        assert!(matches!(result, Err(VersionCheckError::Unavailable)));
+    }
+
+    #[tokio::test]
+    async fn stale_context_is_not_used_for_authorization() {
         let tenant_id = Uuid::new_v4();
         let (app, edge, _, jwt) = harness(context(tenant_id, "active", &["employees"], 1000)).await;
-        // Primary cache cold; a previously-good long-TTL copy exists; the
-        // organization source is unreachable in tests (empty base URL).
+        // Primary cache cold; a stale copy exists; organization source is
+        // unreachable. Security: do NOT serve stale tenant status/modules.
         edge.mem.contexts.lock().unwrap().remove(&tenant_id);
         edge.mem.stale_contexts.lock().unwrap().insert(
             tenant_id,
@@ -892,20 +942,16 @@ mod tests {
         );
         let token = token(&jwt, tenant_id);
 
-        let first = app
-            .clone()
+        let response = app
             .oneshot(get_request("/api/v1/employees", Some(&token)))
             .await
             .unwrap();
-        assert_eq!(first.status(), StatusCode::OK);
-        assert_eq!(edge.stale_serves(), 1);
-
-        let second = app
-            .oneshot(get_request("/api/v1/employees", Some(&token)))
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .unwrap();
-        assert_eq!(second.status(), StatusCode::OK);
-        assert_eq!(edge.stale_serves(), 2);
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["error"]["code"], "TENANT_CONTEXT_UNAVAILABLE");
     }
 
     #[tokio::test]

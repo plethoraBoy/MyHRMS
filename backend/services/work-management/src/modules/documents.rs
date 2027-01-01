@@ -680,10 +680,8 @@ pub(super) async fn create_download_url(
     let doc = load_document(&db, user.tenant_id(), id).await?;
     ensure_document_visible(&db, &user, &doc).await?;
     // The presigned URL is a bearer grant for 15 minutes, so the scan gate
-    // runs here, at issuance. Versions recorded through the API always have
-    // a row; a missing row means the object arrived over the presigned
-    // upload path, which has no server-side scan hook yet (known residual,
-    // tracked in docs/SECURITY_HARDENING_STATUS.md).
+    // runs here, at issuance. A version row must exist and be downloadable;
+    // otherwise the object may have arrived via an unscanned direct-upload path.
     let scan_status: Option<String> = sqlx::query_scalar(
         "SELECT scan_status FROM org.document_versions WHERE tenant_id = $1 AND document_id = $2 AND version = $3",
     )
@@ -693,9 +691,12 @@ pub(super) async fn create_download_url(
     .fetch_optional(&db)
     .await
     .map_err(map_db_error)?;
-    if let Some(status) = &scan_status {
-        ensure_downloadable(status, is_production_env())?;
-    }
+    let status = scan_status.ok_or_else(|| {
+        ApiError::Conflict(
+            "document version is not available for download until its scan record exists".into(),
+        )
+    })?;
+    ensure_downloadable(&status, is_production_env())?;
     let key = storage.object_key(user.tenant_id(), doc.id, doc.current_version);
     let target = storage
         .presign_download(&key, Duration::from_secs(SIGNED_URL_TTL_SECONDS))?

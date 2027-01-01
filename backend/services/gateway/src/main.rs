@@ -15,6 +15,8 @@ mod edge;
 /// rejects a request a downstream service would accept (e.g. document upload).
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const RATE_LIMIT_PER_MINUTE: i64 = 120;
+const UPSTREAM_CONNECT_TIMEOUT_SECS: u64 = 5;
+const UPSTREAM_TIMEOUT_SECS: u64 = 60;
 
 #[derive(Clone)]
 struct AppState {
@@ -38,7 +40,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_max_level(tracing::Level::INFO)
         .init();
 
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(
+            UPSTREAM_CONNECT_TIMEOUT_SECS,
+        ))
+        .timeout(std::time::Duration::from_secs(UPSTREAM_TIMEOUT_SECS))
+        .build()?;
     let redis = redis::Client::open(
         std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379".into()),
     )?;
@@ -276,12 +283,10 @@ fn env_or(key: &str, default: &str) -> String {
 }
 
 /// Prometheus text metrics. The gateway is a proxy, so the only gateway-local
-/// counter today is how often the stale tenant-context fallback served a request.
-async fn gateway_metrics(State(state): State<AppState>) -> String {
-    format!(
-        "hrms_gateway_up 1\n# HELP hrms_gateway_stale_context_serves_total Requests served from the stale tenant-context fallback cache.\n# TYPE hrms_gateway_stale_context_serves_total counter\nhrms_gateway_stale_context_serves_total {}\n",
-        state.edge.stale_serves()
-    )
+/// metric today is gateway liveness. Stale tenant-context fallback is disabled
+/// (fail-closed) so the stale-context counter remains 0 for compatibility.
+async fn gateway_metrics(State(_state): State<AppState>) -> String {
+    "hrms_gateway_up 1\n# HELP hrms_gateway_stale_context_serves_total Requests served from the stale tenant-context fallback cache (disabled: fail-closed).\n# TYPE hrms_gateway_stale_context_serves_total counter\nhrms_gateway_stale_context_serves_total 0\n".to_string()
 }
 
 async fn proxy(
@@ -325,6 +330,16 @@ async fn proxy(
 
     let (parts, body) = request.into_parts();
     let path = parts.uri.path();
+    if path == "/internal"
+        || path.starts_with("/internal/")
+        || path.starts_with("/api/v1/internal/")
+        || path == "/api/v1/internal"
+    {
+        return with_request_id(
+            (StatusCode::NOT_FOUND, Body::from("unknown API route")).into_response(),
+            &request_id,
+        );
+    }
     let resolved = resolve_route(&state.routes, path);
     let Some((base, forwarded_path)) = resolved else {
         return with_request_id(
@@ -379,12 +394,22 @@ async fn proxy(
         outgoing = outgoing.header("x-forwarded-for", value);
     }
 
-    let response = match outgoing.body(bytes.to_vec()).send().await {
+    let response = match outgoing
+        .timeout(std::time::Duration::from_secs(UPSTREAM_TIMEOUT_SECS))
+        .body(bytes.to_vec())
+        .send()
+        .await
+    {
         Ok(response) => response,
         Err(e) => {
-            tracing::error!(error = %e, %request_id, "upstream request failed");
+            let status = if e.is_timeout() {
+                StatusCode::GATEWAY_TIMEOUT
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            tracing::error!(error = %e, %request_id, status = %status, "upstream request failed");
             return with_request_id(
-                (StatusCode::BAD_GATEWAY, Body::from("upstream unavailable")).into_response(),
+                (status, Body::from("upstream unavailable")).into_response(),
                 &request_id,
             );
         }
