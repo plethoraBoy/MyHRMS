@@ -45,6 +45,9 @@ All services have real status rows (see `docs/verification/route_sweep.md`): gat
 - Pre-existing `e2elocal` tenant not touched.
 - No non-disposable DBs dropped. No secrets committed. No remote push.
 
+## Typography (2027-01-01)
+- Semantic type scale tokens + base/component typography classes added in `packages/ui/src/styles/theme.css` and `packages/ui/src/styles/globals.css` (Tailwind v4). Remaining `text-[...]` arbitrary sizes removed from `apps/web/src` (11 hits fixed; 0 remain). Existing Daylight DS tokens (`text-body-*`/`text-title-*`/`text-caption-*`/`text-display-*`) left canonical; no mass module rename. E2E/audit scores unchanged.
+
 ## Not green / not proven
 - Cargo audit warnings remain upstream-blocked (waived, ceiling 97-98, not 100).
 - Direct host-port per-service HTTP sweep not possible by design (gateway-only publish); internal probes + gateway routes are green.
