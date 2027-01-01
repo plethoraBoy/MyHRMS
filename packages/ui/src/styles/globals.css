@@ -38,13 +38,6 @@ body {
   font-family: var(--font-sans);
 }
 
-button,
-input,
-select,
-textarea {
-  font-family: var(--font-sans);
-}
-
 /* Hide the default disclosure arrow on Safari. */
 details summary::-webkit-details-marker {
   display: none;

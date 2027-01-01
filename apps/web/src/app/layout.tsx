@@ -1,7 +1,15 @@
 import type { Metadata } from "next";
+import { Urbanist } from "next/font/google";
 
 import "./globals.css";
 import { Providers } from "./providers";
+
+// Reference face is Lufga (commercial, not licensed here). Urbanist is the
+// closest open-source geometric sans: same rounded geometry and airy rhythm.
+const appSans = Urbanist({
+  variable: "--font-app-sans",
+  subsets: ["latin"],
+});
 
 export const metadata: Metadata = {
   // Tenant application identity. The platform control plane (MyHRMSAdmin)
@@ -27,7 +35,7 @@ export const viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" dir="ltr" className="h-full antialiased" suppressHydrationWarning>
+    <html lang="en" dir="ltr" className={`${appSans.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         {/* Set the theme class before first paint: no light-theme flash and no
             hydration mismatch (the class is applied outside React's tree). */}
