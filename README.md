@@ -59,7 +59,8 @@ cargo run -p hrms-work-management  # :8094  (projects, service desk, assets, doc
 # `scripts/dev-backend.ps1` and docker compose start the whole set.
 
 # One-time seed: creates the tenant and first administrator
-# BOOTSTRAP_TENANT_SLUG/BOOTSTRAP_ADMIN_EMAIL/BOOTSTRAP_ADMIN_PASSWORD must be set
+# Set BOOTSTRAP_* values in .env (see .env.example); BOOTSTRAP_ADMIN_EMAIL and
+# BOOTSTRAP_ADMIN_PASSWORD are required (password >= 12 chars).
 cargo run -p hrms-auth -- bootstrap
 
 # Frontend
@@ -82,7 +83,7 @@ yarn workspace web build
 Integration tests use `#[sqlx::test]`, which creates throwaway databases from
 `DATABASE_URL` (required — without it the suites panic rather than skip), so the
 database user needs `CREATEDB`. Point it at the local compose Postgres, e.g.
-`postgres://hrms:<password>@localhost:5433/<db>`. See `docs/TESTING.md`.
+`postgres://hrms:<password>@localhost:5432/<db>` (or your `POSTGRES_PORT`). See `docs/TESTING.md`.
 
 API contracts are generated from the routers: `python scripts/api_inventory.py`
 checks drift, `--write` regenerates `backend/services/*/openapi/` and
