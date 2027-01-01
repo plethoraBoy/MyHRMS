@@ -468,15 +468,16 @@ pub(super) async fn seed_default_components(
     Extension(db): Extension<Db>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
     require_tenant_admin(&user)?;
-    let defaults: Vec<(
-        &str,
-        &str,
-        &str,
-        &str,
+    type DefaultComponent<'a> = (
+        &'a str,
+        &'a str,
+        &'a str,
+        &'a str,
         Option<Decimal>,
         Option<Decimal>,
         bool,
-    )> = vec![
+    );
+    let defaults: Vec<DefaultComponent<'_>> = vec![
         (
             "HRA",
             "House Rent Allowance",

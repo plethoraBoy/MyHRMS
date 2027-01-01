@@ -388,26 +388,73 @@ pub(super) async fn import_attendance(
         let work_date = cell(row, &col, "work_date");
         let status = {
             let v = cell(row, &col, "status");
-            if v.is_empty() {
+            let value = if v.is_empty() {
                 "present".to_string()
             } else {
                 v.to_lowercase()
+            };
+            match value.as_str() {
+                "present" | "absent" | "half_day" | "leave" | "holiday" | "weekend" => value,
+                _ => {
+                    errors.push(serde_json::json!({ "row": row_number, "error": "status must be one of present, absent, half_day, leave, holiday, weekend" }));
+                    continue;
+                }
             }
         };
         let worked_minutes = cell(row, &col, "worked_minutes");
         let notes = cell(row, &col, "notes");
         let check_in = cell(row, &col, "check_in_at");
         let check_out = cell(row, &col, "check_out_at");
-        let parsed = (|| -> ApiResult<(uuid::Uuid, NaiveDate, i32, Option<chrono::DateTime<Utc>>, Option<chrono::DateTime<Utc>>)> {
-            let employee_id = uuid::Uuid::parse_str(employee_id.trim()).map_err(|_| ApiError::Validation("employee_id must be a UUID".into()))?;
-            let work_date = NaiveDate::parse_from_str(work_date.trim(), "%Y-%m-%d").map_err(|_| ApiError::Validation("work_date must be YYYY-MM-DD".into()))?;
-            let worked_minutes: i32 = if worked_minutes.trim().is_empty() { 0 } else { worked_minutes.trim().parse().map_err(|_| ApiError::Validation("worked_minutes must be an integer".into()))? };
+        type ParsedRow = (
+            uuid::Uuid,
+            NaiveDate,
+            i32,
+            Option<chrono::DateTime<Utc>>,
+            Option<chrono::DateTime<Utc>>,
+        );
+        let parsed = (|| -> ApiResult<ParsedRow> {
+            let employee_id = uuid::Uuid::parse_str(employee_id.trim())
+                .map_err(|_| ApiError::Validation("employee_id must be a UUID".into()))?;
+            let work_date = NaiveDate::parse_from_str(work_date.trim(), "%Y-%m-%d")
+                .map_err(|_| ApiError::Validation("work_date must be YYYY-MM-DD".into()))?;
+            let worked_minutes: i32 = if worked_minutes.trim().is_empty() {
+                0
+            } else {
+                worked_minutes
+                    .trim()
+                    .parse()
+                    .map_err(|_| ApiError::Validation("worked_minutes must be an integer".into()))?
+            };
+            if !(0..=24 * 60).contains(&worked_minutes) {
+                return Err(ApiError::Validation(
+                    "worked_minutes must be between 0 and 1440".into(),
+                ));
+            }
             let parse_dt = |v: &str, field: &str| -> ApiResult<Option<chrono::DateTime<Utc>>> {
                 let t = v.trim();
-                if t.is_empty() { return Ok(None); }
-                chrono::DateTime::parse_from_rfc3339(t).map(|d| Some(d.with_timezone(&Utc))).map_err(|_| ApiError::Validation(format!("{field} must be RFC3339 datetime")))
+                if t.is_empty() {
+                    return Ok(None);
+                }
+                chrono::DateTime::parse_from_rfc3339(t)
+                    .map(|d| Some(d.with_timezone(&Utc)))
+                    .map_err(|_| ApiError::Validation(format!("{field} must be RFC3339 datetime")))
             };
-            Ok((employee_id, work_date, worked_minutes, parse_dt(&check_in, "check_in_at")?, parse_dt(&check_out, "check_out_at")?))
+            let check_in_at = parse_dt(&check_in, "check_in_at")?;
+            let check_out_at = parse_dt(&check_out, "check_out_at")?;
+            if let (Some(cin), Some(cout)) = (check_in_at, check_out_at)
+                && cout < cin
+            {
+                return Err(ApiError::Validation(
+                    "check_out_at must be after or equal to check_in_at".into(),
+                ));
+            }
+            Ok((
+                employee_id,
+                work_date,
+                worked_minutes,
+                check_in_at,
+                check_out_at,
+            ))
         })();
         match parsed {
             Err(e) => errors.push(serde_json::json!({ "row": row_number, "error": e.to_string() })),
