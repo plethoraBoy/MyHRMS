@@ -86,12 +86,19 @@ export interface NavItem {
   tenantSlugs?: string[];
 }
 
+export interface NavSection {
+  label: string;
+  /** Outline icon for the top-level accordion row (tree-sidebar design). */
+  icon?: NavItem["icon"];
+  items: NavItem[];
+}
+
 /** Roles that manage people/workforce data; plain employees never see HR pages. */
 const HR_MANAGER_ROLES = ["super_admin", "tenant_admin", "hr_manager", "hr_executive", "manager"];
 
 // Grouped for scanability (small chunks, most-used first). Keep permissions/
 // roles/module/tenant filters intact when moving items.
-export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
+export const NAV_SECTIONS: NavSection[] = [
   {
     label: "",
     items: [
@@ -100,6 +107,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "People",
+    icon: RiTeamLine,
     items: [
       { href: "/employees", label: "Employees", icon: RiTeamLine, permission: PERMISSIONS.employeeView, roles: HR_MANAGER_ROLES, tenantOnly: true },
       { href: "/onboarding", label: "Onboarding", icon: RiUserAddLine, permission: PERMISSIONS.onboardingView, roles: HR_MANAGER_ROLES, tenantOnly: true },
@@ -109,6 +117,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Time & Leave",
+    icon: RiTimeLine,
     items: [
       { href: "/attendance", label: "Attendance", icon: RiTimeLine, permission: PERMISSIONS.attendanceView, tenantOnly: true },
       { href: "/leave", label: "Leave", icon: RiCalendarCheckLine, permission: PERMISSIONS.leaveView, tenantOnly: true },
@@ -118,6 +127,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Work & Performance",
+    icon: RiUserStarLine,
     items: [
       { href: "/projects", label: "Projects", icon: RiKanbanView, permission: PERMISSIONS.projectsView, tenantOnly: true },
       { href: "/performance", label: "Performance", icon: RiUserStarLine, permission: PERMISSIONS.performanceView, tenantOnly: true },
@@ -127,6 +137,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Finance",
+    icon: RiMoneyDollarCircleLine,
     items: [
       { href: "/payroll", label: "Payroll", icon: RiMoneyRupeeCircleLine, permission: PERMISSIONS.payrollView, tenantOnly: true },
       { href: "/expenses", label: "Expenses", icon: RiMoneyDollarCircleLine, permission: PERMISSIONS.expenseView, tenantOnly: true },
@@ -136,6 +147,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Operations",
+    icon: RiStackLine,
     items: [
       { href: "/assets", label: "Assets", icon: RiComputerLine, permission: PERMISSIONS.assetView, tenantOnly: true },
       { href: "/warehouse", label: "Warehouse", icon: RiStackLine, tenantOnly: true, tenantSlugs: ["dorcas"] },
@@ -146,6 +158,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Communication",
+    icon: RiMessage3Line,
     items: [
       { href: "/connect", label: "Connect", icon: RiMessage3Line, permission: PERMISSIONS.connectUse, tenantOnly: true },
       { href: "/servicedesk", label: "Service Desk", icon: RiQuestionAnswerLine, permission: PERMISSIONS.serviceDeskView, tenantOnly: true },
@@ -154,6 +167,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Compliance & Reports",
+    icon: RiShieldCheckLine,
     items: [
       { href: "/reports", label: "Reports", icon: RiBarChartLine, permission: PERMISSIONS.reportsExport, tenantOnly: true },
       { href: "/workflows", label: "Workflows", icon: RiFlowChart, permission: PERMISSIONS.documentsView, roles: HR_MANAGER_ROLES, tenantOnly: true },
@@ -162,6 +176,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Administration",
+    icon: RiSettings3Line,
     items: [
       { href: "/setup", label: "Setup", icon: RiFlagLine, permission: PERMISSIONS.organizationManage, tenantOnly: true },
       { href: "/settings", label: "Settings", icon: RiSettings3Line },
@@ -179,6 +194,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Institution Management",
+    icon: RiBuilding2Line,
     items: [
       { href: "/my-work/institutions", label: "Institutions", icon: RiBuilding2Line, permission: PERMISSIONS.schoolInstitutionsView, module: "school_health", tenantOnly: true },
       { href: "/my-work/academic-years", label: "Academic Years", icon: RiGraduationCapLine, permission: PERMISSIONS.schoolAcademicYearsView, module: "school_health", tenantOnly: true },
@@ -187,6 +203,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Student Management",
+    icon: RiUserHeartLine,
     items: [
       { href: "/my-work/students", label: "Students", icon: RiUserHeartLine, permission: PERMISSIONS.schoolStudentsView, module: "school_health", tenantOnly: true },
       { href: "/my-work/students/import", label: "Bulk Import", icon: RiUploadLine, permission: PERMISSIONS.schoolStudentsImport, module: "school_health", tenantOnly: true },
@@ -194,6 +211,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Health Management",
+    icon: RiHeartPulseLine,
     items: [
       { href: "/my-work/health-camps", label: "Health Camps", icon: RiTentLine, permission: PERMISSIONS.schoolHealthCampsView, module: "school_health", tenantOnly: true },
       { href: "/my-work/health-assessments", label: "Health Assessments", icon: RiStethoscopeLine, permission: PERMISSIONS.schoolAssessmentsView, module: "school_health", tenantOnly: true },
@@ -201,6 +219,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Health Room",
+    icon: RiClipboardLine,
     items: [
       { href: "/my-work/op-cases", label: "OP Cases", icon: RiClipboardLine, permission: PERMISSIONS.schoolOPCasesView, module: "school_health", tenantOnly: true },
       { href: "/my-work/complaints", label: "Complaint Master", icon: RiFileList3Line, permission: PERMISSIONS.schoolComplaintsView, module: "school_health", tenantOnly: true },
@@ -208,6 +227,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Medicine & Stock",
+    icon: RiCapsuleLine,
     items: [
       { href: "/my-work/medicines", label: "Medicines", icon: RiCapsuleLine, permission: PERMISSIONS.schoolMedicinesView, module: "school_health", tenantOnly: true },
       { href: "/my-work/stock", label: "Stock", icon: RiFlaskLine, permission: PERMISSIONS.schoolStockView, module: "school_health", tenantOnly: true },
@@ -217,6 +237,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Reports",
+    icon: RiBarChartLine,
     items: [
       { href: "/my-work/reports/institution-types", label: "Institution Overview", icon: RiColumnChartLine, permission: PERMISSIONS.schoolReportsView, module: "school_health", tenantOnly: true },
       { href: "/my-work/reports/health-room", label: "Health Room Reports", icon: RiLineChartLine, permission: PERMISSIONS.schoolHealthRecordsView, module: "school_health", tenantOnly: true },
@@ -226,6 +247,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Administration",
+    icon: RiShieldUserLine,
     items: [
       { href: "/my-work/users", label: "Users", icon: RiUser3Line, permission: PERMISSIONS.schoolUsersManage, module: "school_health", tenantOnly: true },
       { href: "/my-work/roles", label: "Roles", icon: RiShieldKeyholeLine, permission: PERMISSIONS.schoolRolesManage, module: "school_health", tenantOnly: true },
@@ -237,21 +259,24 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
 ];
 
 /** Platform administration sidebar sections (control plane only), A–J. */
-export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
+export const PLATFORM_SECTIONS: NavSection[] = [
   {
     label: "Overview",
+    icon: RiDashboardLine,
     items: [
       { href: "/platform", label: "Dashboard", icon: RiDashboardLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Tenant Management",
+    icon: RiBuilding2Line,
     items: [
       { href: "/platform/organizations", label: "All Organizations", icon: RiBuilding2Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Infrastructure",
+    icon: RiDatabase2Line,
     items: [
       { href: "/platform/infrastructure", label: "Database Servers", icon: RiDatabase2Line, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/infrastructure/jobs", label: "Provisioning Jobs", icon: RiExchangeLine, roles: ["super_admin"], platformOnly: true },
@@ -261,6 +286,7 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Billing & Subscriptions",
+    icon: RiBillLine,
     items: [
       { href: "/platform/billing", label: "Subscriptions & Plans", icon: RiBillLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/billing/invoices", label: "Invoices & Payments", icon: RiFileTextLine, roles: ["super_admin"], platformOnly: true },
@@ -270,12 +296,14 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Product & Modules",
+    icon: RiApps2Line,
     items: [
       { href: "/platform/modules", label: "Modules & Studio", icon: RiApps2Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Platform Administration",
+    icon: RiShieldUserLine,
     items: [
       { href: "/platform/admin", label: "Administrators & Roles", icon: RiShieldUserLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/admin/sessions", label: "Admin Sessions", icon: RiLoginBoxLine, roles: ["super_admin"], platformOnly: true },
@@ -283,18 +311,21 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Monitoring & Operations",
+    icon: RiHeartPulseLine,
     items: [
       { href: "/platform/monitoring", label: "Service Health", icon: RiHeartPulseLine, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Security & Compliance",
+    icon: RiShieldCheckLine,
     items: [
       { href: "/platform/security", label: "Security & Audit", icon: RiKey2Line, roles: ["super_admin"], platformOnly: true },
     ],
   },
   {
     label: "Support Management",
+    icon: RiInboxLine,
     items: [
       { href: "/platform/support", label: "Support Tickets", icon: RiInboxLine, roles: ["super_admin"], platformOnly: true },
       { href: "/platform/support/access-grants", label: "Access Grants", icon: RiLockLine, roles: ["super_admin"], platformOnly: true },
@@ -303,6 +334,7 @@ export const PLATFORM_SECTIONS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Platform Settings",
+    icon: RiSettings3Line,
     items: [
       { href: "/platform/settings", label: "Settings", icon: RiSettings3Line, roles: ["super_admin"], platformOnly: true },
     ],

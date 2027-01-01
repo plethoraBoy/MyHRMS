@@ -25,19 +25,21 @@ import { Breadcrumb, BreadcrumbItem } from "@workspace/ui/components/base/breadc
 import { Drawer, DrawerBody, DrawerHeader } from "@workspace/ui/components/base/drawer/drawer";
 import { Popover, PopoverTrigger } from "@workspace/ui/components/base/popover/popover";
 import { ScrollFade, useScrollFade } from "@workspace/ui/components/foundations/scroll-fade/scroll-fade";
+import { TreeSidebarBrand, TreeSidebarNav } from "@workspace/ui/components/patterns/tree-sidebar";
 import { useDirection } from "@workspace/ui/components/foundations/direction/direction";
 import { Tooltip, TooltipTrigger } from "@workspace/ui/components/base/tooltip/tooltip";
 import { Toaster } from "@workspace/ui/components/base/toast/toast";
 import { cx } from "@workspace/ui/utils/cx";
 import { initials } from "@workspace/shared/format";
 import { hasPermission, PERMISSIONS } from "@workspace/shared/permissions";
-import { usePlatformOrganizations, useUnreadNotificationCount } from "@workspace/api-client/hooks";
+import { useApprovalInbox, useLowStock, usePlatformOrganizations, useUnreadNotificationCount } from "@workspace/api-client/hooks";
 
 import { api, ApiError } from "@workspace/api-client/client";
 
 import { useAuth } from "@/stores/auth-store";
 import { PREVIEW_ROLES, previewRolePermissions, useTenantPreview } from "@/stores/preview-store";
 import { type NavItem, SCHOOL_HEALTH_LABEL, isPlatformWorkspace, isSchoolOnlyAccess, titleFor, visibleSectionsForWorkspace, workspaceName } from "@/lib/navigation";
+import { sectionsToTreeNodes } from "@/lib/navigation/tree-config";
 import { ContextSwitcher } from "@/components/context-switcher";
 import { LinkButton } from "@/components/link-button";
 import { AnnouncementBanner } from "@/components/announcement-banner";
@@ -45,143 +47,6 @@ import { GlobalSearch } from "@/components/global-search";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { roleChipStyle } from "@/lib/role-color";
-
-function NavList({
-  pathname,
-  sections,
-  collapsed = false,
-}: {
-  pathname: string;
-  sections: ReturnType<typeof visibleSectionsForWorkspace>;
-  collapsed?: boolean;
-}) {
-  // Collapsible groups: a group containing the active route always stays open.
-  const [closedGroups, setClosedGroups] = useState<string[]>([]);
-
-  useEffect(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem("dorcos-nav-groups") ?? "[]");
-      if (Array.isArray(stored)) setClosedGroups(stored.filter((item) => typeof item === "string"));
-    } catch {
-      // Ignore corrupt storage; groups default to open.
-    }
-  }, []);
-
-  const toggleGroup = (label: string) => {
-    setClosedGroups((current) => {
-      const next = current.includes(label)
-        ? current.filter((item) => item !== label)
-        : [...current, label];
-      localStorage.setItem("dorcos-nav-groups", JSON.stringify(next));
-      return next;
-    });
-  };
-
-  // Longest matching href wins: "/platform" must not light up on "/platform/billing".
-  const activeHref = sections
-    .flatMap((section) => section.items)
-    .map((item) => item.href)
-    .filter((href) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)))
-    .sort((a, b) => b.length - a.length)[0];
-
-  const isActive = (href: string) => href === activeHref;
-
-  const renderLink = ({ href, label, icon: Icon }: NavItem) => {
-    const active = isActive(href);
-    const link = (
-      <Link
-        key={href}
-        href={href}
-        prefetch
-        aria-label={collapsed ? label : undefined}
-        aria-current={active ? "page" : undefined}
-        className={cx(
-          // Daylight language: pill rows on the lavender panel; the active
-          // row is a solid Ink pill (the reference's black nav pill), and the
-          // collapsed rail is a column of outlined circles.
-          "group flex items-center rounded-full p-2 text-body-medium outline-none transition-[width,background-color] duration-300 ease-in-out motion-reduce:transition-none",
-          "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-          // No gap when collapsed: with the label slot at max-w-0, a gap
-          // would push the icon off-center inside the 36px circle.
-          collapsed ? "size-9 shrink-0 justify-center gap-0" : "w-full gap-2",
-          active
-            ? "bg-text-primary text-background-primary-default shadow-sm"
-            : collapsed
-              ? "border border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-primary-hover"
-              : "text-text-secondary hover:bg-background-primary-default hover:text-text-primary",
-        )}
-      >
-        <Icon
-          className={cx(
-            "size-5 shrink-0 transition-colors",
-            active
-              ? "text-background-primary-default"
-              : "text-foreground-icon-secondary group-hover:text-foreground-icon-primary",
-          )}
-          aria-hidden
-        />
-        {/* Collapsible label slot (dashboard sidebar pattern): the text
-            blurs and shrinks away as the rail closes while the icon stays
-            pinned, so rows never jump to center. */}
-        <span
-          className={cx(
-            "flex min-w-0 items-center overflow-hidden transition-[max-width,opacity] duration-200 ease-out motion-reduce:transition-none",
-            collapsed ? "max-w-0 opacity-0" : "max-w-full opacity-100",
-          )}
-        >
-          <span className="truncate">{label}</span>
-        </span>
-      </Link>
-    );
-    if (!collapsed) return link;
-    // Collapsed rail: the design system tooltip on hover/focus. The Link renders a
-    // native anchor, which is already focusable, so it is the trigger
-    // directly - wrapping it in Focusable only produced "child must be
-    // focusable" warnings (react-aria can't see through the component).
-    return (
-      <TooltipTrigger key={href}>
-        {link}
-        <Tooltip placement="right">{label}</Tooltip>
-      </TooltipTrigger>
-    );
-  };
-
-  return (
-    <nav aria-label="Main navigation" className={cx("flex flex-col", collapsed ? "gap-2" : "gap-3")}>
-      {sections.map((section, index) => {
-        const sectionActive = section.items.some((item) => isActive(item.href));
-        // Collapsed mode has no group headers, so every group is listed.
-        const open = collapsed || sectionActive || !closedGroups.includes(section.label);
-        return (
-          <div key={section.label} className="flex flex-col gap-0.5">
-            {section.label === "" || collapsed ? (
-              // Ungrouped section (e.g. school Dashboard): no header row.
-              collapsed && index > 0 && <div className="mx-2 my-1.5 border-t border-separator-border" aria-hidden />
-            ) : (
-              <button
-                type="button"
-                onClick={() => toggleGroup(section.label)}
-                aria-expanded={open}
-                className="flex h-8 items-center justify-between gap-2 rounded-full px-3 text-caption-1-semibold text-text-tertiary outline-none transition-colors hover:bg-background-primary-default hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-              >
-                <span className="truncate">{section.label}</span>
-                <RiArrowDownSLine
-                  className={cx("size-3.5 shrink-0 transition-transform duration-150", !open && "-rotate-90")}
-                  aria-hidden
-                />
-              </button>
-            )}
-            {open && (
-              <div className={cx("flex flex-col gap-0.5", collapsed && "items-center gap-2")}>
-                {section.items.map(renderLink)}
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </nav>
-  );
-}
 
 /**
  * Every area's rows stay mounted in one grid cell and cross-fade/slide in
@@ -194,11 +59,13 @@ function AreaPanels({
   activeId,
   pathname,
   collapsed = false,
+  counts,
 }: {
   areas: { id: string; sections: ReturnType<typeof visibleSectionsForWorkspace> }[];
   activeId?: string;
   pathname: string;
   collapsed?: boolean;
+  counts?: Record<string, number>;
 }) {
   const direction = useDirection();
   const rtlSign = direction === "rtl" ? -1 : 1;
@@ -228,7 +95,12 @@ function AreaPanels({
               !isActive && "pointer-events-none",
             )}
           >
-            <NavList pathname={pathname} sections={area.sections} collapsed={collapsed} />
+            <TreeSidebarNav
+              nodes={sectionsToTreeNodes(area.sections, counts)}
+              pathname={pathname}
+              collapsed={collapsed}
+              storageKey="dorcos-nav-groups-v2"
+            />
           </div>
         );
       })}
@@ -422,6 +294,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [user?.permissions, user?.roles, user?.tenantSlug, previewActive, previewRoleId, enabledModules],
   );
   const allItems = sections.flatMap((section) => section.items);
+  // Sidebar queue badges: fetched only when the destination is visible for
+  // this user, so roles without access never trigger a forbidden request.
+  const approvalsVisible = allItems.some((item) => item.href === "/approvals");
+  const lowStockVisible = allItems.some((item) => item.href === "/my-work/stock/low-stock");
+  const approvalsQuery = useApprovalInbox(approvalsVisible);
+  const lowStockQuery = useLowStock(lowStockVisible);
+  const navCounts = useMemo<Record<string, number>>(() => {
+    const map: Record<string, number> = {};
+    const pendingApprovals = approvalsQuery.data?.data.items.length ?? 0;
+    if (approvalsVisible && pendingApprovals > 0) map["/approvals"] = pendingApprovals;
+    const lowStockCount = lowStockQuery.data?.data.low_stock.length ?? 0;
+    if (lowStockVisible && lowStockCount > 0) map["/my-work/stock/low-stock"] = lowStockCount;
+    return map;
+  }, [approvalsQuery.data, lowStockQuery.data, approvalsVisible, lowStockVisible]);
   // Segregated sidebar areas (dashboard-sidebar pattern): the tab
   // row switches between My Profile (HR sections) and Dorcas Health, and a
   // pick swaps the rows in place without navigating. The tab owning the
@@ -589,78 +475,91 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       <aside
         className={cx(
-          "sticky top-3 ms-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col overflow-hidden rounded-[28px] bg-background-secondary-default p-2 transition-[width] duration-200 ease-out [contain:layout_paint] will-change-[width] lg:flex",
-          collapsed ? "w-[64px]" : "w-[264px]",
+          // background-primary-hover (#f4f5fa) is the Daylight token closest
+          // to the reference's soft #F5F5F5 off-white; dark mode flips it.
+          "sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden bg-background-primary-hover transition-[width] duration-200 ease-out will-change-[width] lg:flex",
+          collapsed ? "w-[84px]" : "w-[240px]",
         )}
       >
-        {/* The tab row sits at the very top of the panel (dashboard sidebar
-            pattern), full width at the panel's 5px inset. */}
-        <ContextSwitcher
-          collapsed={collapsed}
-          areas={areas}
-          active={activeAreaId}
-          onPick={pickArea}
-        />
-
-        <div
-          className={cx(
-            "flex items-center gap-3 px-1 pt-1",
-            collapsed ? "flex-col" : "justify-between",
-          )}
-        >
-          <div className={cx("flex min-w-0 items-center gap-3", collapsed && "justify-center")}>
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-text-primary text-body-medium text-background-primary-default">
-              {workspace.charAt(0)}
-            </span>
-            {!collapsed && (
-              <div className="min-w-0">
-                <p className="truncate text-title-3-semibold text-text-primary">{workspace}</p>
-                <p className="truncate text-caption-1-regular text-text-tertiary">
-                  {platformWorkspace && !previewActive
+        <div className={cx("flex min-h-0 flex-1 flex-col", collapsed ? "px-2 py-5" : "px-3 pt-7 pb-4")}>
+          {/* Brand slot + collapse control (old style, top-aligned). */}
+          <div className={cx("flex shrink-0 items-start", collapsed ? "flex-col items-center gap-4 px-1 pb-6" : "justify-between gap-3 px-3 pb-8")}>
+            {collapsed ? (
+              <TooltipTrigger>
+                <span className="inline-flex">
+                  <TreeSidebarBrand
+                    collapsed={collapsed}
+                    wordmark={workspace}
+                    subtitle={
+                      platformWorkspace && !previewActive
+                        ? "Workforce platform"
+                        : activeAreaId === "school"
+                          ? SCHOOL_HEALTH_LABEL
+                          : "My Profile"
+                    }
+                  />
+                </span>
+                <Tooltip placement="right">{workspace}</Tooltip>
+              </TooltipTrigger>
+            ) : (
+              <TreeSidebarBrand
+                collapsed={collapsed}
+                wordmark={workspace}
+                subtitle={
+                  platformWorkspace && !previewActive
                     ? "Workforce platform"
                     : activeAreaId === "school"
                       ? SCHOOL_HEALTH_LABEL
-                      : "My Profile"}
-                </p>
-              </div>
+                      : "My Profile"
+                }
+              />
             )}
+            <TooltipTrigger>
+              <Button
+                variant="secondary"
+                size="xs"
+                iconOnly
+                tabIndex={0}
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-expanded={!collapsed}
+                leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
+                onClick={toggleSidebar}
+              />
+              <Tooltip placement="right">
+                {collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              </Tooltip>
+            </TooltipTrigger>
           </div>
-          <TooltipTrigger>
-            <Button
-              variant="secondary"
-              size="xs"
-              iconOnly
-              tabIndex={0}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-expanded={!collapsed}
-              leadingIcon={collapsed ? RiMenuUnfoldLine : RiMenuFoldLine}
-              onClick={toggleSidebar}
+
+          {/* Area switcher (My Profile / School Health) — app chrome, not nav. */}
+          <div className="shrink-0 px-1">
+            <ContextSwitcher
+              collapsed={collapsed}
+              areas={areas}
+              active={activeAreaId}
+              onPick={pickArea}
             />
-            <Tooltip placement="right">
-              {collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            </Tooltip>
-          </TooltipTrigger>
-        </div>
-
-        <TenantPreviewSwitcher collapsed={collapsed} />
-
-        <div className="relative mt-3 min-h-0 flex-1 px-1">
-          <div
-            onScroll={navFade.onScroll}
-            className={cx(
-              "h-full overflow-y-auto overflow-x-hidden overscroll-contain pb-2",
-              // Expanded: thin 8px scrollbar. Collapsed rail: no visible
-              // scrollbar at all (dashboard sidebar pattern) so the
-              // 60px panel stays centered — the scroll fade still signals
-              // more content below, and wheel/trackpad scrolling works.
-              collapsed
-                ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                : "[scrollbar-width:thin] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border-button-hover",
-            )}
-          >
-            <AreaPanels areas={areas} activeId={activeAreaId} pathname={pathname} collapsed={collapsed} />
           </div>
-          <ScrollFade progress={navFade.progress} surfaceClassName="from-background-secondary-default" />
+
+          <TenantPreviewSwitcher collapsed={collapsed} />
+
+          <div className="relative mt-2 min-h-0 flex-1">
+            <div
+              onScroll={navFade.onScroll}
+              className={cx(
+                "h-full overflow-y-auto overflow-x-hidden overscroll-contain pb-3",
+                collapsed
+                  ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  : "[scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border-button-default",
+              )}
+            >
+              <AreaPanels areas={areas} activeId={activeAreaId} pathname={pathname} collapsed={collapsed} counts={navCounts} />
+            </div>
+            <ScrollFade progress={navFade.progress} surfaceClassName="from-background-primary-hover" />
+          </div>
+
+
         </div>
       </aside>
 
@@ -853,7 +752,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <TenantPreviewSwitcher />
           <ContextSwitcher areas={areas} active={activeAreaId} onPick={pickArea} />
-          <AreaPanels areas={areas} activeId={activeAreaId} pathname={pathname} />
+          <AreaPanels areas={areas} activeId={activeAreaId} pathname={pathname} counts={navCounts} />
         </DrawerBody>
       </Drawer>
 

@@ -1003,10 +1003,11 @@ export function useStockTransactions(
     queryFn: () => api.stockTransactions(params),
   });
 }
-export function useLowStock() {
+export function useLowStock(enabled = true) {
   return useQuery({
     queryKey: ["low-stock"],
     queryFn: () => api.lowStock(),
+    enabled,
   });
 }
 export function useExpiryAlerts() {

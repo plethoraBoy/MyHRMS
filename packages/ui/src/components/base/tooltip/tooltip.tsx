@@ -68,7 +68,7 @@ export function Tooltip({ children, className, size = "sm", showArrow = true, of
       {...props}
       className={(state) =>
         cx(
-          "pointer-events-none z-120 max-w-[240px] select-none rounded-lg border border-border-button-default bg-background-primary-default text-text-primary shadow-dropdown",
+          "pointer-events-none z-120 max-w-[240px] select-none rounded-full border border-border-button-default bg-background-primary-default text-text-primary shadow-dropdown",
           sizeClass[size],
           // React Aria stamps data-entering on mount, then removes it so the
           // base classes transition in; data-exiting holds it mounted while the
