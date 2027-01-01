@@ -77,3 +77,10 @@ textarea {
   --color-health-peach: var(--color-orange-300);
   --color-health-blue: var(--color-sky-300);
 }
+
+/* Theme toggle: View Transitions API circle reveal (animated-theme-toggler method). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
