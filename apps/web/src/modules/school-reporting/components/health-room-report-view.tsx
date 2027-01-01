@@ -232,7 +232,7 @@ export function HealthRoomReportView() {
     return [...counts.entries()]
       .map(([label, value]) => ({ label, value }))
       .sort((a, b) => b.value - a.value);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [filteredCases, complaintNameById]);
 
   const statusCounts = useMemo(() => {
@@ -279,7 +279,7 @@ export function HealthRoomReportView() {
       uniqueComplaints: complaintLabels.size,
       frequentVisitorsCount: patientIds.size,
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [filteredCases, complaintNameById, from, to, reportTotalCases, reportSchoolsWithActivity]);
 
   const trendPoints = ((trendData?.data ?? []) as unknown as HealthRoomRow[]).map((row) => ({

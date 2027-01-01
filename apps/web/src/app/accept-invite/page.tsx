@@ -44,6 +44,10 @@ function AcceptInviteForm() {
       className="flex w-full max-w-sm flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
+        if (password.length < 12) {
+          setError("Password must be at least 12 characters.");
+          return;
+        }
         if (password !== confirm) {
           setError("Passwords do not match.");
           return;
@@ -75,7 +79,7 @@ export default function AcceptInvitePage() {
         </span>
         <div className="flex flex-col items-center gap-1 text-center">
           <h1 className="text-title-2-medium text-text-primary">You&apos;re invited</h1>
-          <p className="text-body-2-regular text-text-secondary">Set your password to activate your administrator account.</p>
+          <p className="text-body-2-regular text-text-secondary">Set your password to activate your account.</p>
         </div>
         <Suspense fallback={null}>
           <AcceptInviteForm />

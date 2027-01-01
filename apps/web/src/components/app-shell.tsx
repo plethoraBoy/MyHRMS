@@ -37,7 +37,7 @@ import { api, ApiError } from "@workspace/api-client/client";
 
 import { useAuth } from "@/stores/auth-store";
 import { PREVIEW_ROLES, previewRolePermissions, useTenantPreview } from "@/stores/preview-store";
-import { type NavItem, SCHOOL_HEALTH_LABEL, isPlatformWorkspace, isSchoolOnlyAccess, requiredMyWorkPermission, titleFor, visibleSectionsForWorkspace, workspaceName } from "@/lib/navigation";
+import { type NavItem, SCHOOL_HEALTH_LABEL, isPlatformWorkspace, isSchoolOnlyAccess, titleFor, visibleSectionsForWorkspace, workspaceName } from "@/lib/navigation";
 import { ContextSwitcher } from "@/components/context-switcher";
 import { LinkButton } from "@/components/link-button";
 import { AnnouncementBanner } from "@/components/announcement-banner";
@@ -563,7 +563,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
     // Mount-only: one profile sync per shell mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, []);
 
   const toggleSidebar = () => {

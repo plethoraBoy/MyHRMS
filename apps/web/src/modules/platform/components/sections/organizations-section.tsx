@@ -17,7 +17,7 @@ import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-
 import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge } from "@workspace/ui/components/patterns/status-badge";
 import type { PlatformOrganization } from "@workspace/shared/types";
-import { api, ApiError } from "@workspace/api-client/client";
+import { api } from "@workspace/api-client/client";
 import { usePlatformOrganizations } from "@workspace/api-client/hooks";
 
 import { toastApiError } from "../../lib/errors";

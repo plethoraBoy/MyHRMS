@@ -84,6 +84,8 @@ export function LoginView({
   const startSso = () => {
     const base = apiBaseUrl();
     const params = new URLSearchParams({ tenant_slug: workspace.trim(), return_to: redirectTo });
+    // Full browser navigation to the backend SSO endpoint (external to the Next.js app).
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- absolute backend URL
     window.location.href = `${base}/api/v1/auth/sso/start?${params.toString()}`;
   };
 

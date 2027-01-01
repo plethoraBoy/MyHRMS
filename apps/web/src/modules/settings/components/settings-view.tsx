@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "react-qr-code";
-import { RiCheckLine, RiClipboardLine, RiComputerLine, RiLockPasswordLine, RiPaletteLine, RiShieldCheckLine, RiUser3Line } from "@/lib/icons";
+import { RiCheckLine, RiClipboardLine, RiComputerLine, RiLockPasswordLine, RiPaletteLine, RiShieldCheckLine } from "@/lib/icons";
 
 import { Avatar } from "@workspace/ui/components/base/avatar/avatar";
 import { Button } from "@workspace/ui/components/base/buttons/button";

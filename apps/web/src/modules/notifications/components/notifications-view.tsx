@@ -8,7 +8,7 @@ import { Button } from "@workspace/ui/components/base/buttons/button";
 import { Chip } from "@workspace/ui/components/base/badges/chip";
 import { Input } from "@workspace/ui/components/base/input/input";
 import { Textarea } from "@workspace/ui/components/base/textarea/textarea";
-import { Drawer, DrawerBody, DrawerFooter, DrawerHeader, DrawerTrigger } from "@workspace/ui/components/base/drawer/drawer";
+
 import { Skeleton } from "@workspace/ui/components/base/skeleton/skeleton";
 import { EmptyState, ErrorState } from "@workspace/ui/components/patterns/empty-state";
 import { PageHeader } from "@workspace/ui/components/patterns/page-header";

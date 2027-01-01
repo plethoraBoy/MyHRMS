@@ -3,7 +3,6 @@
 import { useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  ArrowUpRight01Icon,
   DropletIcon,
   ShoppingCart01Icon,
   UserIcon as UserGlyph,

@@ -259,7 +259,7 @@ export function NotificationsPanel() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-body-2-medium text-text-primary">Digest</p>
-              <p className="text-caption-1-regular text-text-tertiary">One email each morning with the day's updates.</p>
+              <p className="text-caption-1-regular text-text-tertiary">One email each morning with the day&apos;s updates.</p>
             </div>
             <SegmentedControl
               aria-label="Digest frequency"

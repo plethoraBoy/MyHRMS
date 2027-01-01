@@ -34,8 +34,6 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
  * (including custom roles) neutral. Colour therefore means the same thing in
  * every row and flips correctly in dark mode.
  */
-const ELEVATED_ROLES = ["hr_manager", "hr_executive", "manager"];
-
 /** Deterministic semantic role color (same role => same color, different roles => different color). */
 function RoleBadge({ role, style, color }: { role: string; style?: RoleChipStyle; color?: string | null }) {
   const s = style ?? roleChipStyle(role);

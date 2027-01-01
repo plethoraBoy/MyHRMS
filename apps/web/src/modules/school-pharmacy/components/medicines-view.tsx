@@ -139,7 +139,7 @@ export function MedicinesView() {
       low: medicines.filter((row) => row.is_active && isLow(row)).length,
       inactive: medicines.filter((row) => !row.is_active).length,
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
     [medicines, onHandByMedicine],
   );
 
@@ -177,7 +177,7 @@ export function MedicinesView() {
       return a.name.localeCompare(b.name);
     });
     return rows;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [medicines, search, statusFilter, categoryId, sort, onHandByMedicine, categoryNameById]);
 
   const total = filtered.length;

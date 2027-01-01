@@ -206,7 +206,7 @@ export function StockView() {
       expiring: baseFiltered.filter((row) => row.days !== null && row.days >= 0 && row.days <= 30).length,
       expired: baseFiltered.filter((row) => row.days !== null && row.days < 0).length,
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
     [baseFiltered],
   );
 
@@ -312,7 +312,7 @@ export function StockView() {
     openAdd(mode, { medicineId: deepLinkMedicine });
     router.replace("/my-work/stock");
     // openAdd only resets local form state; it is intentionally not a dep.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [deepLinkMedicine, deepLinkAction, medicinesQuery.isLoading]);
 
   const qty = Number(quantity);

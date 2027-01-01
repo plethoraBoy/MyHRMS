@@ -6,7 +6,6 @@ import {
   RiAddLine,
   RiArrowLeftLine,
   RiAttachment2,
-  RiDeleteBinLine,
   RiDownloadLine,
   RiEditLine,
   RiFileTextLine,

@@ -163,7 +163,7 @@ export function EmployeesView() {
     reset,
     setValue,
     watch,
-    formState: { errors, isSubmitting },
+    formState: { isSubmitting },
   } = useForm<EmployeeForm>({ resolver: zodResolver(employeeSchema), defaultValues: EMPTY_FORM });
 
   const selectedCompany = watch("company_id");

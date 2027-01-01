@@ -2,6 +2,7 @@
 import { useAuth } from "@/stores/auth-store";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 import {
   RiAddLine,
@@ -71,6 +72,7 @@ function csvEscape(value: unknown): string {
 }
 
 export function InstitutionsView() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuth((state) => state.user);
   const [page, setPage] = useState(1);
@@ -268,7 +270,7 @@ export function InstitutionsView() {
               aria-label="Academic structure"
               title="Academic structure"
               onClick={() => {
-                window.location.assign("/my-work/classes-sections");
+                router.push("/my-work/classes-sections");
               }}
             />
           </PermissionGate>

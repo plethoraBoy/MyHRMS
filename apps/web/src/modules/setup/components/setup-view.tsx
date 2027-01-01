@@ -28,7 +28,6 @@ function StepRow({
   onToggleReviewed: (id: SetupStepId, value: boolean) => void;
   saving: boolean;
 }) {
-  const Icon = step.icon;
   return (
     <li className="flex flex-wrap items-center gap-3 py-4">
       <span
