@@ -194,7 +194,8 @@ pub(super) async fn put_values(
     Json(body): Json<CustomValuesPut>,
 ) -> ApiResult<Json<ApiResponse<Vec<CustomValueRow>>>> {
     require(&user, "employee.update")?;
-    employee_in_tenant(&db, user.tenant_id(), id).await?;
+    // Enforce the same object scope as reads: only self / direct report (manager) / tenant (elevated).
+    super::employees::fetch_scoped(&db, &user, id).await?;
     let mut tx = db.begin().await.map_err(map_db_error)?;
     for (key, value) in &body.values {
         let def: Option<(Uuid, String, serde_json::Value)> = sqlx::query_as(
