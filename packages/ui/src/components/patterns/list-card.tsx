@@ -24,8 +24,8 @@ export function ListRow({ leading, title, description, trailing, className }: Li
     <div className={cx("flex items-center gap-3 px-4 py-3", className)}>
       {leading && <div className="shrink-0">{leading}</div>}
       <div className="min-w-0 flex-1">
-        <p className="text-body-2-medium text-text-primary">{title}</p>
-        {description && <p className="mt-0.5 text-caption-1-regular text-text-secondary">{description}</p>}
+        <p className="text-body font-medium text-text-primary">{title}</p>
+        {description && <p className="mt-0.5 text-caption text-text-secondary">{description}</p>}
       </div>
       {trailing && <div className="flex shrink-0 items-center gap-2">{trailing}</div>}
     </div>
