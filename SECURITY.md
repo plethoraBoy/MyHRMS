@@ -20,7 +20,7 @@ Older versions are supported on a best-effort basis only.
 
 Instead, report privately using one of the following:
 
-- **GitHub Security Advisories:** [Report a vulnerability](../../security/advisories/new)
+- **GitHub Security Advisories:** [Report a vulnerability](https://github.com/plethoraBoy/MyHRMS/security/advisories/new)
 - **Email:** `<security@your-org.com>` (PGP key: `<link or fingerprint>`)
 
 ### What to include
