@@ -642,6 +642,8 @@
           "schema":
             "type": "string"
             "format": "uuid"
+      "x-required-permissions":
+        - "payroll.approve"
   "/api/v1/payroll/cycles/{id}/finalize":
     "post":
       "summary": "Finalize run"
@@ -696,6 +698,8 @@
           "schema":
             "type": "string"
             "format": "uuid"
+      "x-required-permissions":
+        - "payroll.approve"
   "/api/v1/payroll/cycles/{id}/payslips.csv":
     "get":
       "summary": "Export run payslips"
@@ -904,6 +908,8 @@
           "schema":
             "type": "string"
             "format": "uuid"
+      "x-required-permissions":
+        - "payroll.approve"
   "/api/v1/payroll/payslips":
     "get":
       "summary": "List payslips"
@@ -1247,6 +1253,8 @@
           "schema":
             "type": "string"
             "format": "uuid"
+      "x-required-permissions":
+        - "payroll.approve"
   "/api/v1/payroll/runs/{id}/finalize":
     "post":
       "summary": "Finalize run"
@@ -1301,6 +1309,8 @@
           "schema":
             "type": "string"
             "format": "uuid"
+      "x-required-permissions":
+        - "payroll.approve"
   "/api/v1/payroll/runs/{id}/journal.csv":
     "get":
       "summary": "Export run journal"
@@ -1553,6 +1563,8 @@
           "schema":
             "type": "string"
             "format": "uuid"
+      "x-required-permissions":
+        - "payroll.approve"
   "/api/v1/payroll/salaries":
     "get":
       "summary": "List salaries"

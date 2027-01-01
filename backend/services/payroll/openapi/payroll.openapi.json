@@ -1047,6 +1047,9 @@
               "format": "uuid"
             }
           }
+        ],
+        "x-required-permissions": [
+          "payroll.approve"
         ]
       }
     },
@@ -1136,6 +1139,9 @@
               "format": "uuid"
             }
           }
+        ],
+        "x-required-permissions": [
+          "payroll.approve"
         ]
       }
     },
@@ -1478,6 +1484,9 @@
               "format": "uuid"
             }
           }
+        ],
+        "x-required-permissions": [
+          "payroll.approve"
         ]
       }
     },
@@ -2041,6 +2050,9 @@
               "format": "uuid"
             }
           }
+        ],
+        "x-required-permissions": [
+          "payroll.approve"
         ]
       }
     },
@@ -2130,6 +2142,9 @@
               "format": "uuid"
             }
           }
+        ],
+        "x-required-permissions": [
+          "payroll.approve"
         ]
       }
     },
@@ -2544,6 +2559,9 @@
               "format": "uuid"
             }
           }
+        ],
+        "x-required-permissions": [
+          "payroll.approve"
         ]
       }
     },

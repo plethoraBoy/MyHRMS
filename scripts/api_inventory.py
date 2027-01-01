@@ -157,14 +157,34 @@ def resolve_handler(expr, bodies):
     return fn_name, perms, internal
 
 
+def macro_handler_permissions(files):
+    """Pick up permissions declared by macro invocations that generate handlers.
+
+    Some handlers are generated (e.g. transition_handler!(approve_run, ..., "payroll.approve"))
+    so there is no `fn` body to scan. We extract (fn_name, [perm]) from common
+    macro shapes so the inventory reflects the real enforcement in the macro.
+    """
+    out = {}
+    # transition_handler!(fn_name, method_ident, "perm.literal")
+    pat = re.compile(r"\btransition_handler!\s*\(\s*(\w+)\s*,\s*\w+\s*,\s*\"([a-z0-9_.*-]+)\"\s*\)")
+    for f in files:
+        text = f.read_text(encoding="utf-8", errors="ignore")
+        for m in pat.finditer(text):
+            out.setdefault(m.group(1), set()).add(m.group(2))
+    return out
+
+
 def build_operations(svc):
     svc_dir = SERVICES_DIR / svc
     raw, files = parse_routes(svc_dir)
     bodies = fn_bodies(files)
+    macro_perms = macro_handler_permissions(files)
     ops = {}  # path -> method -> (handler fn, perms, internal)
     duplicates = []
     for path, method, handler_expr in raw:
         fn_name, perms, internal = resolve_handler(handler_expr, bodies)
+        if not perms and fn_name in macro_perms:
+            perms = sorted(macro_perms[fn_name])
         slot = ops.setdefault(path, {})
         if method in slot:
             duplicates.append(f"{method.upper()} {path}")
