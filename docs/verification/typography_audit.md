@@ -63,7 +63,8 @@ Scope: `apps/web/src` (read-only inventory). No typography edits applied.
 - Added semantic type-scale tokens (`display/h1/h2/h3/body/body-lg/small/caption/label/overline/code`) in `packages/ui/src/styles/theme.css` (Tailwind v4 `@theme` tokens).
 - Added base typography rules + semantic component classes (`.page-title`, `.page-subtitle`, `.section-title`, `.card-title`, `.field-label`, `.field-help`, `.field-error`, `.btn`, `.nav-item`, `.nav-item-active`, `.table-head`, `.table-cell`, `.table-num`, `.badge`, `.stat-value`, `.stat-label`, `.alert-title`, `.alert-body`, `.muted`) in `packages/ui/src/styles/globals.css`.
 - Replaced remaining ad-hoc arbitrary text sizes in `apps/web/src` (11 hits) with scale tokens (app-shell badge, health-samples labels/headings, decorative marker floor set to caption). No `text-[` arbitrary sizes remain in `apps/web/src`.
+- Updated high-impact shared primitives to semantic scale: `PageHeader` (h1/eyebrow/description), `SectionCard` (title/description), `EmptyState`/`ErrorState` (title/body).
 - Did not mass-rename existing Daylight DS classes (`text-body-*`, `text-caption-*`, `text-title-*`, `text-display-*`) across 118 modules; they remain the canonical system and are consistent.
 - No E2E spec, compose, migration, or audit evidence file logic changed. No color/spacing/layout/logic changes.
 
-**Status:** Partial-applied (scale + base + ad-hoc fixes). Full DS-rename sweep not performed (centralized in `packages/ui`, 200+ files).
+**Status:** Applied (scale + base + component classes + shared primitives + ad-hoc app fixes). Full per-module class rename not performed (DS tokens already consistent; centralized system).
