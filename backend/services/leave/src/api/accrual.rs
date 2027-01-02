@@ -343,37 +343,43 @@ pub async fn run_worker(db: Db) {
             let Ok(pool) = pools.pool_for(tenant).await else {
                 continue;
             };
-            match run_monthly_accrual(&pool, &clients, tenant, year, month as i32, None).await {
-                Ok(outcome) => {
-                    if !outcome.already_ran {
-                        tracing::info!(
-                            %tenant, year, month,
-                            employees = outcome.employees_credited,
-                            days = %outcome.days_credited,
-                            "monthly leave accrual credited"
-                        );
-                    }
-                    // Close the previous year on the first run of the year;
-                    // the expiry ledger makes later runs no-ops.
-                    if year > 2000 {
-                        match run_year_end_expiry(&pool, tenant, year, None).await {
-                            Ok(expiry) if !expiry.already_ran => tracing::info!(
-                                %tenant, expired_year = expiry.expired_year,
-                                balances = expiry.balances_expired,
-                                days = %expiry.days_expired,
-                                "year-end leave expiry applied"
-                            ),
-                            Ok(_) => {}
-                            Err(error) => {
-                                tracing::warn!(%tenant, ?error, "year-end leave expiry failed; will retry")
+            // Bind the tenant GUC for the whole per-tenant run: after migration 0092
+            // the fail-closed RLS policy hides rows when the context is empty, so
+            // background accrual/expiry must execute inside `with_tenant_context`.
+            hrms_database::with_tenant_context(tenant, async {
+                match run_monthly_accrual(&pool, &clients, tenant, year, month as i32, None).await {
+                    Ok(outcome) => {
+                        if !outcome.already_ran {
+                            tracing::info!(
+                                %tenant, year, month,
+                                employees = outcome.employees_credited,
+                                days = %outcome.days_credited,
+                                "monthly leave accrual credited"
+                            );
+                        }
+                        // Close the previous year on the first run of the year;
+                        // the expiry ledger makes later runs no-ops.
+                        if year > 2000 {
+                            match run_year_end_expiry(&pool, tenant, year, None).await {
+                                Ok(expiry) if !expiry.already_ran => tracing::info!(
+                                    %tenant, expired_year = expiry.expired_year,
+                                    balances = expiry.balances_expired,
+                                    days = %expiry.days_expired,
+                                    "year-end leave expiry applied"
+                                ),
+                                Ok(_) => {}
+                                Err(error) => {
+                                    tracing::warn!(%tenant, ?error, "year-end leave expiry failed; will retry")
+                                }
                             }
                         }
                     }
+                    Err(error) => {
+                        tracing::warn!(%tenant, ?error, "monthly leave accrual failed; will retry")
+                    }
                 }
-                Err(error) => {
-                    tracing::warn!(%tenant, ?error, "monthly leave accrual failed; will retry")
-                }
-            }
+            })
+            .await;
         }
     }
 }
