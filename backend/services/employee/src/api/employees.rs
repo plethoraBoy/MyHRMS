@@ -385,29 +385,33 @@ pub(super) async fn fetch_scoped(db: &Db, user: &AuthUser, id: Uuid) -> ApiResul
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
-    // Row scope mirrors workforce_analytics: elevated HR/admin roles see the
-    // whole tenant, manager-only callers their own record plus direct
-    // reports, and plain employees only their own record. (employee.view is
-    // seeded for the employee role, so without the last branch any employee
-    // could read every colleague's detail, history and documents.)
-    if !is_elevated(&user.0.roles) {
-        let mine: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2",
-        )
-        .bind(user.user_id())
-        .bind(user.tenant_id())
-        .fetch_optional(db)
-        .await
-        .map_err(map_db_error)?;
-        let allowed = match mine {
-            Some(m) => row.id == m || (is_manager_only(&user.0.roles) && row.manager_id == Some(m)),
-            None => false,
-        };
-        if !allowed {
-            return Err(ApiError::Forbidden);
-        }
-    }
+    ensure_object_scope(db, user, &row).await?;
     Ok(row)
+}
+
+/// Defense-in-depth object scope for a tenant-scoped employee row.
+/// Elevated HR/admin roles see the whole tenant; manager-only callers may
+/// act on their own record or a direct report; plain employees only on
+/// their own record. Callers must still enforce the permission gate.
+async fn ensure_object_scope(db: &Db, user: &AuthUser, row: &Employee) -> ApiResult<()> {
+    if is_elevated(&user.0.roles) {
+        return Ok(());
+    }
+    let mine: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM emp.employees WHERE user_id = $1 AND tenant_id = $2")
+            .bind(user.user_id())
+            .bind(user.tenant_id())
+            .fetch_optional(db)
+            .await
+            .map_err(map_db_error)?;
+    let allowed = match mine {
+        Some(m) => row.id == m || (is_manager_only(&user.0.roles) && row.manager_id == Some(m)),
+        None => false,
+    };
+    if !allowed {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(())
 }
 
 pub(super) async fn get_employee(
@@ -513,6 +517,7 @@ pub(super) async fn update_employee(
     .await
     .map_err(map_db_error)?;
     let before = before.ok_or(ApiError::NotFound)?;
+    ensure_object_scope(&db, &user, &before).await?;
     if let Some(dob) = body.date_of_birth
         && dob >= before.joining_date
     {
@@ -657,6 +662,7 @@ async fn set_status(params: SetStatusParams<'_>) -> ApiResult<Employee> {
     .await
     .map_err(map_db_error)?;
     let before = before.ok_or(ApiError::NotFound)?;
+    ensure_object_scope(db, user, &before).await?;
     let after = sqlx::query_as::<_, Employee>(
         r#"UPDATE emp.employees SET status = $3 WHERE id = $1 AND tenant_id = $2
            RETURNING id, tenant_id, user_id, employee_number, first_name, middle_name,
@@ -723,6 +729,7 @@ pub(super) async fn transfer(
     .await
     .map_err(map_db_error)?;
     let before = before.ok_or(ApiError::NotFound)?;
+    ensure_object_scope(&db, &user, &before).await?;
     // Validate every referenced record against this tenant (and the
     // effective company for departments), mirroring create_employee:
     // binds alone would happily link another tenant's rows in shared-DB mode.
@@ -841,14 +848,7 @@ pub(super) async fn delete_employee(
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if !user
-        .0
-        .roles
-        .iter()
-        .any(|r| r == "tenant_admin" || r == "super_admin")
-    {
-        return Err(ApiError::Forbidden);
-    }
+    require(&user, "employee.delete")?;
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let before = sqlx::query_as::<_, Employee>(
         r#"SELECT id, tenant_id, user_id, employee_number, first_name, middle_name,
@@ -862,6 +862,7 @@ pub(super) async fn delete_employee(
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
+    ensure_object_scope(&db, &user, &before).await?;
 
     sqlx::query("DELETE FROM emp.employment_history WHERE tenant_id = $1 AND employee_id = $2")
         .bind(user.tenant_id())

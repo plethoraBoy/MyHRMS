@@ -351,3 +351,140 @@ async fn separation_terminates_and_records_history(db: PgPool) {
     assert_eq!(sep["effective_from"], "2026-03-15");
     assert_eq!(sep["snapshot"]["reason"], "resigned");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn write_authz_enforces_permission_and_object_scope(db: PgPool) {
+    let s = seed(&db).await;
+    let app = || api::router(db.clone(), jwt_config(), INTERNAL.into());
+    let id = s.report_emp;
+
+    // Role name alone is not enough for delete: tenant_admin role without the
+    // employee.delete permission must be denied (regression: old role-name check).
+    let tenant_admin_no_perm = token(
+        Uuid::new_v4(),
+        s.tenant,
+        &["tenant_admin"],
+        &["employee.view"],
+    );
+    let (status, _) = send(
+        app(),
+        "DELETE",
+        &format!("/api/v1/employees/{id}"),
+        &tenant_admin_no_perm,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // hr_manager has status.manage but must not hard-delete.
+    let hr = token(
+        Uuid::new_v4(),
+        s.tenant,
+        &["hr_manager"],
+        &["employee.view", "employee.update", "employee.status.manage"],
+    );
+    let (status, _) = send(
+        app(),
+        "DELETE",
+        &format!("/api/v1/employees/{id}"),
+        &hr,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // BOLA/IDOR defense-in-depth: a manager-only caller with a mis-granted
+    // write permission cannot mutate an employee outside their reporting line.
+    let rogue_manager = token(
+        s.manager_user,
+        s.tenant,
+        &["manager"],
+        &["employee.view", "employee.update", "employee.status.manage"],
+    );
+    let (status, _) = send(
+        app(),
+        "PATCH",
+        &format!("/api/v1/employees/{}", s.stranger_emp),
+        &rogue_manager,
+        Some(json!({ "designation": "Hacked" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(
+        app(),
+        "POST",
+        &format!("/api/v1/employees/{}/transfers", s.stranger_emp),
+        &rogue_manager,
+        Some(json!({ "effective_from": "2026-02-01" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(
+        app(),
+        "PATCH",
+        &format!("/api/v1/employees/{}/status", s.stranger_emp),
+        &rogue_manager,
+        Some(json!({ "status": "suspended" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Same manager can mutate their direct report (object scope allows it).
+    let (status, body) = send(
+        app(),
+        "PATCH",
+        &format!("/api/v1/employees/{id}"),
+        &rogue_manager,
+        Some(json!({ "designation": "Scoped Update" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Tenant mismatch on write is 404 (no existence leak).
+    let outsider = token(
+        Uuid::new_v4(),
+        s.other_tenant,
+        &["hr_manager"],
+        &[
+            "employee.view",
+            "employee.update",
+            "employee.status.manage",
+            "employee.delete",
+        ],
+    );
+    let (status, _) = send(
+        app(),
+        "PATCH",
+        &format!("/api/v1/employees/{id}"),
+        &outsider,
+        Some(json!({ "designation": "Nope" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = send(
+        app(),
+        "DELETE",
+        &format!("/api/v1/employees/{id}"),
+        &outsider,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Properly permissioned delete succeeds.
+    let admin = token(
+        Uuid::new_v4(),
+        s.tenant,
+        &["tenant_admin"],
+        &["employee.view", "employee.delete"],
+    );
+    let (status, _) = send(
+        app(),
+        "DELETE",
+        &format!("/api/v1/employees/{id}"),
+        &admin,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
