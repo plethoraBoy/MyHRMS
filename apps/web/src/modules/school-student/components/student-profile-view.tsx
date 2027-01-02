@@ -2,13 +2,8 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import {
-  CrosshairIcon,
-  MinusSignIcon,
-  PlusSignIcon,
-  ShoppingCart01Icon,
-} from "@hugeicons/core-free-icons";
+import { AddLinear, ShoppingCartLinear, MinusLinear, GpsLinear } from "mx-icons";
+import type { ComponentType } from "react";
 
 import {
   RiAlertLine,
@@ -108,7 +103,7 @@ function buildRegions(
     record?.bmi ? `BMI ${record.bmi}` : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" Â· ");
 
   return [
     {
@@ -173,17 +168,17 @@ function buildRegions(
   ];
 }
 
-function HugeIcon({ icon, className }: { icon: IconSvgElement; className?: string }) {
-  return <HugeiconsIcon icon={icon} className={className} strokeWidth={1.5} aria-hidden />;
+function MxIcon({ icon: Icon, className }: { icon: ComponentType<{ className?: string; size?: number | string }>; className?: string }) {
+  return <Icon className={className} size={20} aria-hidden />;
 }
 
-const PlusIcon = ({ className }: { className?: string }) => <HugeIcon icon={PlusSignIcon} className={className} />;
-const MinusIcon = ({ className }: { className?: string }) => <HugeIcon icon={MinusSignIcon} className={className} />;
-const Crosshair = ({ className }: { className?: string }) => <HugeIcon icon={CrosshairIcon} className={className} />;
-const CartIcon = ({ className }: { className?: string }) => <HugeIcon icon={ShoppingCart01Icon} className={className} />;
+const PlusIcon = ({ className }: { className?: string }) => <MxIcon icon={AddLinear} className={className} />;
+const MinusIcon = ({ className }: { className?: string }) => <MxIcon icon={MinusLinear} className={className} />;
+const Crosshair = ({ className }: { className?: string }) => <MxIcon icon={GpsLinear} className={className} />;
+const CartIcon = ({ className }: { className?: string }) => <MxIcon icon={ShoppingCartLinear} className={className} />;
 
 /* ------------------------------------------------------------------ */
-/* Body map (400 × 560 space)                                          */
+/* Body map (400 Ã— 560 space)                                          */
 /* ------------------------------------------------------------------ */
 
 function BodyFigure({ kneeSelected }: { kneeSelected: boolean }) {
@@ -348,7 +343,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
       id: a.id,
       date: a.assessment_date,
       time: null,
-      title: a.observations ?? `Health assessment · ${a.status}`,
+      title: a.observations ?? `Health assessment Â· ${a.status}`,
       person: a.assessor_name,
       role: "Assessor",
       soon: false,
@@ -358,7 +353,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
       id: c.id,
       date: c.visit_date,
       time: c.visit_time,
-      title: c.diagnosis ?? c.symptoms ?? `Health room visit · ${c.case_number}`,
+      title: c.diagnosis ?? c.symptoms ?? `Health room visit Â· ${c.case_number}`,
       person: c.referred_to ?? "Health room",
       role: c.referred_to ? "Referred to" : "Health room visit",
       soon: c.status === "open" || c.status === "in_treatment",
@@ -433,7 +428,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
   const detailRows: Array<[string, string]> = [
     ["Student ID", student.student_id],
     ["Date of birth", formatDate(student.date_of_birth ?? null)],
-    ["Gender", student.gender ?? "–"],
+    ["Gender", student.gender ?? "â€“"],
     ["Admission", formatDate(student.admission_date)],
     ["Status", student.status.charAt(0).toUpperCase() + student.status.slice(1)],
   ];
@@ -490,7 +485,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
         </Link>
         <PageHeader
           title={fullName(student)}
-          description={`${student.student_id} · ${student.status.charAt(0).toUpperCase() + student.status.slice(1)} · ${student.gender ? student.gender.replaceAll("_", " ") : "Gender not recorded"}`}
+          description={`${student.student_id} Â· ${student.status.charAt(0).toUpperCase() + student.status.slice(1)} Â· ${student.gender ? student.gender.replaceAll("_", " ") : "Gender not recorded"}`}
           actions={
             <Button variant="secondary" size="small" leadingIcon={RiMessage3Line} onClick={messageGuardian}>
               Contact guardian
@@ -663,13 +658,13 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
                       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption-1-regular text-text-tertiary">
                         {visit.soon && <StatusBadge tone="info">Upcoming</StatusBadge>}
                         <span className="tabular-nums">
-                          {visit.time ? `${visit.time} · ${formatDate(visit.date)}` : formatDate(visit.date)}
+                          {visit.time ? `${visit.time} Â· ${formatDate(visit.date)}` : formatDate(visit.date)}
                         </span>
-                        <span aria-hidden>·</span>
+                        <span aria-hidden>Â·</span>
                         <span>{visit.role}</span>
                         {visit.camp && (
                           <>
-                            <span aria-hidden>·</span>
+                            <span aria-hidden>Â·</span>
                             <span className="truncate">{visit.camp}</span>
                           </>
                         )}
@@ -744,7 +739,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body-2-medium text-text-primary">{item.label}</span>
                       <span className="block text-caption-1-regular text-text-tertiary">
-                        {item.kind} · {formatDate(item.date)}
+                        {item.kind} Â· {formatDate(item.date)}
                       </span>
                     </span>
                   </li>
@@ -764,7 +759,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
             title="Vitals"
             description={
               vitalsFromAssessment && latestAssessment
-                ? `From assessment · ${formatDate(latestAssessment.assessment_date)}`
+                ? `From assessment Â· ${formatDate(latestAssessment.assessment_date)}`
                 : healthRecord?.updated_at
                   ? `Updated ${formatDate(healthRecord.updated_at)}`
                   : "Not recorded yet"
@@ -775,19 +770,19 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
               <div className="flex items-baseline justify-between gap-3 text-body-2-regular">
                 <dt className="text-text-tertiary">Height</dt>
                 <dd className="font-medium tabular-nums text-text-primary">
-                  {vitalHeight ? `${vitalHeight} cm` : "–"}
+                  {vitalHeight ? `${vitalHeight} cm` : "â€“"}
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-3 text-body-2-regular">
                 <dt className="text-text-tertiary">Weight</dt>
                 <dd className="font-medium tabular-nums text-text-primary">
-                  {vitalWeight ? `${vitalWeight} kg` : "–"}
+                  {vitalWeight ? `${vitalWeight} kg` : "â€“"}
                 </dd>
               </div>
               <div>
                 <div className="flex items-baseline justify-between gap-3 text-body-2-regular">
                   <dt className="text-text-tertiary">BMI</dt>
-                  <dd className="font-medium tabular-nums text-text-primary">{vitalBmi || "–"}</dd>
+                  <dd className="font-medium tabular-nums text-text-primary">{vitalBmi || "â€“"}</dd>
                 </div>
                 <div
                   role="meter"
@@ -878,7 +873,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
                           {(c.treatment ?? "Medication issued").split(/[.\n]/)[0].slice(0, 26)}
                         </h3>
                         <p className="text-caption-1-regular text-text-tertiary">
-                          {c.case_number} · {formatDate(c.visit_date)}
+                          {c.case_number} Â· {formatDate(c.visit_date)}
                         </p>
                       </div>
                       <Button
@@ -961,8 +956,8 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
                       <p className="text-caption-1-regular text-text-tertiary">{g.relationship}</p>
                       <p className="mt-1 truncate text-body-2-regular text-text-secondary">
                         {g.phone ? `Phone ${g.phone}` : "No phone"}
-                        {g.email ? ` · ${g.email}` : ""}
-                        {g.address ? ` · ${g.address}` : ""}
+                        {g.email ? ` Â· ${g.email}` : ""}
+                        {g.address ? ` Â· ${g.address}` : ""}
                       </p>
                     </div>
                     <RiUserHeartLine className="size-4 shrink-0 text-text-tertiary" aria-hidden />
@@ -984,7 +979,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
                       <div className="min-w-0">
                         <p className="truncate text-body-medium text-text-primary">{e.academic_year_id}</p>
                         <p className="text-caption-1-regular text-text-tertiary">
-                          {e.class_id ?? "No class"} · {e.section_id ?? "No section"} · from {formatDate(e.enrolled_from)}
+                          {e.class_id ?? "No class"} Â· {e.section_id ?? "No section"} Â· from {formatDate(e.enrolled_from)}
                           {e.enrolled_to ? ` to ${formatDate(e.enrolled_to)}` : ""}
                         </p>
                       </div>
@@ -1034,7 +1029,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
                         <p className="mt-1 text-caption-2-regular text-text-tertiary">
                           Updated {formatDateTime(a.updated_at)}
                           {a.follow_up_required && a.follow_up_date
-                            ? ` · Follow-up ${formatDate(a.follow_up_date)}`
+                            ? ` Â· Follow-up ${formatDate(a.follow_up_date)}`
                             : ""}
                         </p>
                       </div>
@@ -1062,3 +1057,4 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
     </div>
   );
 }
+

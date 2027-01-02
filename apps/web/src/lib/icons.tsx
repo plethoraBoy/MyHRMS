@@ -1,133 +1,122 @@
 "use client";
 
 /**
- * Hugeicons adapter layer.
+ * mx-icons adapter layer.
  *
- * The web app renders Hugeicons (Stroke Rounded, free set) through
- * `@hugeicons/react`'s `HugeiconsIcon` wrapper, exposed under the familiar
- * Remix-style names (`RiDashboardLine`, …) so existing call sites keep
- * working unchanged. Icons accept the Remix-style props (`className`,
- * `aria-hidden`, `size`, `color`, `strokeWidth`); a Tailwind `size-*` /
- * `w-*` class is translated into Hugeicons' numeric `size` prop so the
- * rendered box matches the previous Remix sizing exactly.
+ * The web app renders icons from `mx-icons` (https://mx-icons.vercel.app/)
+ * exposed under the familiar Remix-style names (`RiDashboardLine`, .) so
+ * existing call sites keep working unchanged. Icons accept the Remix-style
+ * props (`className`, `aria-hidden`, `size`, `color`, `strokeWidth`); a
+ * Tailwind `size-*` / `w-*` class is translated into a numeric `size` prop so
+ * the rendered box matches the previous sizing exactly.
  */
-import { forwardRef, type ComponentType } from "react";
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { forwardRef, type ComponentType, type SVGProps } from "react";
 import {
-  Add01Icon,
-  Alert01Icon,
-  AirplaneTakeOff01Icon,
-  Analytics01Icon,
-  ArrowDown01Icon,
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  Attachment01Icon,
-  BankIcon,
-  BarChartIcon,
-  BoldIcon,
-  Book02Icon,
-  BookOpen01Icon,
-  Briefcase01Icon,
-  Building01Icon,
-  Calendar01Icon,
-  CalendarCheck01Icon,
-  Chart01Icon,
-  ChartColumnIcon,
-  ChartHistogramIcon,
-  ChartLineData01Icon,
-  Cancel01Icon,
-  CancelCircleIcon,
-  ClipboardIcon,
-  ClipboardListIcon,
-  Clock01Icon,
-  ComputerIcon,
-  DashboardSquare01Icon,
-  Database01Icon,
-  Delete01Icon,
-  DollarCircleIcon,
-  Download01Icon,
-  Edit01Icon,
-  Exchange01Icon,
-  ExternalLinkIcon,
-  EyeIcon,
-  File01Icon,
-  FileCheckIcon,
-  FileSpreadsheetIcon,
-  FilterIcon,
-  Flag01Icon,
-  FlaskConicalIcon,
-  FloppyDiskIcon,
-  GiftIcon,
-  GitBranchIcon,
-  GraduationCapIcon,
-  Grid2x2Icon,
-  GridViewIcon,
-  HeartPulseIcon,
-  HeartHandshakeIcon,
-  HierarchyIcon,
-  HistoryIcon,
-  HourglassIcon,
-  Image01Icon,
-  InboxIcon,
-  Invoice01Icon,
-  InformationCircleIcon,
-  InputTextIcon,
-  ItalicIcon,
-  KanbanIcon,
-  Key01Icon,
-  Layers01Icon,
-  Link01Icon,
-  ListOrderedIcon,
-  LockIcon,
-  Login01Icon,
-  Logout01Icon,
-  Mail01Icon,
-  MailSend01Icon,
-  Medal01Icon,
-  Medicine01Icon,
-  Megaphone01Icon,
-  Menu01Icon,
-  Message01Icon,
-  MessageQuestionIcon,
-  Moon01Icon,
-  Notification01Icon,
-  PaletteIcon,
-  PasswordValidationIcon,
-  Pdf01Icon,
-  Pen01Icon,
-  PencilEdit01Icon,
-  PillsTabletIcon,
-  PlayIcon,
-  Refresh01Icon,
-  RupeeCircleIcon,
-  School01Icon,
-  Settings01Icon,
-  Settings02Icon,
-  ShieldCheckIcon,
-  ShieldKeyIcon,
-  ShieldUserIcon,
-  SidebarLeft01Icon,
-  SidebarRight01Icon,
-  SourceCodeIcon,
-  StarIcon,
-  StethoscopeIcon,
-  Sun01Icon,
-  Tag01Icon,
-  TaskDone01Icon,
-  TentIcon,
-  Tick01Icon,
-  UnderlineIcon,
-  Upload01Icon,
-  User02Icon,
-  UserIcon,
-  UserAdd01Icon,
-  UserGroupIcon,
-  UserLove01Icon,
-  UserStar01Icon,
-  WorkflowSquare01Icon,
-} from "@hugeicons/core-free-icons";
+  AddLinear,
+  AirplaneLinear,
+  ArrowDown2Linear,
+  ArrowLeftLinear,
+  ArrowRightLinear,
+  ArrowSwapHorizontalLinear,
+  BillLinear,
+  BookLinear,
+  BookmarkLinear,
+  BriefcaseLinear,
+  Buildings2Linear,
+  CalendarLinear,
+  CalendarTickLinear,
+  CardLinear,
+  CategoryLinear,
+  Chart2Linear,
+  ChartLinear,
+  ChartSquareLinear,
+  ClipboardTextLinear,
+  ClockLinear,
+  CloseCircleLinear,
+  CloseSquareLinear,
+  CodeLinear,
+  ColorSwatchLinear,
+  DangerLinear,
+  DataLinear,
+  DirectInboxLinear,
+  DocumentDownloadLinear,
+  DocumentTextLinear,
+  DocumentUploadLinear,
+  DollarCircleLinear,
+  Edit2Linear,
+  Element2Linear,
+  Element3Linear,
+  Element4Linear,
+  ExportLinear,
+  EyeLinear,
+  FilterLinear,
+  FlagLinear,
+  FlashLinear,
+  GalleryLinear,
+  GiftLinear,
+  GlassLinear,
+  GraphLinear,
+  HealthLinear,
+  HeartAddLinear,
+  HeartLinear,
+  HierarchyLinear,
+  InfoCircleLinear,
+  KeyLinear,
+  LayerLinear,
+  Link2Linear,
+  LinkLinear,
+  LockLinear,
+  LoginLinear,
+  LogoutLinear,
+  MedalStarLinear,
+  MenuLinear,
+  MessageLinear,
+  MessageQuestionLinear,
+  MonitorLinear,
+  MoonLinear,
+  MoreCircleLinear,
+  Money4Linear,
+  NoteLinear,
+  NotificationLinear,
+  PaperclipLinear,
+  PasswordCheckLinear,
+  PenToolLinear,
+  PeopleLinear,
+  PlayLinear,
+  RefreshLinear,
+  RouteSquareLinear,
+  Save2Linear,
+  SearchNormal1Linear,
+  SecurityUserLinear,
+  Send2Linear,
+  Setting2Linear,
+  SettingsLinear,
+  ShieldSecurityLinear,
+  ShieldTickLinear,
+  SidebarLeftLinear,
+  SidebarRightLinear,
+  SmsLinear,
+  SortLinear,
+  SpeakerLinear,
+  StarLinear,
+  SunLinear,
+  TagLinear,
+  TaskLinear,
+  TaskSquareLinear,
+  TeacherLinear,
+  TextBoldLinear,
+  TextItalicLinear,
+  TextUnderlineLinear,
+  TickCircleLinear,
+  TickSquareLinear,
+  TimerLinear,
+  TrashLinear,
+  UserAddLinear,
+  UserLinear,
+  WalletMoneyLinear,
+} from "mx-icons";
 
-export interface IconProps {
+export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "ref" | "color" | "size" | "strokeWidth"> {
   className?: string;
   "aria-hidden"?: boolean | "true" | "false";
   size?: number | string;
@@ -137,6 +126,12 @@ export interface IconProps {
 
 export type RemixiconComponentType = ComponentType<IconProps>;
 
+type MxIconComponent = ComponentType<{
+  size?: number | string;
+  color?: string;
+  className?: string;
+} & Record<string, unknown>>;
+
 function sizeFromClassName(className?: string): number | undefined {
   if (!className) return undefined;
   const match =
@@ -145,142 +140,145 @@ function sizeFromClassName(className?: string): number | undefined {
   return match ? parseFloat(match[1]) * 4 : undefined;
 }
 
-function createHugeIcon(icon: IconSvgElement): RemixiconComponentType {
-  const HugeIcon = forwardRef<SVGSVGElement, IconProps>(function HugeIcon(
-    { className, "aria-hidden": ariaHidden, size, color, strokeWidth },
+function createMxIcon(Icon: MxIconComponent): RemixiconComponentType {
+  const Wrapped = forwardRef<SVGSVGElement, IconProps>(function Wrapped(
+    { className, "aria-hidden": ariaHidden, size, color, strokeWidth: _strokeWidth, style, ...rest },
     ref,
   ) {
+    const resolvedColor = color ?? "currentColor";
     return (
-      <HugeiconsIcon
-        ref={ref}
-        icon={icon}
+      <Icon
+        ref={ref as never}
         className={className}
         aria-hidden={ariaHidden}
         size={size ?? sizeFromClassName(className)}
-        color={color}
-        strokeWidth={
-          typeof strokeWidth === "string"
-            ? Number(strokeWidth)
-            : (strokeWidth ?? 1.5)
-        }
+        color={resolvedColor}
+        // Override mx-icons' internal `style={{color}}` so Tailwind/CSS color classes (e.g. sidebar text-foreground-icon-*) control icon color unless an explicit color prop is provided.
+        style={color ? { color: resolvedColor, ...style } : (style ?? {})}
+        {...rest}
       />
     );
   });
-  return HugeIcon;
+  return Wrapped;
 }
 
-export const RiAddLine = createHugeIcon(Add01Icon);
-export const RiAlertLine = createHugeIcon(Alert01Icon);
-export const RiApps2Line = createHugeIcon(GridViewIcon);
-export const RiArrowDownSLine = createHugeIcon(ArrowDown01Icon);
-export const RiArrowLeftLine = createHugeIcon(ArrowLeft01Icon);
-export const RiArrowRightLine = createHugeIcon(ArrowRight01Icon);
-export const RiAttachment2 = createHugeIcon(Attachment01Icon);
-export const RiBankLine = createHugeIcon(BankIcon);
-export const RiBarChartLine = createHugeIcon(BarChartIcon);
-export const RiBillLine = createHugeIcon(Invoice01Icon);
-export const RiBold = createHugeIcon(BoldIcon);
-export const RiBook2Line = createHugeIcon(Book02Icon);
-export const RiBookOpenLine = createHugeIcon(BookOpen01Icon);
-export const RiBriefcaseLine = createHugeIcon(Briefcase01Icon);
-export const RiBuilding2Line = createHugeIcon(Building01Icon);
-export const RiCalendarCheckLine = createHugeIcon(CalendarCheck01Icon);
-export const RiCalendarEventLine = createHugeIcon(Calendar01Icon);
-export const RiCalendarLine = createHugeIcon(Calendar01Icon);
-export const RiCapsuleLine = createHugeIcon(Medicine01Icon);
-export const RiCheckDoubleLine = createHugeIcon(TaskDone01Icon);
-export const RiCheckLine = createHugeIcon(Tick01Icon);
-export const RiClipboardLine = createHugeIcon(ClipboardIcon);
-export const RiCloseCircleLine = createHugeIcon(CancelCircleIcon);
-export const RiCloseLine = createHugeIcon(Cancel01Icon);
-export const RiCodeSSlashLine = createHugeIcon(SourceCodeIcon);
-export const RiColumnChartLine = createHugeIcon(ChartColumnIcon);
-export const RiComputerLine = createHugeIcon(ComputerIcon);
-export const RiDashboardLine = createHugeIcon(DashboardSquare01Icon);
-export const RiDatabase2Line = createHugeIcon(Database01Icon);
-export const RiDeleteBinLine = createHugeIcon(Delete01Icon);
-export const RiDownloadLine = createHugeIcon(Download01Icon);
-export const RiEditLine = createHugeIcon(PencilEdit01Icon);
-export const RiExchangeLine = createHugeIcon(Exchange01Icon);
-export const RiExternalLinkLine = createHugeIcon(ExternalLinkIcon);
-export const RiEyeLine = createHugeIcon(EyeIcon);
-export const RiFileCheckLine = createHugeIcon(FileCheckIcon);
-export const RiFileExcel2Line = createHugeIcon(FileSpreadsheetIcon);
-export const RiFileList3Line = createHugeIcon(ClipboardListIcon);
-export const RiFilePdf2Line = createHugeIcon(Pdf01Icon);
-export const RiFileTextLine = createHugeIcon(File01Icon);
-export const RiFilter3Line = createHugeIcon(FilterIcon);
-export const RiFlagLine = createHugeIcon(Flag01Icon);
-export const RiFlaskLine = createHugeIcon(FlaskConicalIcon);
-export const RiFlightTakeoffLine = createHugeIcon(AirplaneTakeOff01Icon);
-export const RiFlowChart = createHugeIcon(WorkflowSquare01Icon);
-export const RiGiftLine = createHugeIcon(GiftIcon);
-export const RiGitBranchLine = createHugeIcon(GitBranchIcon);
-export const RiGraduationCapLine = createHugeIcon(GraduationCapIcon);
-export const RiGridLine = createHugeIcon(Grid2x2Icon);
-export const RiGroupLine = createHugeIcon(UserGroupIcon);
-export const RiHeartHandshakeLine = createHugeIcon(HeartHandshakeIcon);
-export const RiHeartPulseLine = createHugeIcon(HeartPulseIcon);
-export const RiHistogramLine = createHugeIcon(ChartHistogramIcon);
-export const RiHistoryLine = createHugeIcon(HistoryIcon);
-export const RiHourglassLine = createHugeIcon(HourglassIcon);
-export const RiImageLine = createHugeIcon(Image01Icon);
-export const RiInboxLine = createHugeIcon(InboxIcon);
-export const RiInformationLine = createHugeIcon(InformationCircleIcon);
-export const RiInputField = createHugeIcon(InputTextIcon);
-export const RiItalic = createHugeIcon(ItalicIcon);
-export const RiKanbanView = createHugeIcon(KanbanIcon);
-export const RiKey2Line = createHugeIcon(Key01Icon);
-export const RiLinksLine = createHugeIcon(Link01Icon);
-export const RiLineChartLine = createHugeIcon(ChartLineData01Icon);
-export const RiListOrdered = createHugeIcon(ListOrderedIcon);
-export const RiLockLine = createHugeIcon(LockIcon);
-export const RiLockPasswordLine = createHugeIcon(PasswordValidationIcon);
-export const RiLoginBoxLine = createHugeIcon(Login01Icon);
-export const RiLogoutBoxLine = createHugeIcon(Logout01Icon);
-export const RiLogoutBoxRLine = createHugeIcon(Logout01Icon);
-export const RiMailLine = createHugeIcon(Mail01Icon);
-export const RiMedalLine = createHugeIcon(Medal01Icon);
-export const RiMegaphoneLine = createHugeIcon(Megaphone01Icon);
-export const RiMenuFoldLine = createHugeIcon(SidebarLeft01Icon);
-export const RiMenuLine = createHugeIcon(Menu01Icon);
-export const RiMenuUnfoldLine = createHugeIcon(SidebarRight01Icon);
-export const RiMessage3Line = createHugeIcon(Message01Icon);
-export const RiMoneyDollarCircleLine = createHugeIcon(DollarCircleIcon);
-export const RiMoneyRupeeCircleLine = createHugeIcon(RupeeCircleIcon);
-export const RiMoonLine = createHugeIcon(Moon01Icon);
-export const RiNotification3Line = createHugeIcon(Notification01Icon);
-export const RiOrganizationChart = createHugeIcon(HierarchyIcon);
-export const RiPaletteLine = createHugeIcon(PaletteIcon);
-export const RiPenNibLine = createHugeIcon(Pen01Icon);
-export const RiPlayLine = createHugeIcon(PlayIcon);
-export const RiPriceTag3Line = createHugeIcon(Tag01Icon);
-export const RiQuestionAnswerLine = createHugeIcon(MessageQuestionIcon);
-export const RiRefreshLine = createHugeIcon(Refresh01Icon);
-export const RiSave3Line = createHugeIcon(FloppyDiskIcon);
-export const RiSchoolLine = createHugeIcon(School01Icon);
-export const RiSendPlane2Line = createHugeIcon(MailSend01Icon);
-export const RiSendPlaneLine = createHugeIcon(MailSend01Icon);
-export const RiSettings2Line = createHugeIcon(Settings02Icon);
-export const RiSettings3Line = createHugeIcon(Settings01Icon);
-export const RiShieldCheckLine = createHugeIcon(ShieldCheckIcon);
-export const RiShieldKeyholeLine = createHugeIcon(ShieldKeyIcon);
-export const RiShieldUserLine = createHugeIcon(ShieldUserIcon);
-export const RiStackLine = createHugeIcon(Layers01Icon);
-export const RiStarLine = createHugeIcon(StarIcon);
-export const RiStethoscopeLine = createHugeIcon(StethoscopeIcon);
-export const RiSunLine = createHugeIcon(Sun01Icon);
-export const RiTeamLine = createHugeIcon(UserGroupIcon);
-export const RiTentLine = createHugeIcon(TentIcon);
-export const RiTabletsLine = createHugeIcon(PillsTabletIcon);
-export const RiTimeLine = createHugeIcon(Clock01Icon);
-export const RiUnderline = createHugeIcon(UnderlineIcon);
-export const RiUploadLine = createHugeIcon(Upload01Icon);
-export const RiUser3Line = createHugeIcon(User02Icon);
-export const RiUserAddLine = createHugeIcon(UserAdd01Icon);
-export const RiUserHeartLine = createHugeIcon(UserLove01Icon);
-export const RiUserLine = createHugeIcon(UserIcon);
-export const RiUserStarLine = createHugeIcon(UserStar01Icon);
+export const RiAddLine = createMxIcon(AddLinear);
+export const RiAlertLine = createMxIcon(DangerLinear);
+export const RiApps2Line = createMxIcon(Element3Linear);
+export const RiArrowDownSLine = createMxIcon(ArrowDown2Linear);
+export const RiArrowLeftLine = createMxIcon(ArrowLeftLinear);
+export const RiArrowRightLine = createMxIcon(ArrowRightLinear);
+export const RiAttachment2 = createMxIcon(PaperclipLinear);
+export const RiBankLine = createMxIcon(CardLinear);
+export const RiBarChartLine = createMxIcon(Chart2Linear);
+export const RiBillLine = createMxIcon(BillLinear);
+export const RiBold = createMxIcon(TextBoldLinear);
+export const RiBook2Line = createMxIcon(BookLinear);
+export const RiBookOpenLine = createMxIcon(NoteLinear);
+export const RiBriefcaseLine = createMxIcon(BriefcaseLinear);
+export const RiBuilding2Line = createMxIcon(Buildings2Linear);
+export const RiCalendarCheckLine = createMxIcon(CalendarTickLinear);
+export const RiCalendarEventLine = createMxIcon(CalendarLinear);
+export const RiCalendarLine = createMxIcon(CalendarLinear);
+export const RiCapsuleLine = createMxIcon(HealthLinear);
+export const RiCheckDoubleLine = createMxIcon(TaskSquareLinear);
+export const RiCheckLine = createMxIcon(TickCircleLinear);
+export const RiClipboardLine = createMxIcon(ClipboardTextLinear);
+export const RiCloseCircleLine = createMxIcon(CloseCircleLinear);
+export const RiCloseLine = createMxIcon(CloseSquareLinear);
+export const RiCodeSSlashLine = createMxIcon(CodeLinear);
+export const RiColumnChartLine = createMxIcon(ChartSquareLinear);
+export const RiComputerLine = createMxIcon(MonitorLinear);
+export const RiDashboardLine = createMxIcon(CategoryLinear);
+export const RiDatabase2Line = createMxIcon(DataLinear);
+export const RiDeleteBinLine = createMxIcon(TrashLinear);
+export const RiDownloadLine = createMxIcon(DocumentDownloadLinear);
+export const RiEditLine = createMxIcon(Edit2Linear);
+export const RiExchangeLine = createMxIcon(ArrowSwapHorizontalLinear);
+export const RiExternalLinkLine = createMxIcon(ExportLinear);
+export const RiEyeLine = createMxIcon(EyeLinear);
+export const RiFileCheckLine = createMxIcon(DocumentTextLinear);
+export const RiFileExcel2Line = createMxIcon(DocumentTextLinear);
+export const RiFileList3Line = createMxIcon(ClipboardTextLinear);
+export const RiFilePdf2Line = createMxIcon(DocumentTextLinear);
+export const RiFileTextLine = createMxIcon(DocumentTextLinear);
+export const RiFilter3Line = createMxIcon(FilterLinear);
+export const RiFlagLine = createMxIcon(FlagLinear);
+export const RiFlaskLine = createMxIcon(GlassLinear);
+export const RiFlightTakeoffLine = createMxIcon(AirplaneLinear);
+export const RiFlowChart = createMxIcon(RouteSquareLinear);
+export const RiGiftLine = createMxIcon(GiftLinear);
+export const RiGitBranchLine = createMxIcon(RouteSquareLinear);
+export const RiGraduationCapLine = createMxIcon(TeacherLinear);
+export const RiGridLine = createMxIcon(Element2Linear);
+export const RiGroupLine = createMxIcon(PeopleLinear);
+export const RiHeartHandshakeLine = createMxIcon(HeartLinear);
+export const RiHeartPulseLine = createMxIcon(HealthLinear);
+export const RiHistogramLine = createMxIcon(Chart2Linear);
+export const RiHistoryLine = createMxIcon(ClockLinear);
+export const RiHourglassLine = createMxIcon(TimerLinear);
+export const RiImageLine = createMxIcon(GalleryLinear);
+export const RiInboxLine = createMxIcon(DirectInboxLinear);
+export const RiInformationLine = createMxIcon(InfoCircleLinear);
+export const RiInputField = createMxIcon(ClipboardTextLinear);
+export const RiItalic = createMxIcon(TextItalicLinear);
+export const RiKanbanView = createMxIcon(Element4Linear);
+export const RiKey2Line = createMxIcon(KeyLinear);
+export const RiLinksLine = createMxIcon(LinkLinear);
+export const RiLineChartLine = createMxIcon(GraphLinear);
+export const RiListOrdered = createMxIcon(SortLinear);
+export const RiLockLine = createMxIcon(LockLinear);
+export const RiLockPasswordLine = createMxIcon(PasswordCheckLinear);
+export const RiLoginBoxLine = createMxIcon(LoginLinear);
+export const RiLogoutBoxLine = createMxIcon(LogoutLinear);
+export const RiLogoutBoxRLine = createMxIcon(LogoutLinear);
+export const RiMailLine = createMxIcon(SmsLinear);
+export const RiMedalLine = createMxIcon(MedalStarLinear);
+export const RiMegaphoneLine = createMxIcon(SpeakerLinear);
+export const RiMenuFoldLine = createMxIcon(SidebarLeftLinear);
+export const RiMenuLine = createMxIcon(MenuLinear);
+export const RiMenuUnfoldLine = createMxIcon(SidebarRightLinear);
+export const RiMessage3Line = createMxIcon(MessageLinear);
+export const RiMoneyDollarCircleLine = createMxIcon(DollarCircleLinear);
+export const RiMoneyRupeeCircleLine = createMxIcon(Money4Linear);
+export const RiMoonLine = createMxIcon(MoonLinear);
+export const RiNotification3Line = createMxIcon(NotificationLinear);
+export const RiOrganizationChart = createMxIcon(HierarchyLinear);
+export const RiPaletteLine = createMxIcon(ColorSwatchLinear);
+export const RiPenNibLine = createMxIcon(PenToolLinear);
+export const RiPlayLine = createMxIcon(PlayLinear);
+export const RiPriceTag3Line = createMxIcon(TagLinear);
+export const RiQuestionAnswerLine = createMxIcon(MessageQuestionLinear);
+export const RiRefreshLine = createMxIcon(RefreshLinear);
+export const RiSave3Line = createMxIcon(Save2Linear);
+export const RiSchoolLine = createMxIcon(TeacherLinear);
+export const RiSendPlane2Line = createMxIcon(Send2Linear);
+export const RiSendPlaneLine = createMxIcon(Send2Linear);
+export const RiSettings2Line = createMxIcon(Setting2Linear);
+export const RiSettings3Line = createMxIcon(SettingsLinear);
+export const RiShieldCheckLine = createMxIcon(ShieldTickLinear);
+export const RiShieldKeyholeLine = createMxIcon(ShieldSecurityLinear);
+export const RiShieldUserLine = createMxIcon(SecurityUserLinear);
+export const RiStackLine = createMxIcon(LayerLinear);
+export const RiStarLine = createMxIcon(StarLinear);
+export const RiStethoscopeLine = createMxIcon(HealthLinear);
+export const RiSunLine = createMxIcon(SunLinear);
+export const RiTeamLine = createMxIcon(PeopleLinear);
+export const RiTentLine = createMxIcon(FlashLinear);
+export const RiTabletsLine = createMxIcon(HealthLinear);
+export const RiTimeLine = createMxIcon(ClockLinear);
+export const RiUnderline = createMxIcon(TextUnderlineLinear);
+export const RiUploadLine = createMxIcon(DocumentUploadLinear);
+export const RiUser3Line = createMxIcon(UserLinear);
+export const RiUserAddLine = createMxIcon(UserAddLinear);
+export const RiUserHeartLine = createMxIcon(HeartAddLinear);
+export const RiUserLine = createMxIcon(UserLinear);
+export const RiUserStarLine = createMxIcon(UserLinear);
 
-// Additional Hugeicons used directly by newer code.
-export { Analytics01Icon, Chart01Icon, Edit01Icon, UserGroupIcon, UserIcon };
+// Backwards-compat named exports previously re-exported from hugeicons.
+export const Analytics01Icon = GraphLinear;
+export const Chart01Icon = ChartLinear;
+export const Edit01Icon = Edit2Linear;
+export const UserGroupIcon = PeopleLinear;
+export const UserIcon = UserLinear;
+

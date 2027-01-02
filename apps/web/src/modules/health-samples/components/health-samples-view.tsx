@@ -1,12 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  DropletIcon,
-  ShoppingCart01Icon,
-  UserIcon as UserGlyph,
-} from "@hugeicons/core-free-icons";
+import { ShoppingCartLinear, UserLinear, DropLinear } from "mx-icons";
 
 import {
   RiArrowRightLine,
@@ -47,15 +42,15 @@ const GLASS =
 /* ------------------------------------------------------------------------- */
 
 function BloodIcon({ className }: { className?: string }) {
-  return <HugeiconsIcon icon={DropletIcon} className={className} strokeWidth={1.7} aria-hidden />;
+  return <DropLinear className={className} aria-hidden size={20} color="currentColor" />;
 }
 
 function CartIcon({ className, "aria-hidden": ariaHidden }: { className?: string; "aria-hidden"?: boolean | "true" | "false" }) {
-  return <HugeiconsIcon icon={ShoppingCart01Icon} className={className} aria-hidden={ariaHidden} strokeWidth={1.7} />;
+  return <ShoppingCartLinear className={className} aria-hidden={ariaHidden} size={20} color="currentColor" />;
 }
 
 function AccountIcon({ className, "aria-hidden": ariaHidden }: { className?: string; "aria-hidden"?: boolean | "true" | "false" }) {
-  return <HugeiconsIcon icon={UserGlyph} className={className} aria-hidden={ariaHidden} strokeWidth={1.7} />;
+  return <UserLinear className={className} aria-hidden={ariaHidden} size={20} color="currentColor" />;
 }
 
 const RAIL_ITEMS = [
@@ -538,7 +533,7 @@ export function HealthSamplesView() {
         date: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
       },
     ]);
-    toast.success("Record added on this device (demo — not uploaded to a server).");
+    toast.success("Record added on this device (demo â€” not uploaded to a server).");
   };
 
   const recordColumns: DataTableColumn<(typeof records)[number]>[] = [
@@ -563,7 +558,7 @@ export function HealthSamplesView() {
 
   return (
     <div className="relative overflow-hidden rounded-[28px] border border-border-button-default bg-background-secondary-default p-5 sm:p-6 xl:p-8">
-      <p role="note" className="relative mb-4 rounded-full border border-border-button-default bg-background-primary-default px-4 py-2 text-body-2-regular text-text-secondary">Demo surface — illustrative sample data only. Uploads stay on this device; no health-samples backend is connected yet.</p>
+      <p role="note" className="relative mb-4 rounded-full border border-border-button-default bg-background-primary-default px-4 py-2 text-body-2-regular text-text-secondary">Demo surface â€” illustrative sample data only. Uploads stay on this device; no health-samples backend is connected yet.</p>
       {/* Ambient colour the glass surfaces pick up */}
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <span className="absolute -left-24 -top-24 size-[480px] rounded-full bg-health-green/30 blur-[110px]" />
@@ -798,7 +793,7 @@ export function HealthSamplesView() {
               </div>
               <div className="mt-2 flex items-center justify-center gap-0.5 text-caption tracking-[0.24em] text-text-white/70" aria-hidden>
                 <span>(((</span>
-                <span className="tracking-normal">●</span>
+                <span className="tracking-normal">â—</span>
                 <span>)))</span>
               </div>
             </div>
@@ -857,3 +852,4 @@ export function HealthSamplesView() {
     </div>
   );
 }
+

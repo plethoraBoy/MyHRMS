@@ -393,22 +393,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@hugeicons/core-free-icons@npm:^4.5.2":
-  version: 4.5.2
-  resolution: "@hugeicons/core-free-icons@npm:4.5.2"
-  checksum: 10c0/9083cf3acbdbc429ee57f7937ae7088995e53e65e442dd3b38dd4dc3bfbdcd37a9daf292a50c1809d5d2b74b96c3db4b22d33b60dfee1d6951621ef0bcdf3a2b
-  languageName: node
-  linkType: hard
-
-"@hugeicons/react@npm:^1.1.11":
-  version: 1.1.11
-  resolution: "@hugeicons/react@npm:1.1.11"
-  peerDependencies:
-    react: ">=16.0.0"
-  checksum: 10c0/7638738536a1717c23568342604dc982779a9544cc21bdda58dadb6549c4153254682e912d507fd72eccb0829837baf864a6cf43764b5f311474651833707cd0
-  languageName: node
-  linkType: hard
-
 "@humanfs/core@npm:^0.19.2":
   version: 0.19.2
   resolution: "@humanfs/core@npm:0.19.2"
@@ -4111,6 +4095,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"mx-icons@npm:^1.1.2":
+  version: 1.1.2
+  resolution: "mx-icons@npm:1.1.2"
+  peerDependencies:
+    react: ^18.0.0 || ^19.0.0
+  checksum: 10c0/154c3fd69437f1433a2e1c2e7d0d991746cdbb98b22eff0c4b0976aa8d4e65e24ba08d28e5e945c53d5fb3f8f0d85506d5bbfe5c4b0a76500b7fe7eac4ab9fae
+  languageName: node
+  linkType: hard
+
 "nanoid@npm:^3.3.16, nanoid@npm:^3.3.20":
   version: 3.3.20
   resolution: "nanoid@npm:3.3.20"
@@ -5482,8 +5475,6 @@ __metadata:
   resolution: "web@workspace:apps/web"
   dependencies:
     "@hookform/resolvers": "npm:^7.0.37"
-    "@hugeicons/core-free-icons": "npm:^4.5.2"
-    "@hugeicons/react": "npm:^1.1.11"
     "@internationalized/date": "npm:^3.12.1"
     "@playwright/test": "npm:^1.49.0"
     "@remixicon/react": "npm:^4.9.0"
@@ -5501,6 +5492,7 @@ __metadata:
     eslint-config-next: "npm:16.5.1"
     geist: "npm:^1.10.0"
     motion: "npm:^15.0.3"
+    mx-icons: "npm:^1.1.2"
     next: "npm:^16.0.0"
     react: "npm:^19.0.0"
     react-aria-components: "npm:^1.23.0"
