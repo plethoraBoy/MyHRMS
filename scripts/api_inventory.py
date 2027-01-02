@@ -45,6 +45,18 @@ TITLES = {
 
 METHOD_ORDER = ["get", "post", "put", "patch", "delete", "head", "trace", "options"]
 
+# Composite deployables: their binary merges these domain services' routers (and
+# may also add local routes of their own). The OpenAPI spec must describe the
+# full surface the composite actually serves, so inventory generation unions the
+# component services' routes with any local composite routes.
+COMPOSITES = {
+    "communications": ["notification", "connect"],
+    "finance-payroll": ["payroll", "expense"],
+    "people-workforce": ["employee", "leave", "attendance", "onboarding"],
+    "talent-hiring": ["recruitment", "performance", "learning"],
+    "work-management": ["projects", "servicedesk"],
+}
+
 # Operations that do not take a bearer token (login codes, SSO handshake).
 PUBLIC_PATHS = {
     ("post", "/api/v1/auth/login"),
@@ -179,6 +191,22 @@ def build_operations(svc):
     raw, files = parse_routes(svc_dir)
     bodies = fn_bodies(files)
     macro_perms = macro_handler_permissions(files)
+    # Composites serve merged domain routers too; include their routes so the
+    # composite's OpenAPI describes the surface it actually exposes.
+    for component in COMPOSITES.get(svc, []):
+        comp_dir = SERVICES_DIR / component
+        comp_raw, comp_files = parse_routes(comp_dir)
+        # Keep only API/internal routes; health/metrics are owned by the
+        # composite binary and would duplicate across components.
+        comp_raw = [
+            (p, m, h) for (p, m, h) in comp_raw
+            if p.startswith("/api/") or p.startswith("/internal/")
+        ]
+        raw = comp_raw + raw
+        for k, v in fn_bodies(comp_files).items():
+            bodies.setdefault(k, v)
+        for k, v in macro_handler_permissions(comp_files).items():
+            macro_perms.setdefault(k, set()).update(v)
     ops = {}  # path -> method -> (handler fn, perms, internal)
     duplicates = []
     for path, method, handler_expr in raw:
@@ -400,10 +428,23 @@ def inventory_md(all_ops):
         public_ops = sum(len(ops[p]) for p in public_paths)
         internal_paths = [p for p in ops if p.startswith("/internal/")]
         internal_ops = sum(len(ops[p]) for p in internal_paths)
-        total_public += len(public_paths)
-        total_ops += public_ops
-        total_internal += internal_ops
-        lines.append(f"## {TITLES.get(svc, svc)} (`{svc}`) — {public_ops} operations, {internal_ops} internal")
+        # Composites are deployment wrappers; count only routes not already
+        # provided by a component service to keep totals non-duplicative.
+        if svc in COMPOSITES:
+            component_paths = set()
+            for comp in COMPOSITES[svc]:
+                component_paths.update(all_ops.get(comp, {}).keys())
+            local_public = [p for p in public_paths if p not in component_paths]
+            local_internal = [p for p in internal_paths if p not in component_paths]
+            total_public += len(local_public)
+            total_ops += sum(len(ops[p]) for p in local_public)
+            total_internal += sum(len(ops[p]) for p in local_internal)
+        else:
+            total_public += len(public_paths)
+            total_ops += public_ops
+            total_internal += internal_ops
+        note = " (composite deployable)" if svc in COMPOSITES else ""
+        lines.append(f"## {TITLES.get(svc, svc)} (`{svc}`){note} — {public_ops} operations, {internal_ops} internal")
         lines.append("")
         # Doc endpoints served by this service.
         lines.append("| Method | Path | Handler | Required permissions |")
@@ -478,9 +519,18 @@ def main():
     if failures:
         print("\n".join(failures))
         return 1
-    total = sum(
-        len(v[m]) for v in all_ops.values() for m in v if is_public(m)
-    )
+    total = 0
+    for svc, v in all_ops.items():
+        if svc in COMPOSITES:
+            component_paths = set()
+            for comp in COMPOSITES[svc]:
+                component_paths.update(all_ops.get(comp, {}).keys())
+            total += sum(
+                len(v[m]) for m in v
+                if is_public(m) and m not in component_paths
+            )
+        else:
+            total += sum(len(v[m]) for m in v if is_public(m))
     print(f"OK: {len(services)} services, {total} public operations, no drift"
           + (" (written)" if write else ""))
     return 0
