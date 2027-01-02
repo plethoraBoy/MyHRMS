@@ -129,6 +129,7 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   await empDialog.getByLabel("Last name").fill("Employee");
   await empDialog.getByLabel("Designation").fill("QA Engineer");
   await pickDay(page, "Joining date", 1);
+  await pickOption(page, empDialog, /Company/, companyName);
   await pickOption(page, empDialog, /Department/, "Engineering");
   await empDialog.getByLabel("Work email").fill(employeeEmail);
   await empDialog.getByLabel("Temporary password").fill(EMPLOYEE_PASSWORD);
