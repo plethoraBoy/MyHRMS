@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
@@ -48,7 +48,7 @@ function tokenAnywhere(name: string): string {
 }
 
 function resolve(map: string, name: string, seen: Set<string> = new Set()): string {
-  let value = token(map, name);
+  const value = token(map, name);
   const ref = value.match(/^var\(--color-(.+)\)$/);
   if (ref) {
     if (seen.has(ref[1])) throw new Error("cycle at " + ref[1]);
@@ -100,3 +100,4 @@ for (const [name, fn, min] of PAIRS) {
     assert.ok(r >= min, name + " = " + r.toFixed(2) + ":1 < " + min + ":1");
   });
 }
+
