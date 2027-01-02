@@ -16,6 +16,8 @@ pub enum PayrollError {
     DirectoryUnavailable,
     #[error("payroll record not found")]
     NotFound,
+    #[error("separation of duties: the same actor cannot perform this approval step")]
+    SeparationOfDuties,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -152,6 +154,8 @@ pub struct PayrollRun {
     pub year: i32,
     pub month: u32,
     pub status: RunStatus,
+    pub processed_by: Option<Uuid>,
+    pub approved_by: Option<Uuid>,
 }
 
 impl PayrollRun {

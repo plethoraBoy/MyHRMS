@@ -166,6 +166,7 @@ fn to_api(error: PayrollError) -> ApiError {
             ApiError::Validation("salary component configuration is invalid".into())
         }
         PayrollError::DirectoryUnavailable => ApiError::Internal,
+        PayrollError::SeparationOfDuties => ApiError::Forbidden,
         PayrollError::Database(error) => map_db_error(error),
     }
 }

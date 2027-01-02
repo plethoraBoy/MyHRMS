@@ -70,7 +70,9 @@ fn money(units: i64) -> Decimal {
 async fn process_run_computes_payslips_then_approve_and_finalize(db: PgPool) {
     let tenant = Uuid::new_v4();
     let employee = Uuid::new_v4();
-    let actor = Uuid::new_v4();
+    let processor = Uuid::new_v4();
+    let approver = Uuid::new_v4();
+    let finalizer = Uuid::new_v4();
 
     seed_component(
         &db,
@@ -110,7 +112,7 @@ async fn process_run_computes_payslips_then_approve_and_finalize(db: PgPool) {
     .bind(tenant)
     .bind(employee)
     .bind(money(50_000))
-    .bind(actor)
+    .bind(processor)
     .execute(&db)
     .await
     .unwrap();
@@ -123,7 +125,7 @@ async fn process_run_computes_payslips_then_approve_and_finalize(db: PgPool) {
     .bind(tenant)
     .bind(Uuid::new_v4())
     .bind(money(90_000))
-    .bind(actor)
+    .bind(processor)
     .execute(&db)
     .await
     .unwrap();
@@ -134,7 +136,7 @@ async fn process_run_computes_payslips_then_approve_and_finalize(db: PgPool) {
         StubDirectory(vec![employee]),
     );
 
-    let outcome = service.process_run(tenant, run, actor).await.unwrap();
+    let outcome = service.process_run(tenant, run, processor).await.unwrap();
     assert_eq!(outcome.employees, 1, "terminated employee excluded");
     assert_eq!(outcome.totals.earnings, Money::from_decimal(money(70_000)));
     assert_eq!(outcome.totals.deductions, Money::from_decimal(money(6_000)));
@@ -156,19 +158,32 @@ async fn process_run_computes_payslips_then_approve_and_finalize(db: PgPool) {
 
     // Processing twice is rejected by the domain lifecycle.
     assert!(matches!(
-        service.process_run(tenant, run, actor).await,
+        service.process_run(tenant, run, processor).await,
         Err(PayrollError::InvalidTransition(_))
     ));
 
-    service.approve_run(tenant, run, actor).await.unwrap();
-    service.finalize_run(tenant, run, actor).await.unwrap();
+    // P4-01 SoD: the processor cannot approve their own run.
+    assert!(matches!(
+        service.approve_run(tenant, run, processor).await,
+        Err(PayrollError::SeparationOfDuties)
+    ));
+
+    service.approve_run(tenant, run, approver).await.unwrap();
+
+    // P4-01 SoD: the approver cannot finalize their own approval.
+    assert!(matches!(
+        service.finalize_run(tenant, run, approver).await,
+        Err(PayrollError::SeparationOfDuties)
+    ));
+
+    service.finalize_run(tenant, run, finalizer).await.unwrap();
     let status: String = sqlx::query_scalar("SELECT status FROM payroll.runs WHERE id = $1")
         .bind(run)
         .fetch_one(&db)
         .await
         .unwrap();
     assert_eq!(status, "finalized");
-    service.reverse_run(tenant, run, actor).await.unwrap();
+    service.reverse_run(tenant, run, processor).await.unwrap();
 }
 
 #[sqlx::test(migrations = "../../migrations")]

@@ -189,9 +189,15 @@ async fn company_name(db: &Db, tenant: Uuid) -> Option<String> {
 pub(super) async fn export_run_payslips(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<String>>> {
     require(&user, "payroll.view")?;
+    let elevated = is_elevated(&user.0.roles);
+    let mine = resolve_employee_id(&clients, user.tenant_id(), user.user_id()).await;
+    if !elevated && mine.is_none() {
+        return Err(ApiError::NotFound);
+    }
     let period: Option<(i32, i32)> = sqlx::query_as(
         r#"SELECT p.year, p.month
            FROM payroll.runs r JOIN payroll.periods p ON p.id = r.period_id
@@ -207,13 +213,19 @@ pub(super) async fn export_run_payslips(
         r#"SELECT employee_id, gross, deductions, net, currency
            FROM payroll.payslips
            WHERE tenant_id = $1 AND run_id = $2
+             AND ($3::boolean = true OR employee_id = $4)
            ORDER BY employee_id"#,
     )
     .bind(user.tenant_id())
     .bind(id)
+    .bind(elevated)
+    .bind(mine)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
+    if !elevated && rows.is_empty() {
+        return Err(ApiError::NotFound);
+    }
 
     let mut csv =
         String::from("employee_id,period_year,period_month,gross,deductions,net,currency\n");
@@ -238,26 +250,25 @@ pub(super) async fn delete_payslip(
     Extension(db): Extension<Db>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if !user
-        .0
-        .roles
-        .iter()
-        .any(|r| r == "tenant_admin" || r == "super_admin")
-    {
-        return Err(ApiError::Forbidden);
-    }
+    require(&user, "payroll.approve")?;
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let row: Option<(Uuid, String, Decimal, Decimal, Decimal)> = sqlx::query_as(
         r#"SELECT p.run_id, r.status, p.gross, p.deductions, p.net
            FROM payroll.payslips p JOIN payroll.runs r ON r.id = p.run_id AND r.tenant_id = p.tenant_id
            WHERE p.id = $1 AND p.tenant_id = $2 FOR UPDATE OF p, r"#,
     )
-    .bind(id).bind(user.tenant_id()).fetch_optional(&mut *tx).await.map_err(map_db_error)?;
+    .bind(id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
     let (run_id, status, gross, deductions, net) = row.ok_or(ApiError::NotFound)?;
-    if status == "finalized" || status == "reversed" {
-        return Err(ApiError::Conflict(
-            "cannot delete a payslip from a finalized or reversed run".into(),
-        ));
+    // Safest default: only draft runs may have payslips deleted. Processed/approved
+    // runs are in-flight financial records; finalized/reversed are immutable.
+    if status != "draft" {
+        return Err(ApiError::Conflict(format!(
+            "cannot delete a payslip from a {status} run (only draft runs allow payslip deletion)"
+        )));
     }
     sqlx::query("DELETE FROM payroll.items WHERE tenant_id=$1 AND run_id=$2 AND employee_id = (SELECT employee_id FROM payroll.payslips WHERE id=$3 AND tenant_id=$1)")
         .bind(user.tenant_id()).bind(run_id).bind(id).execute(&mut *tx).await.map_err(map_db_error)?;
@@ -283,5 +294,12 @@ pub(super) async fn delete_payslip(
     .await
     .map_err(map_db_error)?;
     tx.commit().await.map_err(map_db_error)?;
+    tracing::info!(
+        tenant_id = %user.tenant_id(),
+        run_id = %run_id,
+        payslip_id = %id,
+        actor = %user.user_id(),
+        "payroll payslip deleted"
+    );
     Ok(StatusCode::NO_CONTENT)
 }

@@ -114,6 +114,20 @@ impl<R: PayrollRepository, D: EmployeeDirectory> PayrollService<R, D> {
             .load_run(tenant, run_id)
             .await?
             .ok_or(PayrollError::NotFound)?;
+        // Maker-checker (SoD): enforced only when the previous-step actor is recorded.
+        // This avoids breaking legacy runs with missing metadata while preventing the
+        // same user from processing and then approving, or approving and then
+        // finalizing, their own run. Policy decision (P4-01): minimal guard, not a
+        // full RBAC SoD matrix.
+        match target {
+            RunStatus::Approved if run.processed_by == Some(actor) => {
+                return Err(PayrollError::SeparationOfDuties);
+            }
+            RunStatus::Finalized if run.approved_by == Some(actor) => {
+                return Err(PayrollError::SeparationOfDuties);
+            }
+            _ => {}
+        }
         let next = run.status.next(target)?;
         if !self
             .repository
