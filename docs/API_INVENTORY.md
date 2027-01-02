@@ -82,10 +82,39 @@ Internal (token-protected, excluded from OpenAPI):
 | DELETE | `/internal/users/{id}` |
 | GET | `/internal/users/{id}/token-version` |
 
-## communications (`communications`) — 0 operations, 0 internal
+## communications (`communications`) (composite deployable) — 29 operations, 0 internal
 
 | Method | Path | Handler | Required permissions |
 |---|---|---|---|
+| GET | `/api/v1/connect/attachments/{id}/content` | `attachment_content` | connect.use |
+| GET | `/api/v1/connect/conversations` | `list_conversations` | connect.use |
+| POST | `/api/v1/connect/conversations` | `create_conversation` | connect.use |
+| GET | `/api/v1/connect/conversations/{id}` | `get_conversation` | connect.use |
+| PATCH | `/api/v1/connect/conversations/{id}` | `rename_conversation` | connect.use |
+| GET | `/api/v1/connect/conversations/{id}/attachments` | `list_attachments` | connect.use |
+| POST | `/api/v1/connect/conversations/{id}/attachments` | `send_attachment` | connect.use |
+| POST | `/api/v1/connect/conversations/{id}/members` | `add_members` | connect.use |
+| PATCH | `/api/v1/connect/conversations/{id}/members/{user_id}` | `set_member_role` | connect.use |
+| DELETE | `/api/v1/connect/conversations/{id}/members/{user_id}` | `remove_member` | connect.use |
+| GET | `/api/v1/connect/conversations/{id}/messages` | `list_messages` | connect.use |
+| POST | `/api/v1/connect/conversations/{id}/messages` | `send_message` | connect.use |
+| POST | `/api/v1/connect/devices` | `register_device` | connect.use |
+| GET | `/api/v1/connect/devices/me` | `list_my_devices` | connect.use |
+| DELETE | `/api/v1/connect/devices/{id}` | `revoke_device` | connect.use |
+| GET | `/api/v1/connect/directory` | `directory` | connect.use |
+| GET | `/api/v1/connect/meeting-status` | `meeting_status` | connect.use |
+| GET | `/api/v1/connect/users/{user_id}/devices` | `user_devices` | connect.use |
+| GET | `/api/v1/notifications` | `list` | authenticated |
+| POST | `/api/v1/notifications/dead-letters/{id}/replay` | `replay_dead_letter` | authenticated |
+| GET | `/api/v1/notifications/preferences` | `get_preferences` | authenticated |
+| PUT | `/api/v1/notifications/preferences` | `put_preferences` | authenticated |
+| POST | `/api/v1/notifications/read-all` | `mark_all_read` | authenticated |
+| GET | `/api/v1/notifications/templates` | `list_templates` | notification.view |
+| POST | `/api/v1/notifications/templates` | `upsert_template` | notification.manage |
+| POST | `/api/v1/notifications/templates/preview` | `preview_template` | notification.manage |
+| DELETE | `/api/v1/notifications/templates/{id}` | `delete_template` | notification.manage |
+| GET | `/api/v1/notifications/unread-count` | `unread_count` | authenticated |
+| POST | `/api/v1/notifications/{id}/read` | `mark_read` | authenticated |
 
 ## MyHRMS Connect (`connect`) — 18 operations, 0 internal
 
@@ -159,10 +188,59 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/api/v1/expenses/travel` | `create_travel` | expense.submit |
 | POST | `/api/v1/expenses/travel/{id}/status` | `set_travel_status` | expense.view |
 
-## finance-payroll (`finance-payroll`) — 0 operations, 0 internal
+## finance-payroll (`finance-payroll`) (composite deployable) — 49 operations, 0 internal
 
 | Method | Path | Handler | Required permissions |
 |---|---|---|---|
+| GET | `/api/v1/expenses/categories` | `list_categories` | expense.view |
+| POST | `/api/v1/expenses/categories` | `create_category` | expense.manage |
+| GET | `/api/v1/expenses/claims` | `list_claims` | expense.view |
+| POST | `/api/v1/expenses/claims` | `create_claim` | expense.submit |
+| GET | `/api/v1/expenses/claims/{id}` | `get_claim` | expense.view |
+| POST | `/api/v1/expenses/claims/{id}/status` | `set_status` | expense.approve, expense.view |
+| GET | `/api/v1/expenses/me` | `me` | expense.view |
+| GET | `/api/v1/expenses/travel` | `list_travel` | expense.view |
+| POST | `/api/v1/expenses/travel` | `create_travel` | expense.submit |
+| POST | `/api/v1/expenses/travel/{id}/status` | `set_travel_status` | expense.view |
+| GET | `/api/v1/payroll/benefits/enrollments` | `list_enrollments` | benefits.view |
+| POST | `/api/v1/payroll/benefits/enrollments` | `create_enrollment` | benefits.manage |
+| POST | `/api/v1/payroll/benefits/enrollments/{id}/status` | `set_enrollment_status` | benefits.manage |
+| GET | `/api/v1/payroll/benefits/plans` | `list_plans` | benefits.view |
+| POST | `/api/v1/payroll/benefits/plans` | `create_plan` | benefits.manage |
+| GET | `/api/v1/payroll/components` | `list_components` | payroll.manage |
+| POST | `/api/v1/payroll/components` | `create_component` | payroll.manage |
+| POST | `/api/v1/payroll/components/seed-defaults` | `seed_default_components` | authenticated |
+| PATCH | `/api/v1/payroll/components/{id}` | `update_component` | authenticated |
+| DELETE | `/api/v1/payroll/components/{id}` | `delete_component` | authenticated |
+| GET | `/api/v1/payroll/cycles` | `list_runs` | payroll.view |
+| POST | `/api/v1/payroll/cycles` | `create_run` | payroll.process |
+| GET | `/api/v1/payroll/cycles/{id}` | `get_run` | payroll.view |
+| POST | `/api/v1/payroll/cycles/{id}/approve` | `approve_run` | payroll.approve |
+| POST | `/api/v1/payroll/cycles/{id}/finalize` | `finalize_run` | payroll.approve |
+| GET | `/api/v1/payroll/cycles/{id}/payslips.csv` | `export_run_payslips` | payroll.view |
+| POST | `/api/v1/payroll/cycles/{id}/process` | `process_run` | payroll.process |
+| POST | `/api/v1/payroll/cycles/{id}/reset` | `reset_run` | authenticated |
+| POST | `/api/v1/payroll/cycles/{id}/reverse` | `reverse_run` | payroll.approve |
+| GET | `/api/v1/payroll/payslips` | `list_payslips` | payroll.view |
+| GET | `/api/v1/payroll/payslips/{id}` | `get_payslip` | payroll.view |
+| DELETE | `/api/v1/payroll/payslips/{id}` | `delete_payslip` | authenticated |
+| GET | `/api/v1/payroll/payslips/{id}/pdf` | `get_payslip_pdf` | payroll.view |
+| GET | `/api/v1/payroll/runs` | `list_runs` | payroll.view |
+| POST | `/api/v1/payroll/runs` | `create_run` | payroll.process |
+| GET | `/api/v1/payroll/runs/{id}` | `get_run` | payroll.view |
+| POST | `/api/v1/payroll/runs/{id}/approve` | `approve_run` | payroll.approve |
+| POST | `/api/v1/payroll/runs/{id}/finalize` | `finalize_run` | payroll.approve |
+| GET | `/api/v1/payroll/runs/{id}/journal.csv` | `export_run_journal` | payroll.view |
+| GET | `/api/v1/payroll/runs/{id}/payslips.csv` | `export_run_payslips` | payroll.view |
+| POST | `/api/v1/payroll/runs/{id}/process` | `process_run` | payroll.process |
+| POST | `/api/v1/payroll/runs/{id}/reset` | `reset_run` | authenticated |
+| POST | `/api/v1/payroll/runs/{id}/reverse` | `reverse_run` | payroll.approve |
+| GET | `/api/v1/payroll/salaries` | `list_salaries` | payroll.manage |
+| POST | `/api/v1/payroll/salaries` | `create_salary` | payroll.manage |
+| POST | `/api/v1/payroll/salaries/import` | `import_salaries` | payroll.manage |
+| GET | `/api/v1/payroll/statutory-settings` | `list_statutory` | payroll.settings |
+| POST | `/api/v1/payroll/statutory-settings` | `upsert_statutory` | payroll.settings |
+| POST | `/api/v1/payroll/statutory/preview` | `preview_statutory` | payroll.view |
 
 ## Learning (`learning`) — 13 operations, 0 internal
 
@@ -486,10 +564,79 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/api/v1/payroll/statutory-settings` | `upsert_statutory` | payroll.settings |
 | POST | `/api/v1/payroll/statutory/preview` | `preview_statutory` | payroll.view |
 
-## people-workforce (`people-workforce`) — 13 operations, 0 internal
+## people-workforce (`people-workforce`) (composite deployable) — 82 operations, 5 internal
 
 | Method | Path | Handler | Required permissions |
 |---|---|---|---|
+| GET | `/api/v1/attendance` | `list_records` | attendance.view |
+| POST | `/api/v1/attendance/check-in` | `check_in` | attendance.view |
+| POST | `/api/v1/attendance/check-out` | `check_out` | attendance.view |
+| GET | `/api/v1/attendance/corrections` | `list_corrections` | attendance.view |
+| POST | `/api/v1/attendance/corrections/{id}/decision` | `decide_correction` | attendance.approve |
+| POST | `/api/v1/attendance/import` | `import_attendance` | attendance.manage |
+| GET | `/api/v1/attendance/policy` | `get_policy` | attendance.view |
+| PUT | `/api/v1/attendance/policy` | `update_policy` | attendance.manage |
+| GET | `/api/v1/attendance/shifts` | `list_shifts` | attendance.view |
+| POST | `/api/v1/attendance/shifts` | `create_shift` | attendance.manage |
+| GET | `/api/v1/attendance/shifts/assignments` | `list_assignments` | attendance.view |
+| POST | `/api/v1/attendance/shifts/assignments` | `assign_shift` | attendance.manage |
+| PATCH | `/api/v1/attendance/shifts/{id}` | `update_shift` | attendance.manage |
+| DELETE | `/api/v1/attendance/shifts/{id}` | `deactivate_shift` | attendance.manage |
+| GET | `/api/v1/attendance/summary` | `summary` | attendance.view |
+| GET | `/api/v1/attendance/today` | `today` | attendance.view |
+| GET | `/api/v1/attendance/{id}` | `get_record` | attendance.view |
+| POST | `/api/v1/attendance/{id}/corrections` | `create_correction_for` | attendance.correct |
+| GET | `/api/v1/employees` | `list_employees` | employee.view |
+| POST | `/api/v1/employees` | `create_employee` | employee.create |
+| GET | `/api/v1/employees/analytics` | `workforce_analytics` | employee.view |
+| GET | `/api/v1/employees/custom-fields` | `list_definitions` | employee.view |
+| POST | `/api/v1/employees/custom-fields` | `create_definition` | employee.create |
+| GET | `/api/v1/employees/export.csv` | `export_employees` | reports.export |
+| POST | `/api/v1/employees/import` | `import_employees` | employee.create |
+| GET | `/api/v1/employees/{id}` | `get_employee` | employee.view |
+| PATCH | `/api/v1/employees/{id}` | `update_employee` | employee.update |
+| DELETE | `/api/v1/employees/{id}` | `delete_employee` | authenticated |
+| GET | `/api/v1/employees/{id}/custom-values` | `get_values` | employee.view |
+| PUT | `/api/v1/employees/{id}/custom-values` | `put_values` | employee.update, employee.view |
+| GET | `/api/v1/employees/{id}/documents` | `list_employee_documents` | employee.view |
+| GET | `/api/v1/employees/{id}/employment` | `get_employment` | employee.view |
+| GET | `/api/v1/employees/{id}/history` | `list_history` | employee.view |
+| POST | `/api/v1/employees/{id}/separations` | `separate_employee` | employee.status.manage |
+| PATCH | `/api/v1/employees/{id}/status` | `update_status` | employee.status.manage |
+| PATCH | `/api/v1/employees/{id}/transfer` | `transfer` | employee.update |
+| POST | `/api/v1/employees/{id}/transfers` | `transfer` | employee.update |
+| POST | `/api/v1/leave/accrual/expire` | `run_expiry` | leave.accrual.run |
+| POST | `/api/v1/leave/accrual/run` | `run_accrual` | leave.accrual.run |
+| GET | `/api/v1/leave/accrual/runs` | `list_runs` | leave.accrual.run |
+| GET | `/api/v1/leave/applications` | `list_applications` | leave.view |
+| POST | `/api/v1/leave/applications` | `apply` | leave.apply |
+| GET | `/api/v1/leave/applications/{id}` | `get_application` | leave.view |
+| POST | `/api/v1/leave/applications/{id}/cancel` | `cancel` | leave.view |
+| POST | `/api/v1/leave/applications/{id}/decision` | `decide` | leave.approve |
+| GET | `/api/v1/leave/balances` | `list_balances` | leave.apply |
+| POST | `/api/v1/leave/balances/adjustments` | `adjust_balance` | leave.balance.adjust |
+| GET | `/api/v1/leave/delegations` | `list_my_delegations` | leave.approve |
+| POST | `/api/v1/leave/delegations` | `create_delegation` | leave.approve |
+| DELETE | `/api/v1/leave/delegations/{id}` | `delete_delegation` | leave.approve |
+| GET | `/api/v1/leave/encashments` | `list_encashments` | leave.view |
+| POST | `/api/v1/leave/encashments` | `create_encashment` | leave.balance.adjust |
+| GET | `/api/v1/leave/holidays` | `list_holidays` | leave.view |
+| POST | `/api/v1/leave/holidays` | `create_holiday` | leave.holidays.manage |
+| DELETE | `/api/v1/leave/holidays/{id}` | `delete_holiday` | leave.holidays.manage |
+| GET | `/api/v1/leave/requests` | `list_applications` | leave.view |
+| POST | `/api/v1/leave/requests` | `apply` | leave.apply |
+| GET | `/api/v1/leave/requests/{id}` | `get_application` | leave.view |
+| POST | `/api/v1/leave/requests/{id}/cancel` | `cancel` | leave.view |
+| POST | `/api/v1/leave/requests/{id}/decision` | `decide` | leave.approve |
+| GET | `/api/v1/leave/types` | `list_types` | employee.view |
+| GET | `/api/v1/onboarding/cases` | `list_cases` | onboarding.view |
+| POST | `/api/v1/onboarding/cases` | `create_case` | onboarding.manage |
+| GET | `/api/v1/onboarding/cases/{id}` | `get_case` | onboarding.view |
+| POST | `/api/v1/onboarding/cases/{id}/status` | `set_case_status` | onboarding.manage |
+| GET | `/api/v1/onboarding/me` | `me` | onboarding.view |
+| POST | `/api/v1/onboarding/tasks/{id}/status` | `set_task_status` | onboarding.view |
+| GET | `/api/v1/onboarding/templates` | `list_templates` | onboarding.view |
+| POST | `/api/v1/onboarding/templates` | `create_template` | onboarding.manage |
 | GET | `/api/v1/organization/designations` | `list_designations` | employee.view |
 | POST | `/api/v1/organization/designations` | `create_designation` | organization.manage |
 | DELETE | `/api/v1/organization/designations/{id}` | `delete_designation` | organization.manage |
@@ -503,6 +650,16 @@ Internal (token-protected, excluded from OpenAPI):
 | GET | `/api/v1/workforce/positions` | `list_positions` | workforce.view |
 | POST | `/api/v1/workforce/positions` | `create_position` | workforce.manage |
 | PATCH | `/api/v1/workforce/positions/{id}` | `update_position` | workforce.manage |
+
+Internal (token-protected, excluded from OpenAPI):
+
+| Method | Path |
+|---|---|
+| GET | `/internal/employees` |
+| GET | `/internal/employees/by-user/{user_id}` |
+| GET | `/internal/employees/{id}` |
+| GET | `/internal/employees/{id}/manager` |
+| GET | `/internal/employees/{id}/reports` |
 
 ## Performance (`performance`) — 28 operations, 0 internal
 
@@ -718,12 +875,69 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/api/v1/servicedesk/tickets/{id}/comments` | `add_comment` | servicedesk.view |
 | POST | `/api/v1/servicedesk/tickets/{id}/status` | `set_status` | servicedesk.view |
 
-## talent-hiring (`talent-hiring`) — 0 operations, 0 internal
+## talent-hiring (`talent-hiring`) (composite deployable) — 57 operations, 0 internal
 
 | Method | Path | Handler | Required permissions |
 |---|---|---|---|
+| GET | `/api/v1/learning/certifications` | `list_certifications` | learning.view |
+| POST | `/api/v1/learning/certifications` | `create_certification` | learning.manage |
+| GET | `/api/v1/learning/compliance/upcoming` | `upcoming_compliance` | learning.view |
+| GET | `/api/v1/learning/courses` | `list_courses` | learning.view |
+| POST | `/api/v1/learning/courses` | `create_course` | learning.manage |
+| POST | `/api/v1/learning/courses/{id}/sessions` | `create_session` | learning.manage |
+| GET | `/api/v1/learning/enrollments` | `list_enrollments` | learning.view |
+| POST | `/api/v1/learning/enrollments/{id}/status` | `update_status` | learning.manage, learning.view |
+| GET | `/api/v1/learning/me` | `me` | performance.view |
+| GET | `/api/v1/learning/programs` | `list_programs` | learning.view |
+| POST | `/api/v1/learning/programs` | `create_program` | learning.manage |
+| GET | `/api/v1/learning/sessions` | `list_sessions` | learning.view |
+| POST | `/api/v1/learning/sessions/{id}/enroll` | `enroll` | learning.view |
+| GET | `/api/v1/performance/competencies` | `list_competencies` | performance.view |
+| POST | `/api/v1/performance/competencies` | `create_competency` | performance.manage |
+| GET | `/api/v1/performance/cycles` | `list_cycles` | performance.view |
+| POST | `/api/v1/performance/cycles` | `create_cycle` | performance.manage |
+| POST | `/api/v1/performance/cycles/{id}/status` | `set_cycle_status` | performance.manage |
+| GET | `/api/v1/performance/engagement/surveys` | `list_surveys` | engagement.view |
+| POST | `/api/v1/performance/engagement/surveys` | `create_survey` | engagement.manage |
+| POST | `/api/v1/performance/engagement/surveys/{id}/responses` | `submit_response` | engagement.view |
+| GET | `/api/v1/performance/engagement/surveys/{id}/results` | `survey_results` | engagement.manage |
+| POST | `/api/v1/performance/engagement/surveys/{id}/status` | `set_survey_status` | engagement.manage |
+| GET | `/api/v1/performance/goals` | `list_goals` | performance.view |
+| POST | `/api/v1/performance/goals` | `create_goal` | performance.view |
+| PATCH | `/api/v1/performance/goals/{id}` | `update_goal` | performance.view |
+| GET | `/api/v1/performance/me` | `me` | performance.view |
+| GET | `/api/v1/performance/recognitions` | `list_recognitions` | engagement.view |
+| POST | `/api/v1/performance/recognitions` | `create_recognition` | engagement.view |
+| GET | `/api/v1/performance/reviews` | `list_reviews` | performance.view |
+| POST | `/api/v1/performance/reviews` | `create_review` | performance.manage |
+| GET | `/api/v1/performance/reviews/{id}` | `get_review` | performance.view |
+| POST | `/api/v1/performance/reviews/{id}/competencies` | `rate_competency` | performance.review |
+| GET | `/api/v1/performance/reviews/{id}/feedback` | `list_feedback` | performance.view |
+| POST | `/api/v1/performance/reviews/{id}/feedback` | `add_feedback` | performance.view |
+| POST | `/api/v1/performance/reviews/{id}/manager` | `submit_manager` | performance.review |
+| POST | `/api/v1/performance/reviews/{id}/self` | `submit_self` | performance.view |
+| GET | `/api/v1/performance/skills` | `list_skills` | performance.view |
+| POST | `/api/v1/performance/skills` | `create_skill` | performance.view |
+| GET | `/api/v1/performance/succession` | `list_succession` | performance.manage |
+| POST | `/api/v1/performance/succession` | `create_succession` | performance.manage |
+| GET | `/api/v1/recruitment/applications` | `list_applications` | recruitment.view |
+| POST | `/api/v1/recruitment/applications` | `create_application` | recruitment.manage |
+| GET | `/api/v1/recruitment/applications/{id}/interviews` | `list_interviews` | recruitment.view |
+| POST | `/api/v1/recruitment/applications/{id}/interviews` | `schedule_interview` | recruitment.manage |
+| GET | `/api/v1/recruitment/applications/{id}/offers` | `list_offers` | recruitment.view |
+| POST | `/api/v1/recruitment/applications/{id}/offers` | `create_offer` | recruitment.manage |
+| POST | `/api/v1/recruitment/applications/{id}/stage` | `move_stage` | recruitment.manage |
+| GET | `/api/v1/recruitment/candidates` | `list_candidates` | recruitment.view |
+| POST | `/api/v1/recruitment/candidates` | `create_candidate` | recruitment.manage |
+| POST | `/api/v1/recruitment/interviews/{id}/feedback` | `record_feedback` | recruitment.manage |
+| POST | `/api/v1/recruitment/offers/{id}/status` | `set_offer_status` | recruitment.approve, recruitment.manage |
+| GET | `/api/v1/recruitment/requisitions` | `list_requisitions` | recruitment.view |
+| POST | `/api/v1/recruitment/requisitions` | `create_requisition` | recruitment.manage |
+| GET | `/api/v1/recruitment/requisitions/{id}` | `get_requisition` | recruitment.view |
+| POST | `/api/v1/recruitment/requisitions/{id}/status` | `set_requisition_status` | recruitment.manage |
+| GET | `/api/v1/recruitment/stages` | `list_stages` | recruitment.view |
 
-## work-management (`work-management`) — 23 operations, 0 internal
+## work-management (`work-management`) (composite deployable) — 49 operations, 0 internal
 
 | Method | Path | Handler | Required permissions |
 |---|---|---|---|
@@ -750,6 +964,32 @@ Internal (token-protected, excluded from OpenAPI):
 | POST | `/api/v1/documents/{id}/versions` | `add_version` | documents.manage |
 | GET | `/api/v1/documents/{id}/versions/{version}/content` | `download_version` | documents.view |
 | POST | `/api/v1/documents/{id}/versions/{version}/rescan` | `rescan_version` | documents.manage |
+| GET | `/api/v1/projects` | `list_projects` | projects.view |
+| POST | `/api/v1/projects` | `create_project` | projects.manage |
+| GET | `/api/v1/projects/{id}` | `get_project` | projects.view |
+| PATCH | `/api/v1/projects/{id}` | `update_project` | projects.manage |
+| GET | `/api/v1/projects/{id}/members` | `list_members` | projects.view |
+| POST | `/api/v1/projects/{id}/members` | `add_member` | projects.manage |
+| DELETE | `/api/v1/projects/{id}/members/{employee_id}` | `remove_member` | projects.manage |
+| GET | `/api/v1/projects/{id}/milestones` | `list_milestones` | projects.view |
+| POST | `/api/v1/projects/{id}/milestones` | `create_milestone` | projects.manage |
+| PATCH | `/api/v1/projects/{id}/milestones/{milestone_id}` | `update_milestone` | projects.manage |
+| GET | `/api/v1/projects/{id}/tasks` | `list_tasks` | projects.view |
+| POST | `/api/v1/projects/{id}/tasks` | `create_task` | projects.manage |
+| PATCH | `/api/v1/projects/{id}/tasks/{task_id}` | `update_task` | projects.manage |
+| DELETE | `/api/v1/projects/{id}/tasks/{task_id}` | `delete_task` | projects.manage |
+| GET | `/api/v1/servicedesk/categories` | `list_categories` | servicedesk.view |
+| POST | `/api/v1/servicedesk/categories` | `create_category` | servicedesk.manage |
+| GET | `/api/v1/servicedesk/me` | `me` | servicedesk.view |
+| GET | `/api/v1/servicedesk/posh-cases` | `list_cases` | posh.view |
+| POST | `/api/v1/servicedesk/posh-cases` | `create_case` | posh.manage |
+| POST | `/api/v1/servicedesk/posh-cases/{id}/status` | `set_case_status` | posh.manage |
+| GET | `/api/v1/servicedesk/tickets` | `list_tickets` | servicedesk.view |
+| POST | `/api/v1/servicedesk/tickets` | `create_ticket` | servicedesk.submit |
+| GET | `/api/v1/servicedesk/tickets/{id}` | `get_ticket` | servicedesk.view |
+| POST | `/api/v1/servicedesk/tickets/{id}/assign` | `assign` | servicedesk.manage |
+| POST | `/api/v1/servicedesk/tickets/{id}/comments` | `add_comment` | servicedesk.view |
+| POST | `/api/v1/servicedesk/tickets/{id}/status` | `set_status` | servicedesk.view |
 
 ## Gateway
 
