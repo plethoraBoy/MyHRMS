@@ -200,7 +200,7 @@ export function RecruitmentView() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Recruitment"
-        description="Requisitions, candidate pipeline, interviews and offers."
+        description="Job postings, applicant tracking (ATS), interview management, and offers."
         actions={
           canManage && (
             <>
@@ -259,8 +259,8 @@ export function RecruitmentView() {
 
       <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(String(key))} aria-label="Recruitment views">
         <TabList>
-          <Tab id="requisitions">Requisitions</Tab>
-          <Tab id="applications">Applications</Tab>
+          <Tab id="requisitions">Job postings</Tab>
+          <Tab id="applications">Applicant tracking</Tab>
         </TabList>
 
         <TabPanel id="requisitions">
@@ -489,13 +489,13 @@ function ApplicationActions({
                 {interviewRows.map((interview) => (
                   <li key={interview.id} className="py-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-body-2-medium text-text-primary">{formatDateTime(interview.scheduled_at)} · {sentence(interview.mode)}</span>
+                      <span className="text-body-2-medium text-text-primary">{formatDateTime(interview.scheduled_at)} Â· {sentence(interview.mode)}</span>
                       <StatusBadge tone={interview.outcome === "pass" ? "success" : interview.outcome === "fail" ? "danger" : "neutral"}>
                         {sentence(interview.outcome)}
                       </StatusBadge>
                     </div>
                     {interview.feedback ? (
-                      <p className="mt-1 text-caption-1-regular text-text-tertiary">{interview.feedback} · {interview.rating}/5</p>
+                      <p className="mt-1 text-caption-1-regular text-text-tertiary">{interview.feedback} Â· {interview.rating}/5</p>
                     ) : (
                       <Button variant="ghost" size="xs" className="mt-1" onClick={() => setFeedbackFor(interview.id)}>
                         Add feedback
@@ -547,7 +547,7 @@ function ApplicationActions({
                 {offerRows.map((offer) => (
                   <li key={offer.id} className="flex flex-wrap items-center gap-2 py-2">
                     <span className="min-w-0 flex-1 text-body-2-medium text-text-primary">
-                      {offer.position_title} · {Number(offer.salary_amount).toLocaleString()} {offer.currency}
+                      {offer.position_title} Â· {Number(offer.salary_amount).toLocaleString()} {offer.currency}
                     </span>
                     <StatusBadge tone={OFFER_TONE[offer.status]}>{sentence(offer.status)}</StatusBadge>
                     {nextOfferActions(offer.status).map((status) => (
@@ -572,3 +572,4 @@ function ApplicationActions({
     </div>
   );
 }
+

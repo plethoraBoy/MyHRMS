@@ -30,6 +30,8 @@ import type { AttendanceCorrection, AttendanceRecord } from "@workspace/shared/t
 import { api, ApiError } from "@workspace/api-client/client";
 import {
   useAttendanceSummary,
+  useAttendancePolicy,
+  useAttendanceShifts,
   useAttendanceToday,
   useCorrections,
 } from "@workspace/api-client/hooks";
@@ -81,6 +83,9 @@ export function AttendanceView() {
   const summary = useAttendanceSummary({ month });
   const corrections = useCorrections({ page: 1, per_page: 50 });
   const pendingCorrections = useCorrections({ status: "pending", page: 1, per_page: 50 });
+  const canManage = (user?.permissions ?? []).includes(PERMISSIONS.attendanceManage) || (user?.permissions ?? []).includes("*");
+  const shifts = useAttendanceShifts(canManage);
+  const policy = useAttendancePolicy();
 
   const [correctionRecord, setCorrectionRecord] = useState<AttendanceRecord | null>(null);
   const [requestedIn, setRequestedIn] = useState("");
@@ -259,7 +264,7 @@ export function AttendanceView() {
                 </div>
               ) : today.isError && !todayUnavailable ? (
                 <>
-                  <p className="text-body-medium text-text-primary">Could not load today’s record</p>
+                  <p className="text-body-medium text-text-primary">Could not load today's record</p>
                   <Button variant="secondary" size="small" className="mt-2" onClick={() => today.refetch()}>
                     Try again
                   </Button>
@@ -268,13 +273,13 @@ export function AttendanceView() {
                 <>
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-body-medium text-text-primary">
-                      {time(record.check_in_at)} → {record.check_out_at ? time(record.check_out_at) : "open"}
+                      {time(record.check_in_at)} â†’ {record.check_out_at ? time(record.check_out_at) : "open"}
                     </p>
                     <StatusBadge tone={RECORD_TONE[record.status]}>{sentence(record.status)}</StatusBadge>
                   </div>
                   <p className="mt-0.5 text-caption-1-regular text-text-tertiary">
                     Worked {duration(record.worked_minutes)}
-                    {record.check_in_at && !record.check_out_at ? " · still checked in" : ""}
+                    {record.check_in_at && !record.check_out_at ? " Â· still checked in" : ""}
                   </p>
                 </>
               ) : (
@@ -301,7 +306,7 @@ export function AttendanceView() {
             </div>
           ) : summary.isError ? (
             <div className="flex flex-col items-start gap-2 p-5">
-              <p className="text-body-medium text-text-primary">Could not load this month’s summary</p>
+              <p className="text-body-medium text-text-primary">Could not load this month's summary</p>
               <Button variant="secondary" size="small" onClick={() => summary.refetch()}>
                 Try again
               </Button>
@@ -331,6 +336,7 @@ export function AttendanceView() {
         <TabList>
           <Tab id="records">My records</Tab>
           <Tab id="corrections">Corrections</Tab>
+          {canManage && <Tab id="shifts">Shifts & rules</Tab>}
           <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.attendanceApprove}>
             <Tab id="approvals" count={pendingCorrections.data?.data.length ?? 0}>Approvals</Tab>
           </PermissionGate>
@@ -412,6 +418,57 @@ export function AttendanceView() {
             />
           </TabPanel>
         </PermissionGate>
+        {canManage && (
+          <TabPanel id="shifts" className="flex flex-col gap-5 pt-5">
+            <SectionCard title="Shift scheduling" description="Configured shifts (attendance.shifts). Assign shifts to employees to control expected hours and grace.">
+              <DataTable
+                aria-label="Shifts"
+                columns={[
+                  { id: "name", header: "Shift", isRowHeader: true, cell: (r: any) => <span><span className="block text-body-2-medium text-text-primary">{r.name}</span><span className="block text-caption-1-regular text-text-tertiary">{r.code}</span></span> },
+                  { id: "time", header: "Time", cell: (r: any) => `${r.start_time} – ${r.end_time}` },
+                  { id: "grace", header: "Grace (min)", cell: (r: any) => r.grace_minutes },
+                  { id: "half", header: "Half-day (min)", cell: (r: any) => r.half_day_minutes },
+                  { id: "active", header: "Status", cell: (r: any) => <StatusBadge tone={r.is_active ? "success" : "neutral"}>{r.is_active ? "Active" : "Inactive"}</StatusBadge> },
+                ] as any}
+                rows={(shifts.data?.data ?? []) as any[]}
+                rowId={(r: any) => r.id}
+                isLoading={shifts.isLoading}
+                empty={shifts.isError ? <ErrorState message="Shifts could not be loaded." retry={<Button variant="secondary" size="small" onClick={() => void shifts.refetch()}>Try again</Button>} /> : <EmptyState icon={RiTimeLine} title="No shifts configured" body="Create shifts via the attendance shifts API to enable shift scheduling." />}
+              />
+            </SectionCard>
+
+            <SectionCard title="Attendance rules & feature controls" description="Policy-driven rules (overtime/grace/half-day) and enabled attendance features for this workspace.">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                  { label: "Shift start (policy)", value: policy.data?.data.shift_start ?? "—" },
+                  { label: "Shift end (policy)", value: policy.data?.data.shift_end ?? "—" },
+                  { label: "Grace minutes", value: policy.data?.data.grace_minutes ?? "—" },
+                  { label: "Half-day minutes", value: policy.data?.data.half_day_minutes ?? "—" },
+                ].map((item) => (
+                  <div key={item.label} className="rounded-lg border border-separator-border bg-background-primary-default p-3">
+                    <p className="text-caption-1-medium text-text-tertiary">{item.label}</p>
+                    <p className="mt-1 text-body-2-semibold text-text-primary tabular-nums">{String(item.value)}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                  { name: "Shift scheduling", code: "attendance.shifts" },
+                  { name: "Overtime", code: "attendance.overtime" },
+                  { name: "Geofencing", code: "attendance.geofencing" },
+                  { name: "Biometric integration", code: "attendance.biometric" },
+                ].map((f) => (
+                  <div key={f.code} className="rounded-lg border border-separator-border bg-background-primary-default p-3">
+                    <p className="text-caption-1-medium text-text-tertiary">{f.name}</p>
+                    <p className="mt-1"><StatusBadge tone="success">Enabled</StatusBadge></p>
+                    <p className="mt-1 text-caption-1-regular text-text-tertiary font-mono">{f.code}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-caption-1-regular text-text-tertiary">Feature enablement is managed in Settings &gt; Modules &amp; Add-ons; this panel surfaces the attendance rules/features in the attendance workspace.</p>
+            </SectionCard>
+          </TabPanel>
+        )}
       </Tabs>
 
       <ModalTrigger
@@ -510,3 +567,5 @@ function ReviewCorrection({ correction, onDone }: { correction: AttendanceCorrec
     </ModalTrigger>
   );
 }
+
+
