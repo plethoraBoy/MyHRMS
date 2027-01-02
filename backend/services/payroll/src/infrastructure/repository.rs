@@ -36,8 +36,9 @@ impl PayrollRepository for PgPayrollRepository {
         tenant: Uuid,
         run_id: Uuid,
     ) -> Result<Option<PayrollRun>, PayrollError> {
-        let row: Option<(Uuid, i32, i32, String)> = sqlx::query_as(
-            r#"SELECT r.id, p.year, p.month, r.status
+        type RunRecord = (Uuid, i32, i32, String, Option<Uuid>, Option<Uuid>);
+        let row: Option<RunRecord> = sqlx::query_as(
+            r#"SELECT r.id, p.year, p.month, r.status, r.processed_by, r.approved_by
                FROM payroll.runs r JOIN payroll.periods p ON p.id = r.period_id
                WHERE r.id = $1 AND r.tenant_id = $2"#,
         )
@@ -45,14 +46,18 @@ impl PayrollRepository for PgPayrollRepository {
         .bind(tenant)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.and_then(|(id, year, month, status)| {
-            RunStatus::parse(&status).map(|status| PayrollRun {
-                id,
-                year,
-                month: month as u32,
-                status,
-            })
-        }))
+        Ok(
+            row.and_then(|(id, year, month, status, processed_by, approved_by)| {
+                RunStatus::parse(&status).map(|status| PayrollRun {
+                    id,
+                    year,
+                    month: month as u32,
+                    status,
+                    processed_by,
+                    approved_by,
+                })
+            }),
+        )
     }
 
     async fn transition_run(
@@ -192,12 +197,16 @@ impl PayrollRepository for PgPayrollRepository {
             return Err(PayrollError::InvalidTransition(run.status.as_str().into()));
         }
 
-        sqlx::query("DELETE FROM payroll.items WHERE run_id = $1")
+        // Defense-in-depth: scope deletes by tenant even though run_id is already
+        // tenant-verified above, to prevent cross-tenant data loss on mismatch.
+        sqlx::query("DELETE FROM payroll.items WHERE run_id = $1 AND tenant_id = $2")
             .bind(run.id)
+            .bind(tenant)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM payroll.payslips WHERE run_id = $1")
+        sqlx::query("DELETE FROM payroll.payslips WHERE run_id = $1 AND tenant_id = $2")
             .bind(run.id)
+            .bind(tenant)
             .execute(&mut *tx)
             .await?;
 

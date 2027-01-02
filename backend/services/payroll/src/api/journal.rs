@@ -11,10 +11,11 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use hrms_common::{ApiError, ApiResult};
 use hrms_database::{Db, map_db_error};
-use hrms_security::{AuthUser, require};
+use hrms_security::{AuthUser, is_elevated, require};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
+use super::{Clients, resolve_employee_id};
 use crate::domain::journal::{self, JournalError, PayslipTotals};
 
 fn to_api(error: JournalError) -> ApiError {
@@ -34,9 +35,15 @@ fn to_api(error: JournalError) -> ApiError {
 pub(super) async fn export_run_journal(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     require(&user, "payroll.view")?;
+    let elevated = is_elevated(&user.0.roles);
+    let mine = resolve_employee_id(&clients, user.tenant_id(), user.user_id()).await;
+    if !elevated && mine.is_none() {
+        return Err(ApiError::NotFound);
+    }
     let period: Option<(i32, i32)> = sqlx::query_as(
         r#"SELECT p.year, p.month
            FROM payroll.runs r JOIN payroll.periods p ON p.id = r.period_id
@@ -52,13 +59,19 @@ pub(super) async fn export_run_journal(
         r#"SELECT gross, deductions, net, currency
            FROM payroll.payslips
            WHERE tenant_id = $1 AND run_id = $2
+             AND ($3::boolean = true OR employee_id = $4)
            ORDER BY employee_id"#,
     )
     .bind(user.tenant_id())
     .bind(id)
+    .bind(elevated)
+    .bind(mine)
     .fetch_all(&db)
     .await
     .map_err(map_db_error)?;
+    if !elevated && rows.is_empty() {
+        return Err(ApiError::NotFound);
+    }
     let payslips: Vec<PayslipTotals> = rows
         .into_iter()
         .map(|(gross, deductions, net, currency)| PayslipTotals {
