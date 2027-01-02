@@ -126,7 +126,7 @@ export function EmployeesView() {
 
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [status, setStatus] = useState("all");
+  const [status, setStatus] = useState("current");
   const [departmentId, setDepartmentId] = useState("all");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
@@ -148,14 +148,15 @@ export function EmployeesView() {
   const employees = useEmployees({
     page,
     per_page: PER_PAGE + 1,
-    status: status === "all" ? undefined : status,
+    status: status === "all" || status === "current" ? undefined : status,
     department_id: departmentId === "all" ? undefined : departmentId,
     search: debouncedSearch || undefined,
   });
 
   const fetched = employees.data?.data ?? [];
-  const rows = fetched.slice(0, PER_PAGE);
   const hasNext = fetched.length > PER_PAGE;
+  const pageRows = fetched.slice(0, PER_PAGE);
+  const rows = status === "current" ? pageRows.filter((e) => e.status !== "terminated") : pageRows;
 
   const {
     control,
@@ -327,6 +328,22 @@ export function EmployeesView() {
                 {statusLabel}
               </Button>
             </PermissionGate>
+            {e.status !== "terminated" && (
+              <PermissionGate permissions={user?.permissions ?? []} require={PERMISSIONS.employeeStatusManage}>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  disabled={updateStatus.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Terminate ${e.first_name} ${e.last_name}? This keeps records but marks them as terminated.`)) {
+                      updateStatus.mutate({ id: e.id, status: "terminated" });
+                    }
+                  }}
+                >
+                  Terminate
+                </Button>
+              </PermissionGate>
+            )}
             {isTenantAdmin && (
               <Button variant="danger" size="xs" disabled={deleteEmployee.isPending} onClick={() => { if (window.confirm(`Delete ${e.first_name} ${e.last_name}? This cannot be undone.`)) deleteEmployee.mutate(e.id); }}>
                 Delete
@@ -393,7 +410,7 @@ export function EmployeesView() {
             empty={
               <EmptyState
                 icon={RiTeamLine}
-                title={search || status !== "all" || departmentId !== "all" ? "No employees match these filters" : "No employees yet"}
+                title={search || (status !== "all" && status !== "current") || departmentId !== "all" ? "No employees match these filters" : "No employees yet"}
                 body={
                   search || status !== "all" || departmentId !== "all"
                     ? "Clear the filters to see the full directory."
@@ -416,10 +433,11 @@ export function EmployeesView() {
                   className="w-40"
                   selectedKey={status}
                   onSelectionChange={(key) => {
-                    setStatus(key ? String(key) : "all");
+                    setStatus(key ? String(key) : "current");
                     setPage(1);
                   }}
                 >
+                  <SelectItem id="current">Current (hide terminated)</SelectItem>
                   <SelectItem id="all">All statuses</SelectItem>
                   {STATUSES.map((value) => (
                     <SelectItem key={value} id={value}>{sentence(value)}</SelectItem>
@@ -444,7 +462,7 @@ export function EmployeesView() {
             onResetFilters={() => {
               setSearch("");
               setDebouncedSearch("");
-              setStatus("all");
+              setStatus("current");
               setDepartmentId("all");
               setPage(1);
             }}
