@@ -121,6 +121,32 @@ async fn resolve_employee(
     Ok(payload.data)
 }
 
+async fn resolve_employee_by_id(
+    clients: &Clients,
+    tenant_id: Uuid,
+    employee_id: Uuid,
+) -> ApiResult<EmployeeInfo> {
+    let url = format!(
+        "{}/internal/employees/{}?tenant_id={}",
+        clients.employee_url, employee_id, tenant_id
+    );
+    let response = reqwest::Client::new()
+        .get(url)
+        .header("x-internal-token", &clients.internal_token)
+        .send()
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    if response.status() == axum::http::StatusCode::NOT_FOUND {
+        return Err(ApiError::NotFound);
+    }
+    if !response.status().is_success() {
+        return Err(ApiError::Internal);
+    }
+    let payload: ApiResponse<EmployeeInfo> =
+        response.json().await.map_err(|_| ApiError::Internal)?;
+    Ok(payload.data)
+}
+
 async fn resolve_reports(clients: &Clients, tenant_id: Uuid, employee_id: Uuid) -> Vec<Uuid> {
     let url = format!(
         "{}/internal/employees/{}/reports?tenant_id={}",

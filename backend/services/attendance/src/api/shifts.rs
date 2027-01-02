@@ -256,6 +256,7 @@ pub(super) async fn list_assignments(
 pub(super) async fn assign_shift(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
     Json(body): Json<ShiftAssignmentCreate>,
 ) -> ApiResult<(StatusCode, Json<ApiResponse<ShiftAssignment>>)> {
     require(&user, "attendance.manage")?;
@@ -267,6 +268,9 @@ pub(super) async fn assign_shift(
         ));
     }
     let tenant = user.tenant_id();
+    // Resolve the employee before opening the transaction: never hold locks
+    // across HTTP calls, and reject missing/cross-tenant employees early.
+    super::resolve_employee_by_id(&clients, tenant, body.employee_id).await?;
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let shift: Option<(Uuid,)> =
         sqlx::query_as("SELECT id FROM att.shifts WHERE id = $1 AND tenant_id = $2 AND is_active")
