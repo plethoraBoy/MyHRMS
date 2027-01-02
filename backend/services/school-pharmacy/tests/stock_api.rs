@@ -901,3 +901,275 @@ async fn direct_sql_stock_violations_are_rejected(db: PgPool) {
         Some(14)
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn cross_tenant_reference_ids_are_rejected(db: PgPool) {
+    let tenant_a = seed_tenant(&db, "pharma-xref-a").await;
+    let tenant_b = seed_tenant(&db, "pharma-xref-b").await;
+    let admin_a = seed_user(&db, tenant_a, "admin@xref-a.local").await;
+    let admin_b = seed_user(&db, tenant_b, "admin@xref-b.local").await;
+    let token_a = token(
+        tenant_a,
+        admin_a,
+        &[
+            "school.medicines.manage",
+            "school.medicines.view",
+            "school.stock.manage",
+            "school.stock.view",
+        ],
+    );
+    let token_b = token(
+        tenant_b,
+        admin_b,
+        &[
+            "school.medicines.manage",
+            "school.medicines.view",
+            "school.stock.manage",
+            "school.stock.view",
+        ],
+    );
+
+    // Seed tenant-owned refs in tenant B (the "other" tenant).
+    let (s, cat_b) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/medicines/categories",
+        &token_b,
+        Some(json!({"name": "Analgesic", "code": "ANL"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{cat_b}");
+    let cat_b_id = cat_b["data"]["id"].as_str().unwrap().to_string();
+
+    let (s, med_b) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/medicines",
+        &token_b,
+        Some(json!({"name": "TenantB Med"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{med_b}");
+    let med_b_id = med_b["data"]["id"].as_str().unwrap().to_string();
+
+    let (s, loc_b) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/inventory-locations",
+        &token_b,
+        Some(json!({"name": "TenantB Store", "code": "B-STORE"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{loc_b}");
+    let loc_b_id = loc_b["data"]["id"].as_str().unwrap().to_string();
+
+    let inst_b: Uuid = sqlx::query_scalar(
+        "INSERT INTO school.institutions (tenant_id, name, code) VALUES ($1, 'B Inst', 'BINST') RETURNING id",
+    )
+    .bind(tenant_b)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    let student_b: Uuid = sqlx::query_scalar(
+        "INSERT INTO school.students (tenant_id, student_id, first_name, last_name) VALUES ($1, 'B-001', 'Bee', 'Student') RETURNING id",
+    )
+    .bind(tenant_b)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    let op_case_b: Uuid = sqlx::query_scalar(
+        "INSERT INTO school.op_cases (tenant_id, case_number, student_id_ref, created_by) VALUES ($1, 'OP-B-1', $2, $3) RETURNING id",
+    )
+    .bind(tenant_b)
+    .bind(student_b)
+    .bind(admin_b)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    // Tenant A own medicine/location for valid base.
+    let (s, med_a) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/medicines",
+        &token_a,
+        Some(json!({"name": "TenantA Med"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{med_a}");
+    let med_a_id = med_a["data"]["id"].as_str().unwrap();
+
+    let (s, loc_a) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/inventory-locations",
+        &token_a,
+        Some(json!({"name": "TenantA Store", "code": "A-STORE"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{loc_a}");
+    let loc_a_id = loc_a["data"]["id"].as_str().unwrap();
+
+    // 1) create medicine with other-tenant category_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/medicines",
+        &token_a,
+        Some(json!({"name": "BadCat", "category_id": cat_b_id})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(
+        body["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("category not found"),
+        "{body}"
+    );
+
+    // 2) update medicine with other-tenant category_id
+    let (s, body) = send(
+        app(db.clone()),
+        "PATCH",
+        &format!("/api/v1/pharmacy/medicines/{med_a_id}"),
+        &token_a,
+        Some(json!({"category_id": cat_b_id})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 3) create batch with other-tenant medicine_id (path)
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/pharmacy/medicines/{med_b_id}/batches"),
+        &token_a,
+        Some(json!({
+            "batch_number": "X1",
+            "quantity": 1,
+            "received_date": "2027-01-01",
+            "expiry_date": "2028-01-01"
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 4) create batch with other-tenant location_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        &format!("/api/v1/pharmacy/medicines/{med_a_id}/batches"),
+        &token_a,
+        Some(json!({
+            "batch_number": "X2",
+            "quantity": 1,
+            "received_date": "2027-01-01",
+            "expiry_date": "2028-01-01",
+            "location_id": loc_b_id
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 5) receipt with other-tenant medicine_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/receipts",
+        &token_a,
+        Some(json!({"medicine_id": med_b_id, "quantity": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 6) receipt with other-tenant location_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/receipts",
+        &token_a,
+        Some(json!({"medicine_id": med_a_id, "quantity": 1, "location_id": loc_b_id})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 7) issue with other-tenant medicine_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/issues",
+        &token_a,
+        Some(json!({"medicine_id": med_b_id, "quantity": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 8) issue with other-tenant issued_to_student_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/issues",
+        &token_a,
+        Some(json!({"medicine_id": med_a_id, "quantity": 1, "issued_to_student_id": student_b.to_string()})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 9) issue with other-tenant op_case_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/issues",
+        &token_a,
+        Some(json!({"medicine_id": med_a_id, "quantity": 1, "op_case_id": op_case_b.to_string()})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 10) adjustment with other-tenant medicine_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/adjustments",
+        &token_a,
+        Some(json!({"medicine_id": med_b_id, "quantity_delta": 1, "reason": "test"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 11) adjustment with other-tenant location_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/adjustments",
+        &token_a,
+        Some(json!({"medicine_id": med_a_id, "location_id": loc_b_id, "quantity_delta": 1, "reason": "test"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // 12) inventory location with other-tenant institution_id
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/inventory-locations",
+        &token_a,
+        Some(json!({"name": "Bad Loc", "code": "BAD-LOC", "institution_id": inst_b.to_string()})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // Sanity: own refs still work (location with own/no institution, receipt with own ids)
+    let (s, body) = send(
+        app(db.clone()),
+        "POST",
+        "/api/v1/pharmacy/stock/receipts",
+        &token_a,
+        Some(json!({"medicine_id": med_a_id, "quantity": 2, "location_id": loc_a_id})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+}
