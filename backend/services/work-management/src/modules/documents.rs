@@ -10,6 +10,7 @@ use hrms_common::{ApiError, ApiResponse, ApiResult, PageRequest, non_empty};
 use hrms_database::{Db, map_db_error};
 use hrms_security::{AuthUser, require};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -709,6 +710,1022 @@ pub(super) async fn create_download_url(
     Ok(Json(ApiResponse::new(target)))
 }
 
+// ------------------------------------------------------------ Presigned upload intents (WM-DOC-01)
+
+const UPLOAD_INTENT_TTL_SECONDS: i64 = 900;
+const MAX_PRESIGNED_UPLOAD_BYTES: i64 = 1024 * 1024 * 100; // 100 MiB hard cap for presigned path
+
+#[derive(Debug, Serialize, FromRow)]
+pub(super) struct UploadIntentRow {
+    pub id: Uuid,
+    pub document_id: Uuid,
+    pub intended_version: i32,
+    pub object_key: String,
+    pub expected_size_bytes: i64,
+    pub content_type: String,
+    pub expected_sha256: String,
+    pub status: String,
+    pub scan_status: String,
+    pub scan_signature: String,
+    pub expires_at: DateTime<Utc>,
+    pub completed_version_id: Option<Uuid>,
+    pub failure_reason: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct UploadIntentCreate {
+    pub expected_size_bytes: i64,
+    pub content_type: String,
+    pub expected_sha256: Option<String>,
+    pub idempotency_key: String,
+    #[allow(dead_code)]
+    pub change_note: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct UploadIntentCreated {
+    pub intent: UploadIntentRow,
+    pub upload: PresignedUrl,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct UploadIntentComplete {
+    pub idempotency_key: String,
+}
+
+fn ensure_scanner_configured(scanner: &MalwareScanning) -> Result<(), UploadError> {
+    // Defense in depth: the presigned lifecycle must never produce an unscanned
+    // downloadable version when no scanner inspects content.
+    if !scanner.inspects_content() {
+        return Err(UploadError::ScanUnavailable(
+            "malware scanning is not configured (CLAMAV_HOST is not set); presigned uploads cannot be completed safely"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn normalize_sha256(value: &str) -> ApiResult<String> {
+    let trimmed = value.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let ok = trimmed.len() == 64 && trimmed.chars().all(|c| c.is_ascii_hexdigit());
+    if !ok {
+        return Err(ApiError::Validation(
+            "expected_sha256 must be a 64-character lowercase hex SHA-256 digest".into(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+fn hex_sha256(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn ensure_intent_key_matches(
+    tenant_id: Uuid,
+    intent_id: Uuid,
+    document_id: Uuid,
+    intended_version: i32,
+    object_key: &str,
+) -> ApiResult<()> {
+    let prefix = format!(
+        "tenant/{tenant_id}/quarantine/{intent_id}/documents/{document_id}/v{intended_version}"
+    );
+    if object_key != prefix {
+        return Err(ApiError::Validation(
+            "object key does not match the server-issued upload intent".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn sniff_magic_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"%PDF-") {
+        return Some("application/pdf");
+    }
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Some("image/png");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"PK\x03\x04") {
+        return Some("application/zip");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    None
+}
+
+fn ensure_magic_matches_declared(content_type: &str, bytes: &[u8]) -> ApiResult<()> {
+    let declared = content_type.trim().to_ascii_lowercase();
+    let Some(sniffed) = sniff_magic_mime(bytes) else {
+        // Unknown signatures are allowed for text-like types; we still require
+        // the declared content type to be text/* for non-binary payloads.
+        if declared.starts_with("text/")
+            || declared.contains("json")
+            || declared.contains("markdown")
+            || declared == "application/octet-stream"
+        {
+            return Ok(());
+        }
+        return Err(ApiError::Validation(
+            "uploaded content type could not be verified from file signature".into(),
+        ));
+    };
+    let ok = match sniffed {
+        "application/zip" => {
+            declared == "application/zip"
+                || declared
+                    == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                || declared == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                || declared
+                    == "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        }
+        other => declared == other,
+    };
+    if !ok {
+        return Err(ApiError::Validation(format!(
+            "uploaded content signature ({sniffed}) does not match declared content type ({declared})"
+        )));
+    }
+    Ok(())
+}
+
+async fn reserved_document_bytes<'e, E>(executor: E, tenant_id: Uuid) -> ApiResult<i64>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query_scalar(
+        r#"SELECT COALESCE(SUM(bytes), 0)::bigint
+           FROM org.document_quota_reservations
+           WHERE tenant_id = $1 AND status = 'reserved'"#,
+    )
+    .bind(tenant_id)
+    .fetch_one(executor)
+    .await
+    .map_err(map_db_error)
+}
+
+async fn enforce_document_quota_with_reservations(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    limit: i64,
+    incoming: i64,
+) -> Result<(), UploadError> {
+    if limit <= 0 {
+        return Ok(());
+    }
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(tenant_id.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(map_db_error)?;
+    let used = used_document_bytes(&mut **tx, tenant_id).await?;
+    let reserved = reserved_document_bytes(&mut **tx, tenant_id).await?;
+    let total = used.saturating_add(reserved).saturating_add(incoming);
+    if total > limit {
+        return Err(UploadError::QuotaExceeded {
+            used: used.saturating_add(reserved),
+            limit,
+        });
+    }
+    Ok(())
+}
+
+async fn load_upload_intent(
+    db: &Db,
+    tenant_id: Uuid,
+    document_id: Uuid,
+    intent_id: Uuid,
+) -> ApiResult<UploadIntentRow> {
+    sqlx::query_as::<_, UploadIntentRow>(
+        r#"SELECT id, document_id, intended_version, object_key, expected_size_bytes, content_type,
+                  expected_sha256, status, scan_status, scan_signature, expires_at,
+                  completed_version_id, failure_reason, created_at, updated_at
+           FROM org.document_upload_intents
+           WHERE id = $1 AND document_id = $2 AND tenant_id = $3"#,
+    )
+    .bind(intent_id)
+    .bind(document_id)
+    .bind(tenant_id)
+    .fetch_optional(db)
+    .await
+    .map_err(map_db_error)?
+    .ok_or(ApiError::NotFound)
+}
+
+async fn mark_intent_failed(
+    db: &Db,
+    tenant_id: Uuid,
+    intent_id: Uuid,
+    status: &str,
+    scan_status: &str,
+    reason: &str,
+) {
+    let _ = sqlx::query(
+        r#"UPDATE org.document_upload_intents
+           SET status = $3, scan_status = $4, failure_reason = $5, updated_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND completed_version_id IS NULL"#,
+    )
+    .bind(intent_id)
+    .bind(tenant_id)
+    .bind(status)
+    .bind(scan_status)
+    .bind(sanitize_failure_reason(reason))
+    .execute(db)
+    .await;
+    let _ = sqlx::query(
+        r#"UPDATE org.document_quota_reservations
+           SET status = 'released', updated_at = now()
+           WHERE intent_id = $1 AND tenant_id = $2 AND status = 'reserved'"#,
+    )
+    .bind(intent_id)
+    .bind(tenant_id)
+    .execute(db)
+    .await;
+}
+
+fn sanitize_failure_reason(reason: &str) -> String {
+    reason.chars().take(300).collect()
+}
+
+async fn fetch_verified_object(
+    storage: &DocumentStorage,
+    intent: &UploadIntentRow,
+) -> Result<Vec<u8>, UploadError> {
+    let head = storage
+        .presign_head(&intent.object_key, Duration::from_secs(60))
+        .map_err(UploadError::Api)?
+        .ok_or_else(|| {
+            UploadError::Api(ApiError::Conflict(
+                "document storage does not support presigned verification".into(),
+            ))
+        })?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| UploadError::ScanUnavailable(format!("http client error: {e}")))?;
+
+    let head_resp =
+        client.head(&head.url).send().await.map_err(|e| {
+            UploadError::Api(ApiError::Conflict(format!("object HEAD failed: {e}")))
+        })?;
+    if head_resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(UploadError::Api(ApiError::NotFound));
+    }
+    if !head_resp.status().is_success() {
+        return Err(UploadError::Api(ApiError::Conflict(format!(
+            "object HEAD failed with status {}",
+            head_resp.status()
+        ))));
+    }
+    if let Some(len) = head_resp.headers().get(reqwest::header::CONTENT_LENGTH) {
+        let len = len
+            .to_str()
+            .ok()
+            .and_then(|v| v.parse::<i64>().ok())
+            .ok_or_else(|| {
+                UploadError::Api(ApiError::Validation("invalid object content length".into()))
+            })?;
+        if len != intent.expected_size_bytes {
+            return Err(UploadError::Api(ApiError::Validation(format!(
+                "object size mismatch: expected {}, got {}",
+                intent.expected_size_bytes, len
+            ))));
+        }
+    }
+    if let Some(ct) = head_resp.headers().get(reqwest::header::CONTENT_TYPE) {
+        let ct = ct.to_str().unwrap_or_default().to_ascii_lowercase();
+        let expected = intent.content_type.trim().to_ascii_lowercase();
+        // allow charset parameter
+        let ct_main = ct.split(';').next().unwrap_or("").trim();
+        if !ct_main.is_empty() && ct_main != expected {
+            return Err(UploadError::Api(ApiError::Validation(format!(
+                "object content type mismatch: expected {expected}, got {ct_main}"
+            ))));
+        }
+    }
+
+    let get = storage
+        .presign_download(&intent.object_key, Duration::from_secs(60))
+        .map_err(UploadError::Api)?
+        .ok_or_else(|| {
+            UploadError::Api(ApiError::Conflict(
+                "document storage does not support presigned verification".into(),
+            ))
+        })?;
+    let get_resp = client
+        .get(&get.url)
+        .send()
+        .await
+        .map_err(|e| UploadError::Api(ApiError::Conflict(format!("object GET failed: {e}"))))?;
+    if get_resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(UploadError::Api(ApiError::NotFound));
+    }
+    if !get_resp.status().is_success() {
+        return Err(UploadError::Api(ApiError::Conflict(format!(
+            "object GET failed with status {}",
+            get_resp.status()
+        ))));
+    }
+    let bytes = get_resp
+        .bytes()
+        .await
+        .map_err(|e| UploadError::Api(ApiError::Conflict(format!("object read failed: {e}"))))?;
+    if bytes.len() as i64 != intent.expected_size_bytes {
+        return Err(UploadError::Api(ApiError::Validation(format!(
+            "object size mismatch: expected {}, got {}",
+            intent.expected_size_bytes,
+            bytes.len()
+        ))));
+    }
+    if intent.expected_size_bytes > MAX_CONTENT_BYTES as i64 {
+        // The presigned path allows larger than inline base64 path but still bounded.
+        // MAX_PRESIGNED_UPLOAD_BYTES is enforced at intent creation; allow here.
+    }
+    let bytes = bytes.to_vec();
+    if !intent.expected_sha256.is_empty() {
+        let actual = hex_sha256(&bytes);
+        if actual != intent.expected_sha256 {
+            return Err(UploadError::Api(ApiError::Validation(
+                "object checksum mismatch".into(),
+            )));
+        }
+    }
+    ensure_magic_matches_declared(&intent.content_type, &bytes)?;
+    Ok(bytes)
+}
+
+pub(super) async fn create_upload_intent(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(storage): Extension<DocumentStorage>,
+    Extension(scanner): Extension<MalwareScanning>,
+    Path(document_id): Path<Uuid>,
+    Json(body): Json<UploadIntentCreate>,
+) -> Result<(StatusCode, Json<ApiResponse<UploadIntentCreated>>), UploadError> {
+    require(&user, "documents.manage")?;
+    ensure_scanner_configured(&scanner)?;
+
+    let idempotency_key = non_empty(&body.idempotency_key, "idempotency_key")?;
+    if body.expected_size_bytes <= 0 {
+        return Err(ApiError::Validation("expected_size_bytes must be positive".into()).into());
+    }
+    if body.expected_size_bytes > MAX_PRESIGNED_UPLOAD_BYTES {
+        return Err(ApiError::Validation(format!(
+            "expected_size_bytes exceeds the {MAX_PRESIGNED_UPLOAD_BYTES} byte limit"
+        ))
+        .into());
+    }
+    let content_type = non_empty(&body.content_type, "content_type")?.to_ascii_lowercase();
+    let expected_sha256 = normalize_sha256(body.expected_sha256.as_deref().unwrap_or(""))?;
+
+    // Idempotent replay: return existing intent for same tenant+key.
+    if let Some(existing) = sqlx::query_as::<_, UploadIntentRow>(
+        r#"SELECT id, document_id, intended_version, object_key, expected_size_bytes, content_type,
+                  expected_sha256, status, scan_status, scan_signature, expires_at,
+                  completed_version_id, failure_reason, created_at, updated_at
+           FROM org.document_upload_intents
+           WHERE tenant_id = $1 AND idempotency_key = $2"#,
+    )
+    .bind(user.tenant_id())
+    .bind(&idempotency_key)
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?
+    {
+        if existing.document_id != document_id {
+            return Err(ApiError::Conflict(
+                "idempotency key already used for a different document".into(),
+            )
+            .into());
+        }
+        // Return a fresh presigned URL for the same intent if still usable.
+        let upload = storage
+            .presign_upload(&existing.object_key, Duration::from_secs(SIGNED_URL_TTL_SECONDS))
+            .map_err(UploadError::Api)?
+            .ok_or_else(|| {
+                UploadError::Api(ApiError::Conflict(
+                    "document storage is database-backed; upload content with POST /api/v1/documents/{id}/versions"
+                        .into(),
+                ))
+            })?;
+        return Ok((
+            StatusCode::OK,
+            Json(ApiResponse::new(UploadIntentCreated {
+                intent: existing,
+                upload,
+            })),
+        ));
+    }
+
+    let quota = document_quota_bytes(&db, user.tenant_id()).await?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    let doc: Option<(i32,)> = sqlx::query_as(
+        "SELECT current_version FROM org.documents WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+    )
+    .bind(document_id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let (current_version,) = doc.ok_or(ApiError::NotFound)?;
+    let intended_version = current_version + 1;
+    let intent_id = Uuid::new_v4();
+
+    let object_key =
+        storage.object_key_for_intent(user.tenant_id(), intent_id, document_id, intended_version);
+    ensure_intent_key_matches(
+        user.tenant_id(),
+        intent_id,
+        document_id,
+        intended_version,
+        &object_key,
+    )?;
+
+    enforce_document_quota_with_reservations(
+        &mut tx,
+        user.tenant_id(),
+        quota,
+        body.expected_size_bytes,
+    )
+    .await?;
+
+    let expires_at = Utc::now() + chrono::Duration::seconds(UPLOAD_INTENT_TTL_SECONDS);
+    let _intent = sqlx::query_as::<_, UploadIntentRow>(
+        r#"INSERT INTO org.document_upload_intents
+           (id, tenant_id, document_id, intended_version, object_key, expected_size_bytes, content_type,
+            expected_sha256, status, scan_status, idempotency_key, expires_at, created_by_user_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'upload_authorized','pending',$9,$10,$11)
+           RETURNING id, document_id, intended_version, object_key, expected_size_bytes, content_type,
+                     expected_sha256, status, scan_status, scan_signature, expires_at,
+                     completed_version_id, failure_reason, created_at, updated_at"#,
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .bind(document_id)
+    .bind(intended_version)
+    .bind(&object_key)
+    .bind(body.expected_size_bytes)
+    .bind(&content_type)
+    .bind(&expected_sha256)
+    .bind(&idempotency_key)
+    .bind(expires_at)
+    .bind(user.user_id())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+
+    sqlx::query(
+        r#"INSERT INTO org.document_quota_reservations (tenant_id, intent_id, bytes, status)
+           VALUES ($1,$2,$3,'reserved')"#,
+    )
+    .bind(user.tenant_id())
+    .bind(intent_id)
+    .bind(body.expected_size_bytes)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+
+    let upload = storage
+        .presign_upload(&object_key, Duration::from_secs(SIGNED_URL_TTL_SECONDS))
+        .map_err(UploadError::Api)?
+        .ok_or_else(|| {
+            UploadError::Api(ApiError::Conflict(
+                "document storage is database-backed; upload content with POST /api/v1/documents/{id}/versions"
+                    .into(),
+            ))
+        })?;
+
+    // Mark pending (URL issued).
+    let intent = sqlx::query_as::<_, UploadIntentRow>(
+        r#"UPDATE org.document_upload_intents SET status = 'upload_pending', updated_at = now()
+           WHERE id = $1 AND tenant_id = $2
+           RETURNING id, document_id, intended_version, object_key, expected_size_bytes, content_type,
+                     expected_sha256, status, scan_status, scan_signature, expires_at,
+                     completed_version_id, failure_reason, created_at, updated_at"#,
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+
+    tx.commit().await.map_err(map_db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(UploadIntentCreated { intent, upload })),
+    ))
+}
+
+pub(super) async fn get_upload_intent(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Path((document_id, intent_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<ApiResponse<UploadIntentRow>>> {
+    require(&user, "documents.manage")?;
+    let _doc = load_document(&db, user.tenant_id(), document_id).await?;
+    let intent = load_upload_intent(&db, user.tenant_id(), document_id, intent_id).await?;
+    Ok(Json(ApiResponse::new(intent)))
+}
+
+pub(super) async fn complete_upload_intent(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+    Extension(storage): Extension<DocumentStorage>,
+    Extension(scanner): Extension<MalwareScanning>,
+    Path((document_id, intent_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<UploadIntentComplete>,
+) -> Result<Json<ApiResponse<UploadIntentRow>>, UploadError> {
+    require(&user, "documents.manage")?;
+    ensure_scanner_configured(&scanner)?;
+    let idempotency_key = non_empty(&body.idempotency_key, "idempotency_key")?;
+
+    let intent = load_upload_intent(&db, user.tenant_id(), document_id, intent_id).await?;
+    if intent.completed_version_id.is_some() && intent.status == "clean" {
+        if body.idempotency_key.trim() != idempotency_key {
+            return Err(ApiError::Validation("idempotency_key mismatch".into()).into());
+        }
+        return Ok(Json(ApiResponse::new(intent)));
+    }
+    // Idempotency: if same key was used and intent already completed, return it.
+    // (We rely on stored intent idempotency key; load it for check.)
+    let stored_key: Option<String> = sqlx::query_scalar(
+        "SELECT idempotency_key FROM org.document_upload_intents WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .fetch_optional(&db)
+    .await
+    .map_err(map_db_error)?;
+    let stored_key = stored_key.ok_or(ApiError::NotFound)?;
+    if stored_key != idempotency_key {
+        return Err(ApiError::Conflict("idempotency key mismatch for upload intent".into()).into());
+    }
+    if intent.completed_version_id.is_some() {
+        return Ok(Json(ApiResponse::new(intent)));
+    }
+    if intent.expires_at < Utc::now() {
+        mark_intent_failed(
+            &db,
+            user.tenant_id(),
+            intent_id,
+            "expired",
+            "failed",
+            "upload intent expired",
+        )
+        .await;
+        return Err(ApiError::Conflict("upload intent has expired".into()).into());
+    }
+    if matches!(
+        intent.status.as_str(),
+        "rejected" | "failed" | "expired" | "deleted"
+    ) {
+        return Err(ApiError::Conflict(format!(
+            "upload intent cannot be completed in status '{}'",
+            intent.status
+        ))
+        .into());
+    }
+
+    // Mark upload completed/object verification phase.
+    sqlx::query(
+        r#"UPDATE org.document_upload_intents
+           SET status = 'upload_completed', updated_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND completed_version_id IS NULL"#,
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    ensure_intent_key_matches(
+        user.tenant_id(),
+        intent_id,
+        document_id,
+        intent.intended_version,
+        &intent.object_key,
+    )?;
+
+    // Server-side verification (HEAD/size/type) + download for checksum/magic/scan.
+    let bytes = match fetch_verified_object(&storage, &intent).await {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            let reason = match &err {
+                UploadError::Api(ApiError::NotFound) => "uploaded object not found".to_string(),
+                UploadError::Api(ApiError::Validation(msg)) => sanitize_failure_reason(msg),
+                UploadError::Api(other) => sanitize_failure_reason(&other.to_string()),
+                UploadError::ScanUnavailable(msg) => sanitize_failure_reason(msg),
+                UploadError::QuotaExceeded { .. } => "quota exceeded".to_string(),
+                UploadError::Infected { signature } => format!("infected: {signature}"),
+            };
+            mark_intent_failed(
+                &db,
+                user.tenant_id(),
+                intent_id,
+                "failed",
+                "failed",
+                &reason,
+            )
+            .await;
+            return Err(err);
+        }
+    };
+
+    sqlx::query(
+        r#"UPDATE org.document_upload_intents
+           SET status = 'object_verified', updated_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND completed_version_id IS NULL"#,
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    // Scan (fail closed).
+    sqlx::query(
+        r#"UPDATE org.document_upload_intents
+           SET status = 'scanning', scan_status = 'scanning', updated_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND completed_version_id IS NULL"#,
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    let outcome = match scanner.scan(&bytes).await {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            mark_intent_failed(
+                &db,
+                user.tenant_id(),
+                intent_id,
+                "failed",
+                "failed",
+                &sanitize_failure_reason(&error.to_string()),
+            )
+            .await;
+            return Err(UploadError::ScanUnavailable(error.to_string()));
+        }
+    };
+    if outcome == ScanOutcome::NotScanned {
+        mark_intent_failed(
+            &db,
+            user.tenant_id(),
+            intent_id,
+            "failed",
+            "failed",
+            "scanner returned unscanned",
+        )
+        .await;
+        return Err(UploadError::ScanUnavailable(
+            "malware scanning did not produce a verdict".into(),
+        ));
+    }
+    if let ScanOutcome::Infected { signature } = &outcome {
+        let sig = signature.clone();
+        let _ = sqlx::query(
+            r#"UPDATE org.document_upload_intents
+               SET status = 'rejected', scan_status = 'infected', scan_signature = $3,
+                   failure_reason = $4, updated_at = now()
+               WHERE id = $1 AND tenant_id = $2 AND completed_version_id IS NULL"#,
+        )
+        .bind(intent_id)
+        .bind(user.tenant_id())
+        .bind(&sig)
+        .bind(format!("malware detected: {sig}"))
+        .execute(&db)
+        .await;
+        let _ = sqlx::query(
+            r#"UPDATE org.document_quota_reservations SET status='released', updated_at=now()
+               WHERE intent_id=$1 AND tenant_id=$2 AND status='reserved'"#,
+        )
+        .bind(intent_id)
+        .bind(user.tenant_id())
+        .execute(&db)
+        .await;
+        return Err(UploadError::Infected { signature: sig });
+    }
+
+    // Commit version + mark reservation committed in one transaction.
+    let mut tx = db.begin().await.map_err(map_db_error)?;
+    // Lock intent row for concurrent completion.
+    let locked: Option<(Option<Uuid>, String, String, String, i64)> = sqlx::query_as(
+        r#"SELECT completed_version_id, idempotency_key, status, content_type, expected_size_bytes
+           FROM org.document_upload_intents
+           WHERE id = $1 AND tenant_id = $2
+           FOR UPDATE"#,
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let (completed_version_id, locked_key, locked_status, locked_content_type, locked_size) =
+        locked.ok_or(ApiError::NotFound)?;
+    if locked_key != idempotency_key {
+        return Err(UploadError::Api(ApiError::Conflict(
+            "idempotency key mismatch for upload intent".into(),
+        )));
+    }
+    if let Some(version_id) = completed_version_id {
+        let existing = sqlx::query_as::<_, UploadIntentRow>(
+            r#"SELECT id, document_id, intended_version, object_key, expected_size_bytes, content_type,
+                      expected_sha256, status, scan_status, scan_signature, expires_at,
+                      completed_version_id, failure_reason, created_at, updated_at
+               FROM org.document_upload_intents WHERE id = $1 AND tenant_id = $2"#,
+        )
+        .bind(intent_id)
+        .bind(user.tenant_id())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+        tx.commit().await.map_err(map_db_error)?;
+        let _ = version_id;
+        return Ok(Json(ApiResponse::new(existing)));
+    }
+    if matches!(
+        locked_status.as_str(),
+        "rejected" | "failed" | "expired" | "deleted" | "clean"
+    ) {
+        return Err(UploadError::Api(ApiError::Conflict(format!(
+            "upload intent cannot be completed in status '{locked_status}'"
+        ))));
+    }
+    // Re-validate key invariants under lock.
+    if locked_content_type != intent.content_type || locked_size != intent.expected_size_bytes {
+        return Err(UploadError::Api(ApiError::Conflict(
+            "upload intent metadata changed".into(),
+        )));
+    }
+
+    // Lock document row and ensure version still matches.
+    let current: Option<(String, i32)> = sqlx::query_as(
+        "SELECT mime_type, current_version FROM org.documents WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+    )
+    .bind(document_id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let (_mime_type, current_version) = current.ok_or(ApiError::NotFound)?;
+    let expected_version = current_version + 1;
+    if expected_version != intent.intended_version {
+        sqlx::query("UPDATE org.document_quota_reservations SET status='released', updated_at=now() WHERE intent_id=$1 AND tenant_id=$2 AND status='reserved'")
+            .bind(intent_id).bind(user.tenant_id()).execute(&mut *tx).await.map_err(map_db_error)?;
+        sqlx::query("UPDATE org.document_upload_intents SET status='failed', scan_status='failed', failure_reason='document version changed; create a new intent', updated_at=now() WHERE id=$1 AND tenant_id=$2")
+            .bind(intent_id).bind(user.tenant_id()).execute(&mut *tx).await.map_err(map_db_error)?;
+        tx.commit().await.map_err(map_db_error)?;
+        return Err(UploadError::Api(ApiError::Conflict(
+            "document version changed since upload intent was created; create a new intent".into(),
+        )));
+    }
+
+    // Ensure quota reservation exists and is reserved; commit it.
+    let res: Option<(String, i64)> = sqlx::query_as(
+        "SELECT status, bytes FROM org.document_quota_reservations WHERE intent_id = $1 AND tenant_id = $2 FOR UPDATE",
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    let Some((res_status, reserved_bytes)) = res else {
+        sqlx::query("UPDATE org.document_upload_intents SET status='failed', scan_status='failed', failure_reason='quota reservation missing', updated_at=now() WHERE id=$1 AND tenant_id=$2")
+            .bind(intent_id).bind(user.tenant_id()).execute(&mut *tx).await.map_err(map_db_error)?;
+        tx.commit().await.map_err(map_db_error)?;
+        return Err(UploadError::Api(ApiError::Conflict(
+            "quota reservation missing for upload intent".into(),
+        )));
+    };
+    if res_status != "reserved" {
+        tx.rollback().await.map_err(map_db_error)?;
+        return Err(UploadError::Api(ApiError::Conflict(
+            "quota reservation is not active".into(),
+        )));
+    }
+    // Final quota safety check under lock (defense in depth).
+    let quota = document_quota_bytes_via(&mut tx, user.tenant_id()).await?;
+    if quota > 0 {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(user.tenant_id().to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+        let used = used_document_bytes(&mut *tx, user.tenant_id()).await?;
+        // reserved bytes include this reservation; allow this one.
+        let reserved_total = reserved_document_bytes(&mut *tx, user.tenant_id()).await?;
+        let other_reserved = (reserved_total - reserved_bytes).max(0);
+        if used
+            .saturating_add(other_reserved)
+            .saturating_add(bytes.len() as i64)
+            > quota
+        {
+            sqlx::query(
+                "UPDATE org.document_quota_reservations SET status='released', updated_at=now() WHERE intent_id=$1 AND tenant_id=$2 AND status='reserved'",
+            )
+            .bind(intent_id)
+            .bind(user.tenant_id())
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+            sqlx::query(
+                "UPDATE org.document_upload_intents SET status='failed', scan_status='failed', failure_reason='quota exceeded at completion', updated_at=now() WHERE id=$1 AND tenant_id=$2",
+            )
+            .bind(intent_id)
+            .bind(user.tenant_id())
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+            tx.commit().await.map_err(map_db_error)?;
+            return Err(UploadError::QuotaExceeded {
+                used: used.saturating_add(other_reserved),
+                limit: quota,
+            });
+        }
+    }
+
+    let scanned_at = Some(Utc::now());
+    let version_row = sqlx::query_as::<_, VersionRow>(
+        r#"INSERT INTO org.document_versions
+           (tenant_id, document_id, version, content, size_bytes, change_note, created_by_user_id,
+            scan_status, scan_signature, scanned_at, storage_backend, object_key, content_sha256)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'s3',$11,$12)
+           RETURNING id, document_id, version, size_bytes, change_note, created_by_user_id, created_at,
+                     scan_status, scan_signature, scanned_at"#,
+    )
+    .bind(user.tenant_id())
+    .bind(document_id)
+    .bind(intent.intended_version)
+    .bind(&bytes)
+    .bind(bytes.len() as i64)
+    .bind("uploaded via presigned intent")
+    .bind(user.user_id())
+    .bind(outcome.status())
+    .bind(outcome.signature())
+    .bind(scanned_at)
+    .bind(&intent.object_key)
+    .bind(hex_sha256(&bytes))
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+
+    let text = extract_text(&intent.content_type, &bytes);
+    sqlx::query(
+        r#"UPDATE org.documents
+           SET current_version = $3, size_bytes = $4, text_content = $5, mime_type = $6, updated_at = now()
+           WHERE id = $1 AND tenant_id = $2"#,
+    )
+    .bind(document_id)
+    .bind(user.tenant_id())
+    .bind(intent.intended_version)
+    .bind(bytes.len() as i64)
+    .bind(&text)
+    .bind(&intent.content_type)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+
+    sqlx::query(
+        r#"UPDATE org.document_quota_reservations
+           SET status='committed', updated_at=now()
+           WHERE intent_id=$1 AND tenant_id=$2 AND status='reserved'"#,
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+
+    let updated_intent = sqlx::query_as::<_, UploadIntentRow>(
+        r#"UPDATE org.document_upload_intents
+           SET status='clean', scan_status=$3, scan_signature=$4, completed_version_id=$5,
+               completed_at=now(), updated_at=now(), failure_reason=''
+           WHERE id=$1 AND tenant_id=$2
+           RETURNING id, document_id, intended_version, object_key, expected_size_bytes, content_type,
+                     expected_sha256, status, scan_status, scan_signature, expires_at,
+                     completed_version_id, failure_reason, created_at, updated_at"#,
+    )
+    .bind(intent_id)
+    .bind(user.tenant_id())
+    .bind(outcome.status())
+    .bind(outcome.signature())
+    .bind(version_row.id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+
+    tx.commit().await.map_err(map_db_error)?;
+    Ok(Json(ApiResponse::new(updated_intent)))
+}
+
+async fn document_quota_bytes_via(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+) -> ApiResult<i64> {
+    let tenant_value: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM org.tenant_settings WHERE tenant_id = $1 AND key = $2",
+    )
+    .bind(tenant_id)
+    .bind(DOCUMENT_QUOTA_SETTING)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(map_db_error)?;
+    let platform_value: Option<String> =
+        sqlx::query_scalar("SELECT value FROM shared.platform_settings WHERE key = $1")
+            .bind(DOCUMENT_QUOTA_SETTING)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(map_db_error)?;
+    Ok(effective_document_quota(
+        tenant_value.as_deref(),
+        platform_value.as_deref(),
+    ))
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct ReconcileReport {
+    pub expired: u64,
+    pub stuck_failed: u64,
+}
+
+pub(super) async fn reconcile_upload_intents(
+    user: AuthUser,
+    Extension(db): Extension<Db>,
+) -> ApiResult<Json<ApiResponse<ReconcileReport>>> {
+    require(&user, "documents.manage")?;
+    let expired = sqlx::query(
+        r#"UPDATE org.document_upload_intents
+           SET status='expired', scan_status=CASE WHEN scan_status='clean' THEN scan_status ELSE 'failed' END,
+               failure_reason='expired before completion', updated_at=now()
+           WHERE tenant_id=$1 AND completed_version_id IS NULL
+             AND expires_at < now()
+             AND status IN ('upload_requested','upload_authorized','upload_pending','upload_completed','object_verified','scan_pending','scanning')"#,
+    )
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?
+    .rows_affected();
+
+    let _ = sqlx::query(
+        r#"UPDATE org.document_quota_reservations r
+           SET status='released', updated_at=now()
+           FROM org.document_upload_intents i
+           WHERE r.intent_id=i.id AND r.tenant_id=$1 AND i.tenant_id=$1
+             AND r.status='reserved' AND i.status IN ('expired','failed','rejected','deleted')"#,
+    )
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    let stuck_failed = sqlx::query(
+        r#"UPDATE org.document_upload_intents
+           SET status='failed', scan_status='failed', failure_reason='stuck upload lifecycle; reconciled', updated_at=now()
+           WHERE tenant_id=$1 AND completed_version_id IS NULL
+             AND status IN ('upload_completed','object_verified','scan_pending','scanning')
+             AND updated_at < now() - interval '15 minutes'"#,
+    )
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?
+    .rows_affected();
+
+    let _ = sqlx::query(
+        r#"UPDATE org.document_quota_reservations r
+           SET status='released', updated_at=now()
+           FROM org.document_upload_intents i
+           WHERE r.intent_id=i.id AND r.tenant_id=$1 AND i.tenant_id=$1
+             AND r.status='reserved' AND i.status IN ('expired','failed','rejected','deleted')"#,
+    )
+    .bind(user.tenant_id())
+    .execute(&db)
+    .await
+    .map_err(map_db_error)?;
+
+    Ok(Json(ApiResponse::new(ReconcileReport {
+        expired,
+        stuck_failed,
+    })))
+}
+
 pub(super) async fn create_signature_request(
     user: AuthUser,
     Extension(db): Extension<Db>,
@@ -1118,6 +2135,22 @@ pub fn routes_with_scanner(
         .route(
             "/api/v1/documents/{id}/upload-url",
             axum::routing::post(create_upload_url),
+        )
+        .route(
+            "/api/v1/documents/{id}/upload-intents",
+            axum::routing::post(create_upload_intent),
+        )
+        .route(
+            "/api/v1/documents/{id}/upload-intents/{intent_id}",
+            axum::routing::get(get_upload_intent),
+        )
+        .route(
+            "/api/v1/documents/{id}/upload-intents/{intent_id}/complete",
+            axum::routing::post(complete_upload_intent),
+        )
+        .route(
+            "/api/v1/documents/upload-intents/reconcile",
+            axum::routing::post(reconcile_upload_intents),
         )
         .route(
             "/api/v1/documents/{id}/download-url",
