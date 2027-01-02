@@ -397,16 +397,19 @@ async fn audit(
     }
 }
 
-async fn emit_event(
-    db: &Db,
+async fn emit_event<'e, E>(
+    executor: E,
     tenant_id: Uuid,
     aggregate_type: &str,
     aggregate_id: Uuid,
     event_type: &str,
     payload: serde_json::Value,
-) {
-    if let Err(e) = enqueue_event(
-        db,
+) -> ApiResult<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    enqueue_event(
+        executor,
         tenant_id,
         aggregate_type,
         aggregate_id,
@@ -414,9 +417,7 @@ async fn emit_event(
         payload,
     )
     .await
-    {
-        tracing::error!(%e, event_type, "outbox event failed");
-    }
+    .map_err(map_db_error)
 }
 
 // ------------------------------------------------------- health camp handlers
@@ -524,6 +525,7 @@ async fn create_health_camp(
         return Err(ApiError::NotFound);
     }
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, HealthCamp>(
         r#"INSERT INTO school.health_camps
            (tenant_id, institution_id, name, code, camp_date, start_time, end_time, location,
@@ -545,19 +547,21 @@ async fn create_health_camp(
     .bind(body.class_id)
     .bind(body.section_id)
     .bind(user.user_id())
-    .fetch_one(&db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "health_camp",
         row.id,
         "health.camp.created",
         serde_json::json!({"id": row.id, "name": row.name}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -687,6 +691,7 @@ async fn complete_health_camp(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<HealthCamp>>> {
     require(&user, "school.health_camps.manage")?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, HealthCamp>(
         r#"UPDATE school.health_camps
            SET status = 'completed', completed_at = now(), updated_at = now()
@@ -697,20 +702,22 @@ async fn complete_health_camp(
     )
     .bind(id)
     .bind(user.tenant_id())
-    .fetch_optional(&db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "health_camp",
         row.id,
         "health.camp.completed",
         serde_json::json!({"id": row.id, "name": row.name}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -830,6 +837,7 @@ async fn create_assessment(
     let results = body.results.unwrap_or(serde_json::json!({}));
     let status = "draft".to_string();
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, HealthAssessment>(
         r#"INSERT INTO school.health_assessments
            (tenant_id, student_id_ref, template_id, template_version, assessment_date,
@@ -853,31 +861,32 @@ async fn create_assessment(
     .bind(body.referral.as_deref())
     .bind(body.follow_up_required.unwrap_or(false))
     .bind(body.follow_up_date)
-    .fetch_one(&db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
 
     if body.follow_up_required.unwrap_or(false) {
         emit_event(
-            &db,
+            &mut *tx,
             user.tenant_id(),
             "health_assessment",
             row.id,
             "health.followup.required",
             serde_json::json!({"id": row.id, "student_id_ref": body.student_id_ref}),
         )
-        .await;
+        .await?;
     }
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "health_assessment",
         row.id,
         "health.assessment.completed",
         serde_json::json!({"id": row.id, "student_id_ref": body.student_id_ref}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
 
     audit(
         &db,
@@ -1462,6 +1471,7 @@ async fn create_op_case(
         .unwrap_or_else(|| chrono::Utc::now().date_naive());
     let priority = body.priority.unwrap_or("normal".to_string());
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, OPCase>(
         r#"INSERT INTO school.op_cases
            (tenant_id, case_number, student_id_ref, institution_id, visit_date, visit_time,
@@ -1483,14 +1493,16 @@ async fn create_op_case(
     .bind(body.symptoms.as_deref())
     .bind(body.observations.as_deref())
     .bind(user.user_id())
-    .fetch_one(&db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
 
     emit_event(
-        &db, user.tenant_id(), "op_case", row.id, "op_case.created",
+        &mut *tx, user.tenant_id(), "op_case", row.id, "op_case.created",
         serde_json::json!({"id": row.id, "case_number": row.case_number, "student_id_ref": row.student_id_ref}),
-    ).await;
+    ).await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -1603,6 +1615,7 @@ async fn close_op_case(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<OPCase>>> {
     require(&user, "school.op_cases.manage")?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, OPCase>(
         r#"UPDATE school.op_cases
            SET status = 'closed', closed_at = now(), closed_by = $3, updated_at = now()
@@ -1615,20 +1628,22 @@ async fn close_op_case(
     .bind(id)
     .bind(user.tenant_id())
     .bind(user.user_id())
-    .fetch_optional(&db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "op_case",
         row.id,
         "op_case.closed",
         serde_json::json!({"id": row.id, "case_number": row.case_number}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),

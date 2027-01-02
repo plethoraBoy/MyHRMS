@@ -275,16 +275,19 @@ async fn audit(
     }
 }
 
-async fn emit_event(
-    db: &Db,
+async fn emit_event<'e, E>(
+    executor: E,
     tenant_id: Uuid,
     aggregate_type: &str,
     aggregate_id: Uuid,
     event_type: &str,
     payload: serde_json::Value,
-) {
-    if let Err(e) = enqueue_event(
-        db,
+) -> ApiResult<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    enqueue_event(
+        executor,
         tenant_id,
         aggregate_type,
         aggregate_id,
@@ -292,9 +295,7 @@ async fn emit_event(
         payload,
     )
     .await
-    {
-        tracing::error!(%e, event_type, "outbox event failed");
-    }
+    .map_err(map_db_error)
 }
 
 // -------------------------------------------------------- student handlers
@@ -418,6 +419,7 @@ async fn create_student(
         .admission_date
         .unwrap_or_else(|| chrono::Utc::now().date_naive());
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, Student>(
         r#"INSERT INTO school.students
            (tenant_id, student_id, first_name, middle_name, last_name, date_of_birth, gender, admission_date,
@@ -445,7 +447,7 @@ async fn create_student(
     .bind(body.guardian_primary_phone.as_deref())
     .bind(body.guardian_primary_email.as_deref())
     .bind(body.medical_alerts.as_deref())
-    .fetch_one(&db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| match &e {
         sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
@@ -455,14 +457,16 @@ async fn create_student(
     })?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "student",
         row.id,
         "student.created",
         serde_json::json!({"id": row.id, "student_id": row.student_id}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -560,6 +564,7 @@ async fn archive_student(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<Student>>> {
     require(&user, "school.students.archive")?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, Student>(
         r#"UPDATE school.students
            SET status = 'archived', archived_at = now(), updated_at = now()
@@ -571,20 +576,22 @@ async fn archive_student(
     )
     .bind(id)
     .bind(user.tenant_id())
-    .fetch_optional(&db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "student",
         row.id,
         "student.archived",
         serde_json::json!({"id": row.id, "student_id": row.student_id}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -657,6 +664,7 @@ async fn create_enrollment(
 
     let status = body.status.unwrap_or_else(|| "active".to_string());
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, Enrollment>(
         r#"INSERT INTO school.student_enrollments
            (tenant_id, student_id_ref, academic_year_id, class_id, section_id, enrolled_from, enrolled_to, status, created_at)
@@ -671,19 +679,21 @@ async fn create_enrollment(
     .bind(body.enrolled_from)
     .bind(body.enrolled_to)
     .bind(status)
-    .fetch_one(&db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "student",
         student_id,
         "student.enrolled",
         serde_json::json!({"student_id": student_id, "academic_year_id": body.academic_year_id}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -855,6 +865,7 @@ async fn create_import_job(
     require(&user, "school.students.import")?;
     non_empty(&body.file_name, "file_name")?;
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, ImportJob>(
         r#"INSERT INTO school.student_import_jobs
            (tenant_id, file_name, status, total_rows, valid_rows, error_rows, created_by, created_at)
@@ -864,19 +875,20 @@ async fn create_import_job(
     .bind(user.tenant_id())
     .bind(body.file_name.trim())
     .bind(user.user_id())
-    .fetch_one(&db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "student_import",
         row.id,
         "student.import.started",
         serde_json::json!({"id": row.id, "file_name": row.file_name}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
 
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }
@@ -1110,7 +1122,12 @@ async fn validate_import(
 /// Insert every valid, not-yet-inserted row of a job in one transaction.
 /// Shared by confirm (first run) and retry (later runs): rows already
 /// inserted keep their student_id_ref, so retries never duplicate students.
-async fn run_import_insert(db: &Db, user: &AuthUser, id: Uuid) -> ApiResult<i32> {
+async fn run_import_insert(
+    db: &Db,
+    user: &AuthUser,
+    id: Uuid,
+    emit_completed_event: bool,
+) -> ApiResult<i32> {
     let mut tx = db.begin().await.map_err(map_db_error)?;
     let valid_rows: Vec<ImportRow> = sqlx::query_as(
         "SELECT id, tenant_id, import_job_id, row_number, data, is_valid, errors, student_id_ref, created_at FROM school.student_import_rows WHERE import_job_id = $1 AND tenant_id = $2 AND is_valid = true AND student_id_ref IS NULL ORDER BY row_number FOR UPDATE",
@@ -1201,6 +1218,17 @@ async fn run_import_insert(db: &Db, user: &AuthUser, id: Uuid) -> ApiResult<i32>
     .await
     .map_err(map_db_error)?;
 
+    if emit_completed_event {
+        emit_event(
+            &mut *tx,
+            user.tenant_id(),
+            "student_import",
+            id,
+            "student.import.completed",
+            serde_json::json!({"id": id, "inserted": inserted}),
+        )
+        .await?;
+    }
     tx.commit().await.map_err(map_db_error)?;
     Ok(inserted)
 }
@@ -1212,17 +1240,8 @@ async fn confirm_import(
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
     require(&user, "school.students.import")?;
     let _job = get_import_job_row(&db, id, user.tenant_id()).await?;
-    let inserted = run_import_insert(&db, &user, id).await?;
+    let inserted = run_import_insert(&db, &user, id, true).await?;
     let job = get_import_job_row(&db, id, user.tenant_id()).await?;
-    emit_event(
-        &db,
-        user.tenant_id(),
-        "student_import",
-        id,
-        "student.import.completed",
-        serde_json::json!({"id": id, "inserted": inserted}),
-    )
-    .await;
     Ok(Json(ApiResponse::new(serde_json::json!({
         "import_job_id": id,
         "inserted": inserted,
@@ -1240,7 +1259,7 @@ async fn retry_import(
     // Re-validate first (duplicates may have appeared/disappeared), then
     // insert whatever is now valid and not yet inserted.
     let _ = validate_import_counts(&db, user.tenant_id(), id).await?;
-    let inserted = run_import_insert(&db, &user, id).await?;
+    let inserted = run_import_insert(&db, &user, id, false).await?;
     let job = get_import_job_row(&db, id, user.tenant_id()).await?;
     Ok(Json(ApiResponse::new(serde_json::json!({
         "import_job_id": id,

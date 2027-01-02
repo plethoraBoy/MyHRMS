@@ -274,16 +274,19 @@ async fn audit(
     }
 }
 
-async fn emit_event(
-    db: &Db,
+async fn emit_event<'e, E>(
+    executor: E,
     tenant_id: Uuid,
     aggregate_type: &str,
     aggregate_id: Uuid,
     event_type: &str,
     payload: serde_json::Value,
-) {
-    if let Err(e) = enqueue_event(
-        db,
+) -> ApiResult<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    enqueue_event(
+        executor,
         tenant_id,
         aggregate_type,
         aggregate_id,
@@ -291,9 +294,7 @@ async fn emit_event(
         payload,
     )
     .await
-    {
-        tracing::error!(%e, event_type, "outbox event failed");
-    }
+    .map_err(map_db_error)
 }
 
 // ------------------------------------------------------- institutions handlers
@@ -395,6 +396,7 @@ async fn create_institution(
         return Err(ApiError::Validation("code is required".into()));
     }
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, Institution>(
         r#"INSERT INTO school.institutions
            (tenant_id, name, code, status, address_line, city, state, postal_code, country_code, phone, email, website, configuration, created_at, updated_at)
@@ -413,7 +415,7 @@ async fn create_institution(
     .bind(body.email)
     .bind(body.website)
     .bind(body.configuration.unwrap_or(serde_json::json!({})))
-    .fetch_one(&db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| match &e {
         sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
@@ -423,14 +425,16 @@ async fn create_institution(
     })?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "institution",
         row.id,
         "school.institution.created",
         serde_json::json!({"id": row.id, "name": row.name, "code": row.code}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -571,8 +575,9 @@ async fn update_institution(
     }
     q = q.bind(id).bind(user.tenant_id());
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = q
-        .fetch_optional(&db)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|e| match &e {
             sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
@@ -583,14 +588,16 @@ async fn update_institution(
         .ok_or(ApiError::NotFound)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "institution",
         row.id,
         "school.institution.updated",
         serde_json::json!({"id": row.id, "name": row.name}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -611,6 +618,7 @@ async fn archive_institution(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ApiResponse<Institution>>> {
     require(&user, "school.institutions.archive")?;
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, Institution>(
         r#"UPDATE school.institutions
            SET status = 'archived', archived_at = now(), updated_at = now()
@@ -619,20 +627,22 @@ async fn archive_institution(
     )
     .bind(id)
     .bind(user.tenant_id())
-    .fetch_optional(&db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "institution",
         row.id,
         "school.institution.archived",
         serde_json::json!({"id": row.id, "name": row.name}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -741,13 +751,14 @@ async fn create_academic_year_for_institution(
     let status = body.status.as_deref().unwrap_or("planned");
     let is_active = body.is_active.unwrap_or(false);
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     if is_active {
         sqlx::query(
             "UPDATE school.academic_years SET is_active = false, updated_at = now() WHERE institution_id = $1 AND tenant_id = $2",
         )
         .bind(institution_id)
         .bind(user.tenant_id())
-        .execute(&db)
+        .execute(&mut *tx)
         .await
         .map_err(map_db_error)?;
     }
@@ -766,7 +777,7 @@ async fn create_academic_year_for_institution(
     .bind(body.end_date)
     .bind(is_active)
     .bind(status)
-    .fetch_one(&db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| match &e {
         sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
@@ -776,14 +787,16 @@ async fn create_academic_year_for_institution(
     })?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "academic_year",
         row.id,
         "school.academic_year.created",
         serde_json::json!({"id": row.id, "name": row.name, "code": row.code}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
@@ -960,12 +973,13 @@ async fn activate_academic_year(
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     sqlx::query(
         "UPDATE school.academic_years SET is_active = false, updated_at = now() WHERE institution_id = $1 AND tenant_id = $2",
     )
     .bind(existing.institution_id)
     .bind(user.tenant_id())
-    .execute(&db)
+    .execute(&mut *tx)
     .await
     .map_err(map_db_error)?;
 
@@ -977,20 +991,22 @@ async fn activate_academic_year(
     )
     .bind(id)
     .bind(user.tenant_id())
-    .fetch_optional(&db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(map_db_error)?
     .ok_or(ApiError::NotFound)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "academic_year",
         row.id,
         "school.academic_year.activated",
         serde_json::json!({"id": row.id, "name": row.name}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
+
     audit(
         &db,
         user.user_id(),
