@@ -340,6 +340,34 @@ async fn emit_event(
     }
 }
 
+async fn tenant_owns<'e>(
+    exec: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
+    query: &'static str,
+    tenant_id: Uuid,
+    id: Uuid,
+) -> ApiResult<bool> {
+    let exists: bool = sqlx::query_scalar(query)
+        .bind(id)
+        .bind(tenant_id)
+        .fetch_one(exec)
+        .await
+        .map_err(map_db_error)?;
+    Ok(exists)
+}
+
+async fn ensure_tenant_ref<'e>(
+    exec: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
+    query: &'static str,
+    tenant_id: Uuid,
+    id: Uuid,
+    not_found: &'static str,
+) -> ApiResult<()> {
+    if !tenant_owns(exec, query, tenant_id, id).await? {
+        return Err(ApiError::Validation(not_found.into()));
+    }
+    Ok(())
+}
+
 // ------------------------------------------------------- medicine handlers
 
 #[derive(Deserialize)]
@@ -393,6 +421,17 @@ async fn create_medicine(
     require(&user, "school.medicines.manage")?;
     non_empty(&body.name, "name")?;
     let min_stock = body.min_stock_threshold.unwrap_or(0);
+
+    if let Some(category_id) = body.category_id {
+        ensure_tenant_ref(
+            &db,
+            "SELECT EXISTS(SELECT 1 FROM school.medicine_categories WHERE id = $1 AND tenant_id = $2)",
+            user.tenant_id(),
+            category_id,
+            "category not found",
+        )
+        .await?;
+    }
 
     let row = sqlx::query_as::<_, Medicine>(
         r#"INSERT INTO school.medicines
@@ -456,6 +495,17 @@ async fn update_medicine(
     Json(body): Json<UpdateMedicine>,
 ) -> ApiResult<Json<ApiResponse<Medicine>>> {
     require(&user, "school.medicines.manage")?;
+
+    if let Some(Some(category_id)) = body.category_id {
+        ensure_tenant_ref(
+            &db,
+            "SELECT EXISTS(SELECT 1 FROM school.medicine_categories WHERE id = $1 AND tenant_id = $2)",
+            user.tenant_id(),
+            category_id,
+            "category not found",
+        )
+        .await?;
+    }
 
     let sql = String::from(
         "UPDATE school.medicines SET \
@@ -654,6 +704,25 @@ async fn create_medicine_batch(
     let purchase_price = body.purchase_price.unwrap_or(Decimal::ZERO);
     let mut tx = db.begin().await.map_err(map_db_error)?;
 
+    ensure_tenant_ref(
+        &mut *tx,
+        "SELECT EXISTS(SELECT 1 FROM school.medicines WHERE id = $1 AND tenant_id = $2)",
+        user.tenant_id(),
+        medicine_id,
+        "medicine not found",
+    )
+    .await?;
+    if let Some(location_id) = body.location_id {
+        ensure_tenant_ref(
+            &mut *tx,
+            "SELECT EXISTS(SELECT 1 FROM school.inventory_locations WHERE id = $1 AND tenant_id = $2)",
+            user.tenant_id(),
+            location_id,
+            "location not found",
+        )
+        .await?;
+    }
+
     let row = sqlx::query_as::<_, MedicineBatch>(
         r#"INSERT INTO school.medicine_batches
            (tenant_id, medicine_id, batch_number, manufacturer, supplier, purchase_price,
@@ -850,6 +919,25 @@ async fn create_stock_receipt(
     let unit_price = body.unit_price.unwrap_or(Decimal::ZERO);
     let medicine_id = body.medicine_id;
     let mut location_id = body.location_id;
+
+    ensure_tenant_ref(
+        &db,
+        "SELECT EXISTS(SELECT 1 FROM school.medicines WHERE id = $1 AND tenant_id = $2)",
+        user.tenant_id(),
+        medicine_id,
+        "medicine not found",
+    )
+    .await?;
+    if let Some(lid) = location_id {
+        ensure_tenant_ref(
+            &db,
+            "SELECT EXISTS(SELECT 1 FROM school.inventory_locations WHERE id = $1 AND tenant_id = $2)",
+            user.tenant_id(),
+            lid,
+            "location not found",
+        )
+        .await?;
+    }
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
 
@@ -1062,6 +1150,45 @@ async fn create_stock_issue(
 
     let medicine_id = body.medicine_id;
     let mut location_id = body.location_id;
+
+    ensure_tenant_ref(
+        &db,
+        "SELECT EXISTS(SELECT 1 FROM school.medicines WHERE id = $1 AND tenant_id = $2)",
+        user.tenant_id(),
+        medicine_id,
+        "medicine not found",
+    )
+    .await?;
+    if let Some(lid) = location_id {
+        ensure_tenant_ref(
+            &db,
+            "SELECT EXISTS(SELECT 1 FROM school.inventory_locations WHERE id = $1 AND tenant_id = $2)",
+            user.tenant_id(),
+            lid,
+            "location not found",
+        )
+        .await?;
+    }
+    if let Some(student_id) = body.issued_to_student_id {
+        ensure_tenant_ref(
+            &db,
+            "SELECT EXISTS(SELECT 1 FROM school.students WHERE id = $1 AND tenant_id = $2)",
+            user.tenant_id(),
+            student_id,
+            "student not found",
+        )
+        .await?;
+    }
+    if let Some(op_case_id) = body.op_case_id {
+        ensure_tenant_ref(
+            &db,
+            "SELECT EXISTS(SELECT 1 FROM school.op_cases WHERE id = $1 AND tenant_id = $2)",
+            user.tenant_id(),
+            op_case_id,
+            "OP case not found",
+        )
+        .await?;
+    }
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
 
@@ -1279,6 +1406,25 @@ async fn create_stock_adjustment(
 
     let medicine_id = body.medicine_id;
     let mut location_id = body.location_id;
+
+    ensure_tenant_ref(
+        &db,
+        "SELECT EXISTS(SELECT 1 FROM school.medicines WHERE id = $1 AND tenant_id = $2)",
+        user.tenant_id(),
+        medicine_id,
+        "medicine not found",
+    )
+    .await?;
+    if let Some(lid) = location_id {
+        ensure_tenant_ref(
+            &db,
+            "SELECT EXISTS(SELECT 1 FROM school.inventory_locations WHERE id = $1 AND tenant_id = $2)",
+            user.tenant_id(),
+            lid,
+            "location not found",
+        )
+        .await?;
+    }
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
 
@@ -1564,7 +1710,7 @@ async fn stock_reconciliation(
            SELECT sb.medicine_id, sb.location_id, m.name, sb.quantity,
                   COALESCE(b.qty, 0), l.balance_after
            FROM school.stock_balances sb
-           JOIN school.medicines m ON m.id = sb.medicine_id
+           JOIN school.medicines m ON m.id = sb.medicine_id AND m.tenant_id = sb.tenant_id
            LEFT JOIN batch b
              ON b.medicine_id = sb.medicine_id
             AND b.location_id IS NOT DISTINCT FROM sb.location_id
@@ -1693,6 +1839,17 @@ async fn create_inventory_location(
     require(&user, "school.medicines.manage")?;
     non_empty(&body.name, "name")?;
     non_empty(&body.code, "code")?;
+
+    if let Some(institution_id) = body.institution_id {
+        ensure_tenant_ref(
+            &db,
+            "SELECT EXISTS(SELECT 1 FROM school.institutions WHERE id = $1 AND tenant_id = $2)",
+            user.tenant_id(),
+            institution_id,
+            "institution not found",
+        )
+        .await?;
+    }
 
     let row = sqlx::query_as::<_, InventoryLocation>(
         r#"INSERT INTO school.inventory_locations
