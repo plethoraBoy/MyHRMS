@@ -172,10 +172,12 @@ interface RequestOptions {
   skipRefresh?: boolean;
   /** Validation 401s (e.g. wrong current password) must not sign the user out. */
   skipAuthHandling?: boolean;
+  /** Use an explicit bearer token instead of the configured session token. */
+  tokenOverride?: string;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const token = config.getToken();
+  const token = options.tokenOverride ?? config.getToken();
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
   if (options.idempotencyKey) headers["idempotency-key"] = options.idempotencyKey;
@@ -253,7 +255,7 @@ function query(params: Record<string, string | number | boolean | undefined>): s
   return text ? `?${text}` : "";
 }
 
-export interface LoginResponse {
+export interface LoginSessionResponse {
   access_token: string;
   refresh_token: string;
   expires_in: number;
@@ -264,6 +266,32 @@ export interface LoginResponse {
   full_name: string;
   roles: string[];
   permissions: string[];
+}
+
+/**
+ * Restricted login outcome when the platform/tenant policy requires MFA setup
+ * before a full session may be issued. No access/refresh tokens are present;
+ * the setup token is accepted only by the MFA enroll/activate endpoints.
+ */
+export interface LoginMfaSetupRequiredResponse {
+  mfa_setup_required: true;
+  mfa_setup_token: string;
+  token_type: string;
+  expires_in: number;
+  user_id: string;
+  tenant_id: string;
+  tenant_slug: string;
+  email: string;
+  full_name: string;
+}
+
+/** /auth/login returns either a full session or a restricted MFA-setup outcome. */
+export type LoginResponse = LoginSessionResponse | LoginMfaSetupRequiredResponse;
+
+export function isMfaSetupRequired(
+  data: LoginResponse,
+): data is LoginMfaSetupRequiredResponse {
+  return "mfa_setup_required" in data && data.mfa_setup_required === true;
 }
 
 export interface ProjectRow {
@@ -418,7 +446,7 @@ export const api = {
     request<{ data: LoginResponse }>("/api/v1/auth/login", { method: "POST", body }),
 
   refresh: (refresh_token: string) =>
-    request<{ data: LoginResponse }>("/api/v1/auth/refresh", {
+    request<{ data: LoginSessionResponse }>("/api/v1/auth/refresh", {
       method: "POST",
       body: { refresh_token },
       skipRefresh: true,
@@ -428,7 +456,7 @@ export const api = {
     request<{ data: { enabled: boolean; display_name: string } }>("/api/v1/auth/sso/config"),
 
   ssoExchange: (code: string) =>
-    request<{ data: LoginResponse }>("/api/v1/auth/sso/exchange", {
+    request<{ data: LoginSessionResponse }>("/api/v1/auth/sso/exchange", {
       method: "POST",
       body: { code },
       skipAuthHandling: true,
@@ -455,18 +483,22 @@ export const api = {
 
   mfaStatus: () => request<{ data: { enabled: boolean } }>("/api/v1/auth/mfa/status"),
 
-  enrollMfa: () =>
+  enrollMfa: (token?: string) =>
     request<{ data: { secret: string; otpauth_url: string; recovery_codes: string[] } }>(
       "/api/v1/auth/mfa/enroll",
-      { method: "POST" },
+      {
+        method: "POST",
+        ...(token ? { tokenOverride: token, skipAuthHandling: true, skipRefresh: true } : {}),
+      },
     ),
 
-  activateMfa: (code: string) =>
+  activateMfa: (code: string, token?: string) =>
     request<void>("/api/v1/auth/mfa/activate", {
       method: "POST",
       body: { code },
       // A wrong TOTP code is a validation 401, not an expired session.
       skipAuthHandling: true,
+      ...(token ? { tokenOverride: token, skipRefresh: true } : {}),
     }),
 
   disableMfa: (confirmation: { password?: string; code?: string }) =>
