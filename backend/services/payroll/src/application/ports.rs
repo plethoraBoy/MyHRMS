@@ -2,7 +2,8 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::domain::{
-    Money, PayrollError, PayrollRun, PayslipCalculation, RunStatus, SalaryComponent, SalarySnapshot,
+    EmployeeAttendance, Money, PayrollError, PayrollRun, PayslipCalculation, RunStatus,
+    SalaryComponent, SalarySnapshot,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -53,6 +54,16 @@ pub trait PayrollRepository: Send + Sync {
         tenant: Uuid,
         on: NaiveDate,
     ) -> Result<Vec<SalarySnapshot>, PayrollError>;
+
+    /// Read-only attendance totals per employee for a payroll period, used to
+    /// apply loss-of-pay and overtime adjustments. Employees without any
+    /// attendance rows in the period are simply absent from the result.
+    async fn attendance_totals(
+        &self,
+        tenant: Uuid,
+        start: NaiveDate,
+        end: NaiveDate,
+    ) -> Result<Vec<EmployeeAttendance>, PayrollError>;
 
     /// Replaces this run's items and payslips and stores the totals, atomically.
     async fn save_processed(

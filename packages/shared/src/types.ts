@@ -233,6 +233,29 @@ export interface EmployeeSalaryRow {
   effective_to: string | null;
 }
 
+export interface StatutorySettingRow {
+  id: string;
+  country_code: string;
+  key: string;
+  value: string;
+  effective_from: string;
+  effective_to: string | null;
+}
+
+export interface StatutoryPreviewBreakdown {
+  rules_version: string;
+  gross: string;
+  basic: string;
+  epf: { wage_base: string; employee: string; employer: string; pension: string; provident_fund: string };
+  esi: { applicable: boolean; employee: string; employer: string };
+  professional_tax: string;
+  tds: { monthly: string; annual_gross: string; annual_taxable_income: string; annual_tax: string; annual_cess: string };
+  employee_deductions: string;
+  employer_contributions: string;
+  net_pay_preview: string;
+  disclaimer: string;
+}
+
 export interface StageRow {
   key: string;
   label: string;

@@ -120,6 +120,10 @@ export function useAttendancePolicy() {
   return useQuery({ queryKey: ["attendance", "policy"], queryFn: () => api.attendancePolicy() });
 }
 
+export function useAttendanceShifts(enabled = true) {
+  return useQuery({ queryKey: ["attendance", "shifts"], queryFn: () => api.attendanceShifts(), enabled });
+}
+
 export function useCorrections(params: { status?: string; page?: number; per_page?: number } = {}) {
   return useQuery({
     queryKey: ["attendance", "corrections", params],
@@ -168,6 +172,14 @@ export function usePayslip(id: string | null) {
     queryKey: ["payroll", "payslip", id],
     queryFn: () => api.payslip(id as string),
     enabled: id !== null,
+  });
+}
+
+export function usePayrollStatutorySettings(enabled = true) {
+  return useQuery({
+    queryKey: ["payroll", "statutory-settings"],
+    queryFn: () => api.payrollStatutorySettings(),
+    enabled,
   });
 }
 

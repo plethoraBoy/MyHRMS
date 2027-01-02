@@ -1,12 +1,12 @@
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use hrms_database::Db;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::application::{PayrollRepository, Totals};
 use crate::domain::{
-    CalcType, ComponentKind, Money, PayrollError, PayrollRun, PayslipCalculation, RunStatus,
-    SalaryComponent, SalarySnapshot,
+    AttendanceTotal, CalcType, ComponentKind, EmployeeAttendance, Money, PayrollError, PayrollRun,
+    PayslipCalculation, RunStatus, SalaryComponent, SalarySnapshot,
 };
 
 type ComponentTuple = (
@@ -153,6 +153,83 @@ impl PayrollRepository for PgPayrollRepository {
                 basic_amount: Money::from_decimal(basic),
                 currency,
             })
+            .collect())
+    }
+
+    /// Read-only projection of the attendance service's month totals.
+    ///
+    /// The scheduled shift length is read from `att.policies` using the same
+    /// overnight-wrap rule as the attendance service, with its built-in
+    /// 09:30–18:30 default when a tenant has no policy row. Overtime is the
+    /// sum of each day's minutes beyond that shift, matching the Attendance
+    /// page's `overtime_minutes`.
+    async fn attendance_totals(
+        &self,
+        tenant: Uuid,
+        start: NaiveDate,
+        end: NaiveDate,
+    ) -> Result<Vec<EmployeeAttendance>, PayrollError> {
+        let policy: Option<(NaiveTime, NaiveTime)> =
+            sqlx::query_as("SELECT shift_start, shift_end FROM att.policies WHERE tenant_id = $1")
+                .bind(tenant)
+                .fetch_optional(&self.pool)
+                .await?;
+
+        let shift_minutes = match policy {
+            Some((shift_start, shift_end)) => {
+                let minutes = shift_end.signed_duration_since(shift_start).num_minutes();
+                if minutes < 0 {
+                    minutes + 24 * 60
+                } else {
+                    minutes
+                }
+            }
+            // Attendance Policy::default: 09:30–18:30 (9h = 540 minutes).
+            None => 9 * 60,
+        };
+
+        let rows: Vec<(Uuid, i64, i64, i64, i64, i64)> = sqlx::query_as(
+            r#"SELECT employee_id,
+                      count(*) FILTER (WHERE status = 'present'),
+                      count(*) FILTER (WHERE status = 'half_day'),
+                      count(*) FILTER (WHERE status = 'absent'),
+                      COALESCE(sum(GREATEST(worked_minutes - $4, 0)), 0)::bigint,
+                      COALESCE(sum(worked_minutes), 0)::bigint
+               FROM att.attendance_records
+               WHERE tenant_id = $1
+                 AND work_date BETWEEN $2 AND $3
+               GROUP BY employee_id"#,
+        )
+        .bind(tenant)
+        .bind(start)
+        .bind(end)
+        .bind(shift_minutes)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(
+                |(
+                    employee_id,
+                    present_days,
+                    half_days,
+                    absent_days,
+                    overtime_minutes,
+                    worked_minutes,
+                )| {
+                    EmployeeAttendance {
+                        employee_id,
+                        total: AttendanceTotal {
+                            present_days,
+                            half_days,
+                            absent_days,
+                            overtime_minutes,
+                            worked_minutes,
+                        },
+                    }
+                },
+            )
             .collect())
     }
 

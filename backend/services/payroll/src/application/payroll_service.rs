@@ -1,7 +1,11 @@
+use std::collections::HashMap;
+
+use chrono::Datelike;
 use uuid::Uuid;
 
 use crate::domain::{
-    PayrollError, PayslipCalculation, RunStatus, SalarySnapshot, calculate_payslip,
+    AttendanceTotal, PayrollError, PayslipCalculation, RunStatus, SalarySnapshot, apply_attendance,
+    calculate_payslip, period_bounds,
 };
 
 use super::ports::{EmployeeDirectory, PayrollRepository, ProcessOutcome, Totals};
@@ -49,12 +53,32 @@ impl<R: PayrollRepository, D: EmployeeDirectory> PayrollService<R, D> {
             .list_salaries(tenant, run.period_end())
             .await?;
 
+        // Attendance totals for the same calendar period drive LOP and
+        // overtime lines. Read once for the whole run (one grouped query).
+        let (period_start, period_end) = period_bounds(run.year, run.month as u32);
+        let calendar_days = period_end.day();
+        let attendance: HashMap<Uuid, AttendanceTotal> = self
+            .repository
+            .attendance_totals(tenant, period_start, period_end)
+            .await?
+            .into_iter()
+            .map(|row| (row.employee_id, row.total))
+            .collect();
+
         let mut payslips: Vec<(SalarySnapshot, PayslipCalculation)> = Vec::new();
         for salary in salaries
             .into_iter()
             .filter(|s| active.contains(&s.employee_id))
         {
             let calculation = calculate_payslip(&components, &salary)?;
+            // Employees without attendance rows default to full attendance:
+            // no LOP, no overtime.
+            let calculation = match attendance.get(&salary.employee_id) {
+                Some(total) => {
+                    apply_attendance(calculation, salary.basic_amount, total, calendar_days)
+                }
+                None => calculation,
+            };
             payslips.push((salary, calculation));
         }
         if payslips.is_empty() {

@@ -25,7 +25,7 @@ import { SectionCard } from "@workspace/ui/components/patterns/section-card";
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/patterns/status-badge";
 import { PERMISSIONS } from "@workspace/shared/permissions";
 import { downloadCsv, formatDate } from "@workspace/shared/format";
-import type { PayrollRunRow, PayslipRow, SalaryComponentRow } from "@workspace/shared/types";
+import type { PayrollRunRow, PayslipRow, SalaryComponentRow, StatutorySettingRow } from "@workspace/shared/types";
 import { api, ApiError } from "@workspace/api-client/client";
 import {
   useEmployees,
@@ -33,6 +33,7 @@ import {
   usePayrollRun,
   usePayrollRuns,
   usePayrollSalaries,
+  usePayrollStatutorySettings,
   usePayslip,
   usePayslips,
 } from "@workspace/api-client/hooks";
@@ -59,6 +60,15 @@ const RUN_FLOW: { status: PayrollRunRow["status"]; label: string; description: s
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
+];
+
+const STATUTORY_QUICK_KEYS: ReadonlyArray<{ key: string; value: string }> = [
+  { key: "pf_employee_percent", value: "12" },
+  { key: "pf_employer_percent", value: "12" },
+  { key: "eps_percent", value: "8.33" },
+  { key: "esi_employee_percent", value: "0.75" },
+  { key: "esi_employer_percent", value: "3.25" },
+  { key: "pt_threshold", value: "25000" },
 ];
 
 const sentence = (value: string) =>
@@ -164,6 +174,7 @@ export function PayrollView() {
   const permissions = user?.permissions ?? [];
   const queryClient = useQueryClient();
   const canManage = permissions.includes(PERMISSIONS.payrollManage) || permissions.includes("*");
+  const canSettings = permissions.includes(PERMISSIONS.payrollSettings) || permissions.includes("*");
   const canProcess = permissions.includes(PERMISSIONS.payrollProcess) || permissions.includes("*");
   const canApprove = permissions.includes(PERMISSIONS.payrollApprove) || permissions.includes("*");
 
@@ -174,6 +185,7 @@ export function PayrollView() {
   const components = usePayrollComponents(canManage && payrollTab === "configuration");
   const salaries = usePayrollSalaries(canManage && payrollTab === "configuration");
   const payslips = usePayslips({ page: 1, per_page: 50 }, payrollTab === "payslips");
+  const statutory = usePayrollStatutorySettings(canSettings && payrollTab === "tax");
   const employees = useEmployees({ page: 1, per_page: 200 });
 
   const [viewRunId, setViewRunId] = useState<string | null>(null);
@@ -191,6 +203,13 @@ export function PayrollView() {
   const [salaryEmployee, setSalaryEmployee] = useState("");
   const [salaryAmount, setSalaryAmount] = useState("");
   const [salaryFrom, setSalaryFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [taxCountry, setTaxCountry] = useState("IN");
+  const [taxKey, setTaxKey] = useState("pf_employee_percent");
+  const [taxValue, setTaxValue] = useState("12");
+  const [taxEffectiveFrom, setTaxEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [taxPreviewGross, setTaxPreviewGross] = useState("");
+  const [taxPreviewBasic, setTaxPreviewBasic] = useState("");
+  const [taxPreview, setTaxPreview] = useState<import("@workspace/shared/types").StatutoryPreviewBreakdown | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const salaryFileRef = useRef<HTMLInputElement>(null);
@@ -249,6 +268,16 @@ export function PayrollView() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Export failed"),
   });
 
+
+  const exportJournal = useMutation({
+    mutationFn: (id: string) => api.exportPayrollRunJournalCsv(id),
+    onSuccess: (result) => {
+      const run = runDetail.data?.data.run;
+      downloadCsv(run ? `payroll-journal-${run.year}-${run.month}.csv` : "payroll-journal.csv", result.data);
+      toast.success("Payroll journal exported.");
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Journal export failed"),
+  });
   const isTenantAdmin = (user?.roles ?? []).some((r) => r === "tenant_admin" || r === "super_admin");
 
   const createComponent = useMutation({
@@ -356,6 +385,37 @@ export function PayrollView() {
     const employee = (employees.data?.data ?? []).find((e) => e.id === id);
     return employee ? `${employee.first_name} ${employee.last_name}` : id.slice(0, 8);
   };
+
+  const saveStatutory = useMutation({
+    mutationFn: () => api.upsertPayrollStatutorySetting({
+      country_code: taxCountry.trim().toUpperCase(),
+      key: taxKey.trim(),
+      value: taxValue.trim(),
+      effective_from: taxEffectiveFrom,
+    }),
+    onSuccess: () => {
+      clearErrors();
+      toast.success("Statutory setting saved.");
+      setTaxValue("");
+      refresh();
+    },
+    onError: (err) => setFormError(err instanceof ApiError ? err.message : "Unable to save statutory setting"),
+  });
+
+  const previewStatutory = useMutation({
+    mutationFn: () => api.previewPayrollStatutory({
+      gross: taxPreviewGross.trim(),
+      basic: taxPreviewBasic.trim() || null,
+    }),
+    onSuccess: (res) => {
+      clearErrors();
+      setTaxPreview(res.data);
+    },
+    onError: (err) => {
+      setTaxPreview(null);
+      setFormError(err instanceof ApiError ? err.message : "Unable to preview statutory calculation");
+    },
+  });
 
   const runColumns: DataTableColumn<PayrollRunRow>[] = [
     {
@@ -519,7 +579,7 @@ export function PayrollView() {
                   <div className="rounded-xl border border-separator-border bg-background-secondary-default px-4 py-3">
                     <p className="text-caption-1-medium text-text-primary">Before processing</p>
                     <p className="mt-1 text-caption-1-regular text-text-secondary">
-                      Make sure salary components and employee salaries are set in the Configuration tab. Processing calculates payslips for active employees.
+                      Make sure salary components and employee salaries are set in the Configuration tab. Processing calculates payslips for active employees and applies attendance automatically (Loss of Pay for absent/half-days, Overtime Pay for recorded overtime).
                     </p>
                   </div>
                   <Input label="Year" value={runYear} onChange={setRunYear} inputMode="numeric" />
@@ -565,6 +625,7 @@ export function PayrollView() {
         <TabList>
           <Tab id="runs">Runs</Tab>
           {canManage && <Tab id="configuration">Configuration</Tab>}
+          {canSettings && <Tab id="tax">Tax & statutory</Tab>}
           <Tab id="payslips">My payslips</Tab>
         </TabList>
 
@@ -578,7 +639,7 @@ export function PayrollView() {
                 {[
                   { title: "1. Configure", body: "Add salary components (earnings/deductions) and assign each employee a basic salary." },
                   { title: "2. Create run", body: "Create a draft payroll run for the month you want to pay." },
-                  { title: "3. Process", body: "Process the draft run to calculate payslips for active employees." },
+                  { title: "3. Process", body: "Process the draft run to calculate payslips for active employees. Attendance in the period is applied automatically: recorded absent/half-days become Loss-of-Pay deductions and overtime minutes become Overtime Pay lines." },
                   { title: "4. Approve & finalize", body: "Review totals, approve, then finalize to lock the payslips." },
                 ].map((step) => (
                   <div key={step.title} className="rounded-xl border border-separator-border bg-background-secondary-default p-4">
@@ -763,6 +824,182 @@ export function PayrollView() {
           </TabPanel>
         )}
 
+        <TabPanel id="tax" className="pt-5">
+          <div className="flex flex-col gap-6">
+            <SectionCard title="Statutory settings" description="Country-specific payroll tax/statutory values used by calculations (PF/ESI/PT/TDS parameters). Effective-dated; the latest effective value applies.">
+              {formError && payrollTab === "tax" && (
+                <p role="alert" className="mb-4 rounded-lg border border-border-error-default px-3 py-2 text-body-2-medium text-text-error-primary">{formError}</p>
+              )}
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <Input label="Country" value={taxCountry} onChange={setTaxCountry} placeholder="IN" />
+                <Input label="Key" value={taxKey} onChange={setTaxKey} placeholder="pf_employee_percent" />
+                <Input label="Value" value={taxValue} onChange={setTaxValue} placeholder="12" inputMode="decimal" />
+                <Input label="Effective from" type="date" value={taxEffectiveFrom} onChange={setTaxEffectiveFrom} />
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <span className="text-caption-1-medium text-text-secondary">Quick fill</span>
+                {STATUTORY_QUICK_KEYS.map((quick) => (
+                  <button
+                    key={quick.key}
+                    type="button"
+                    onClick={() => { setTaxKey(quick.key); setTaxValue(quick.value); }}
+                    className="rounded-full border border-separator-border bg-background-primary-default px-3 py-1 font-mono text-caption-1-regular text-text-secondary transition-colors hover:border-border-button-hover hover:text-text-primary"
+                  >
+                    {quick.key}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-5 flex flex-col gap-3 border-t border-separator-border pt-4 lg:flex-row lg:items-center lg:justify-between">
+                <p className="max-w-3xl text-caption-1-regular leading-5 text-text-tertiary">
+                  Values are tenant-level overrides for the built-in India rules. Saving the same key with a new effective date creates a new effective-dated row; previous rows are kept for history.
+                </p>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setTaxCountry("IN");
+                      setTaxKey("pf_employee_percent");
+                      setTaxValue("12");
+                      setTaxEffectiveFrom(new Date().toISOString().slice(0, 10));
+                      clearErrors();
+                    }}
+                  >
+                    Reset form
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={saveStatutory.isPending || !taxCountry.trim() || !taxKey.trim() || !taxValue.trim() || !taxEffectiveFrom}
+                    onClick={() => {
+                      if (saveStatutory.isPending) return;
+                      clearErrors();
+                      if (!/^[A-Za-z]{2}$/.test(taxCountry.trim())) { setFormError("Country code must be 2 letters (e.g. IN)."); return; }
+                      if (Number.isNaN(Number(taxValue))) { setFormError("Value must be a number."); return; }
+                      saveStatutory.mutate();
+                    }}
+                  >
+                    {saveStatutory.isPending ? "Saving..." : "Save setting"}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="mt-6">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h3 className="text-body-2-semibold text-text-primary">Saved overrides</h3>
+                  <span className="text-caption-1-regular text-text-tertiary">
+                    {statutory.isLoading ? "Loading…" : `${(statutory.data?.data ?? []).length} row(s)`}
+                  </span>
+                </div>
+
+                {statutory.isLoading ? (
+                  <div className="rounded-xl border border-separator-border px-4 py-10 text-center text-body-2-regular text-text-tertiary">
+                    Loading statutory settings…
+                  </div>
+                ) : statutory.isError ? (
+                  <div className="flex flex-col items-center gap-3 rounded-xl border border-separator-border px-4 py-10 text-center">
+                    <p className="text-body-2-medium text-text-error-primary">Statutory settings could not be loaded.</p>
+                    <Button variant="secondary" size="xs" onClick={() => void statutory.refetch()}>Retry</Button>
+                  </div>
+                ) : (statutory.data?.data ?? []).length === 0 ? (
+                  <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-separator-border px-6 py-10 text-center">
+                    <RiMoneyRupeeCircleLine className="size-8 text-text-tertiary" aria-hidden />
+                    <p className="text-body-2-semibold text-text-primary">No statutory settings yet</p>
+                    <p className="max-w-md text-body-2-regular leading-5 text-text-secondary">
+                      Pick a quick-fill key or enter one above, set its value and effective date, then save to override the default PF / ESI / PT / TDS values.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-separator-border">
+                    <table className="w-full min-w-[760px] border-collapse text-left">
+                      <thead>
+                        <tr className="bg-background-primary-default">
+                          <th className="px-4 py-3 text-caption-1-medium text-text-secondary">Country</th>
+                          <th className="px-4 py-3 text-caption-1-medium text-text-secondary">Key</th>
+                          <th className="px-4 py-3 text-caption-1-medium text-text-secondary">Value</th>
+                          <th className="px-4 py-3 text-caption-1-medium text-text-secondary">Effective from</th>
+                          <th className="px-4 py-3 text-caption-1-medium text-text-secondary">Effective to</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {statutory.data?.data.map((row) => (
+                          <tr key={row.id} className="border-t border-separator-border">
+                            <td className="whitespace-nowrap px-4 py-3 text-body-2-regular text-text-primary">{row.country_code}</td>
+                            <td className="px-4 py-3 font-mono text-caption-1-regular text-text-secondary">{row.key}</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-body-2-medium tabular-nums text-text-primary">{row.value}</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-body-2-regular text-text-secondary">{formatDate(row.effective_from)}</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-body-2-regular text-text-secondary">{row.effective_to ? formatDate(row.effective_to) : "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </SectionCard>
+
+            <SectionCard title="Tax calculation preview" description="Estimate employee/employer statutory deductions for a gross (and optional basic) amount. Preview only — not a filing.">
+              <div className="grid max-w-3xl grid-cols-1 gap-4 md:grid-cols-2">
+                <Input label="Gross amount" value={taxPreviewGross} onChange={setTaxPreviewGross} placeholder="50000" inputMode="decimal" />
+                <Input label="Basic amount (optional)" value={taxPreviewBasic} onChange={setTaxPreviewBasic} placeholder="25000" inputMode="decimal" />
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <Button
+                  variant="primary"
+                  disabled={previewStatutory.isPending || !taxPreviewGross.trim()}
+                  onClick={() => {
+                    if (previewStatutory.isPending) return;
+                    clearErrors();
+                    const gross = Number(taxPreviewGross);
+                    if (Number.isNaN(gross) || gross < 0) { setFormError("Gross amount must be a non-negative number."); return; }
+                    if (taxPreviewBasic.trim() && (Number.isNaN(Number(taxPreviewBasic)) || Number(taxPreviewBasic) < 0)) { setFormError("Basic amount must be a non-negative number."); return; }
+                    previewStatutory.mutate();
+                  }}
+                >
+                  {previewStatutory.isPending ? "Calculating..." : "Calculate preview"}
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={previewStatutory.isPending}
+                  onClick={() => { setTaxPreviewGross(""); setTaxPreviewBasic(""); setTaxPreview(null); clearErrors(); }}
+                >
+                  Reset
+                </Button>
+              </div>
+
+              {taxPreview && (
+                <div className="mt-6 border-t border-separator-border pt-5">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    {[
+                      { label: "Gross", value: taxPreview.gross },
+                      { label: "Basic (used)", value: taxPreview.basic },
+                      { label: "Employee deductions", value: taxPreview.employee_deductions },
+                      { label: "Net pay (preview)", value: taxPreview.net_pay_preview },
+                      { label: "PF employee", value: taxPreview.epf.employee },
+                      { label: "PF employer", value: taxPreview.epf.employer },
+                      { label: "ESI employee", value: taxPreview.esi.employee },
+                      { label: "ESI employer", value: taxPreview.esi.employer },
+                      { label: "Professional tax", value: taxPreview.professional_tax },
+                      { label: "TDS (monthly est.)", value: taxPreview.tds.monthly },
+                      { label: "Employer contributions", value: taxPreview.employer_contributions },
+                      { label: "Rules version", value: taxPreview.rules_version },
+                    ].map((item) => (
+                      <div key={item.label} className="flex min-h-[76px] flex-col justify-between rounded-xl border border-separator-border bg-background-primary-default px-4 py-3">
+                        <p className="text-caption-1-medium text-text-tertiary">{item.label}</p>
+                        <p className="mt-2 break-words text-body-2-semibold tabular-nums text-text-primary">{String(item.value)}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-4 text-caption-1-regular leading-5 text-text-tertiary">{taxPreview.disclaimer}</p>
+                </div>
+              )}
+            </SectionCard>
+          </div>
+        </TabPanel>
+
+
         <TabPanel id="payslips">
           <DataTable
             aria-label="My payslips"
@@ -877,6 +1114,14 @@ export function PayrollView() {
               onClick={() => viewRunId && exportRun.mutate(viewRunId)}
             >
               {exportRun.isPending ? "Exporting..." : "Export CSV"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="small"
+              disabled={!selectedRun || exportJournal.isPending}
+              onClick={() => viewRunId && exportJournal.mutate(viewRunId)}
+            >
+              {exportJournal.isPending ? "Exporting..." : "Export journal CSV"}
             </Button>
           </DrawerFooter>
         </Drawer>

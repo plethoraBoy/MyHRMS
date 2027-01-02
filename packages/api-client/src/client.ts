@@ -81,6 +81,8 @@
   PayslipRow,
   PerformanceCycleRow,
   RequisitionRow,
+  StatutoryPreviewBreakdown,
+  StatutorySettingRow,
   ReviewFeedbackRow,
   ReviewRow,
   CompetencyRow,
@@ -622,6 +624,15 @@ export const api = {
       "/api/v1/attendance/policy",
     ),
 
+  updateAttendancePolicy: (body: { shift_start: string; shift_end: string; grace_minutes: number; half_day_minutes: number }) =>
+    request<{ data: { shift_start: string; shift_end: string; grace_minutes: number; half_day_minutes: number } }>("/api/v1/attendance/policy", { method: "PUT", body }),
+
+  attendanceShifts: () =>
+    request<{ data: Array<{ id: string; name: string; code: string; start_time: string; end_time: string; grace_minutes: number; half_day_minutes: number; is_active: boolean }> }>("/api/v1/attendance/shifts"),
+
+  createAttendanceShift: (body: { name: string; code: string; start_time: string; end_time: string; grace_minutes?: number; half_day_minutes?: number }) =>
+    request<{ data: { id: string } }>("/api/v1/attendance/shifts", { method: "POST", body }),
+
   corrections: (params: { status?: string; page?: number; per_page?: number } = {}) =>
     request<{ data: AttendanceCorrection[] }>(`/api/v1/attendance/corrections${query(params)}`),
 
@@ -667,6 +678,20 @@ export const api = {
   seedDefaultPayrollComponents: () =>
     request<{ data: { created: number } }>("/api/v1/payroll/components/seed-defaults", { method: "POST", body: {} }),
 
+  payrollStatutorySettings: () =>
+    request<{ data: StatutorySettingRow[] }>("/api/v1/payroll/statutory-settings"),
+
+  upsertPayrollStatutorySetting: (body: {
+    country_code: string;
+    key: string;
+    value: string;
+    effective_from: string;
+    effective_to?: string | null;
+  }) => request<void>("/api/v1/payroll/statutory-settings", { method: "POST", body }),
+
+  previewPayrollStatutory: (body: { gross: string; basic?: string | null }) =>
+    request<{ data: StatutoryPreviewBreakdown }>("/api/v1/payroll/statutory/preview", { method: "POST", body }),
+
   payrollSalaries: (employeeId?: string) =>
     request<{ data: EmployeeSalaryRow[] }>(
       `/api/v1/payroll/salaries${query({ employee_id: employeeId, page: 1, per_page: 100 })}`,
@@ -702,6 +727,9 @@ export const api = {
 
   exportPayrollRunCsv: (id: string) =>
     request<{ data: string }>(`/api/v1/payroll/runs/${id}/payslips.csv`),
+
+  exportPayrollRunJournalCsv: (id: string) =>
+    request<{ data: string }>(`/api/v1/payroll/runs/${id}/journal.csv`),
 
   resetPayrollRun: (id: string) =>
     request<void>(`/api/v1/payroll/runs/${id}/reset`, { method: "POST" }),
