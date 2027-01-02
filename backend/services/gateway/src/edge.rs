@@ -583,8 +583,13 @@ pub async fn gate(State(state): State<AppState>, request: Request, next: Next) -
     } else {
         "core"
     });
+    let tenant_rate_limit = std::env::var("GATEWAY_TENANT_RATE_LIMIT_PER_MINUTE")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(context.rate_limit_per_minute);
     if !edge
-        .rate_allowed(claims.tid, bucket, context.rate_limit_per_minute)
+        .rate_allowed(claims.tid, bucket, tenant_rate_limit)
         .await
     {
         return reject(

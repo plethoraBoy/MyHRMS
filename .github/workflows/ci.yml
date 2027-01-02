@@ -128,6 +128,7 @@ jobs:
       # Raise IP rate limit for E2E: visual-qa sweeps many routes and can hit
       # the default 120 req/min/IP budget before workflow.spec.ts logs in.
       GATEWAY_IP_RATE_LIMIT_PER_MINUTE: "1000"
+      GATEWAY_TENANT_RATE_LIMIT_PER_MINUTE: "5000"
       # Admin seeded by `hrms-auth bootstrap`. A dedicated tenant (not the
       # platform workspace, which renders the operator console) keeps the
       # tenant HR UI; in non-production CI an unmapped tenant falls back to the
