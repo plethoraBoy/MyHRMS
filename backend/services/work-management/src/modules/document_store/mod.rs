@@ -66,14 +66,36 @@ fn tenant_object_key(tenant_id: Uuid, document_id: Uuid, version: i32) -> String
     format!("tenant/{tenant_id}/documents/{document_id}/v{version}")
 }
 
+/// Server-generated quarantine object key for a presigned upload intent. The
+/// intent id is random and tenant-prefixed, so clients cannot guess or reuse a
+/// key belonging to another tenant or intent.
+fn tenant_quarantine_object_key(
+    tenant_id: Uuid,
+    intent_id: Uuid,
+    document_id: Uuid,
+    version: i32,
+) -> String {
+    format!("tenant/{tenant_id}/quarantine/{intent_id}/documents/{document_id}/v{version}")
+}
+
 /// Where a document version's bytes live. Content transfer stays with the
 /// documents module: the store decides the backend, the object key and
 /// whether an external signed URL exists.
 pub trait DocumentStore: Send + Sync {
     fn backend(&self) -> StorageBackend;
     fn object_key(&self, tenant_id: Uuid, document_id: Uuid, version: i32) -> String;
+    fn object_key_for_intent(
+        &self,
+        tenant_id: Uuid,
+        intent_id: Uuid,
+        document_id: Uuid,
+        version: i32,
+    ) -> String {
+        tenant_quarantine_object_key(tenant_id, intent_id, document_id, version)
+    }
     fn presign_upload(&self, key: &str, expires_in: Duration) -> ApiResult<Option<PresignedUrl>>;
     fn presign_download(&self, key: &str, expires_in: Duration) -> ApiResult<Option<PresignedUrl>>;
+    fn presign_head(&self, key: &str, expires_in: Duration) -> ApiResult<Option<PresignedUrl>>;
 }
 
 /// The default store. Binaries stay in `org.document_versions.content` via the
@@ -100,6 +122,10 @@ impl DocumentStore for PostgresDocumentStore {
         _key: &str,
         _expires_in: Duration,
     ) -> ApiResult<Option<PresignedUrl>> {
+        Ok(None)
+    }
+
+    fn presign_head(&self, _key: &str, _expires_in: Duration) -> ApiResult<Option<PresignedUrl>> {
         Ok(None)
     }
 }
@@ -277,6 +303,10 @@ impl DocumentStore for S3CompatibleDocumentStore {
 
     fn presign_download(&self, key: &str, expires_in: Duration) -> ApiResult<Option<PresignedUrl>> {
         self.presign("GET", key, expires_in).map(Some)
+    }
+
+    fn presign_head(&self, key: &str, expires_in: Duration) -> ApiResult<Option<PresignedUrl>> {
+        self.presign("HEAD", key, expires_in).map(Some)
     }
 }
 
