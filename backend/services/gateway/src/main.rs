@@ -14,9 +14,17 @@ mod edge;
 /// Matches the per-service `DefaultBodyLimit` (2 MB) so the gateway never
 /// rejects a request a downstream service would accept (e.g. document upload).
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
-const RATE_LIMIT_PER_MINUTE: i64 = 120;
+const DEFAULT_RATE_LIMIT_PER_MINUTE: i64 = 120;
 const UPSTREAM_CONNECT_TIMEOUT_SECS: u64 = 5;
 const UPSTREAM_TIMEOUT_SECS: u64 = 60;
+
+fn ip_rate_limit_per_minute() -> i64 {
+    std::env::var("GATEWAY_IP_RATE_LIMIT_PER_MINUTE")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(DEFAULT_RATE_LIMIT_PER_MINUTE)
+}
 
 #[derive(Clone)]
 struct AppState {
@@ -502,7 +510,7 @@ async fn rate_limit(state: &AppState, ip: String) -> Result<(), Response> {
             .await
             .unwrap_or(());
     }
-    if count > RATE_LIMIT_PER_MINUTE {
+    if count > ip_rate_limit_per_minute() {
         return Err(rate_limited_response());
     }
     Ok(())
@@ -524,7 +532,7 @@ fn local_rate_limit(state: &AppState, ip: &str) -> Result<(), Response> {
         *entry = (minute, 0);
     }
     entry.1 += 1;
-    if entry.1 > RATE_LIMIT_PER_MINUTE {
+    if entry.1 > ip_rate_limit_per_minute() {
         Err(rate_limited_response())
     } else {
         Ok(())

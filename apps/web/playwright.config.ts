@@ -14,6 +14,9 @@ export default defineConfig({
   // popovers and has historically been flaky. Deterministic bugs are fixed,
   // not hidden: a consistently broken flow still fails both attempts.
   retries: process.env.CI ? 1 : 0,
+  // CI runs against a rate-limited gateway (120 req/min/IP). A single worker
+  // keeps the visual-qa sweep and workflow test from compounding into 429s.
+  workers: process.env.CI ? 1 : undefined,
   reporter: [["list"]],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",

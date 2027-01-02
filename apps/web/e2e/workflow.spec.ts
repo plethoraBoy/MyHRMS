@@ -124,11 +124,13 @@ test("hire, apply for leave, approve, balance updates", async ({ page }) => {
   await page.getByRole("link", { name: "Employees" }).first().click();
   await page.getByRole("button", { name: "Add employee" }).click();
   const empDialog = page.getByRole("dialog", { name: "Add employee" }).or(page.getByRole("complementary", { name: "Add employee" }));
+  await expect(empDialog).toBeVisible();
   await empDialog.getByLabel("Employee number").fill(`E2E-${unique.slice(-6)}`);
   await empDialog.getByLabel("First name").fill("E2E");
   await empDialog.getByLabel("Last name").fill("Employee");
   await empDialog.getByLabel("Designation").fill("QA Engineer");
   await pickDay(page, "Joining date", 1);
+  await pickOption(page, empDialog, /Company/, companyName);
   await pickOption(page, empDialog, /Department/, "Engineering");
   await empDialog.getByLabel("Work email").fill(employeeEmail);
   await empDialog.getByLabel("Temporary password").fill(EMPLOYEE_PASSWORD);
