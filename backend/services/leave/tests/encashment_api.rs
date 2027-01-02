@@ -28,8 +28,21 @@ async fn stub_employee_service(stub: Stub) -> String {
     async fn by_user(Path(_user_id): Path<Uuid>, State(state): State<Stub>) -> Json<Value> {
         Json(json!({ "data": { "id": state.employee, "status": "active" } }))
     }
+    async fn by_id(
+        Path(id): Path<Uuid>,
+        State(state): State<Stub>,
+    ) -> Result<Json<Value>, StatusCode> {
+        if id == state.employee {
+            Ok(Json(
+                json!({ "data": { "id": state.employee, "status": "active" } }),
+            ))
+        } else {
+            Err(StatusCode::NOT_FOUND)
+        }
+    }
     let app = Router::new()
         .route("/internal/employees/by-user/{user_id}", get(by_user))
+        .route("/internal/employees/{id}", get(by_id))
         .with_state(stub);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -352,4 +365,107 @@ async fn encashment_debits_once_replays_rejects_overspend_and_scopes_reads(db: P
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(empty["data"].as_array().unwrap().len(), 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn encashment_rejects_cross_tenant_or_missing_employee_without_mutation(db: PgPool) {
+    let tenant = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO org.tenants (id, name, slug) VALUES ($1, 'Encash Guard Co', 'encash-guard-co')",
+    )
+    .bind(tenant)
+    .execute(&db)
+    .await
+    .unwrap();
+    let company_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO org.companies (tenant_id, name, country_code) VALUES ($1, 'Encash Guard Co', 'IN') RETURNING id",
+    )
+    .bind(tenant)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let alice = Uuid::new_v4();
+    let outsider = Uuid::new_v4();
+    for (index, id) in [alice, outsider].into_iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO emp.employees (id, tenant_id, employee_number, first_name, last_name, joining_date, designation, company_id) \
+             VALUES ($1, $2, $3, 'Emp', 'Loyee', '2026-01-05', 'Engineer', $4)",
+        )
+        .bind(id)
+        .bind(tenant)
+        .bind(format!("EG-{}", index + 1))
+        .bind(company_id)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    let leave_type: Uuid = sqlx::query_scalar(
+        "INSERT INTO leave.leave_types (tenant_id, code, name, accrual_per_year) \
+         VALUES ($1, 'EL', 'Earned Leave', 18) RETURNING id",
+    )
+    .bind(tenant)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    // Balance exists for outsider; a valid encashment would debit it.
+    set_balance(&db, tenant, outsider, leave_type, 2026, Decimal::from(10)).await;
+
+    let url = stub_employee_service(Stub { employee: alice }).await;
+    unsafe {
+        std::env::set_var("EMPLOYEE_URL", &url);
+    }
+    let app = || api::router(db.clone(), jwt_config(), INTERNAL.into());
+    let hr = token(
+        tenant,
+        Uuid::new_v4(),
+        &["hr_manager"],
+        &["leave.balance.adjust", "leave.view"],
+    );
+
+    // Cross-tenant / not owned by this tenant's employee directory: stub returns 404.
+    let (status, body) = send(
+        app(),
+        "POST",
+        "/api/v1/leave/encashments",
+        &hr,
+        Some("encash-outsider"),
+        Some(json!({
+            "employee_id": outsider,
+            "leave_type_id": leave_type,
+            "year": 2026,
+            "days": "2"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    // Non-existent employee id.
+    let (status, body) = send(
+        app(),
+        "POST",
+        "/api/v1/leave/encashments",
+        &hr,
+        Some("encash-missing"),
+        Some(json!({
+            "employee_id": Uuid::new_v4(),
+            "leave_type_id": leave_type,
+            "year": 2026,
+            "days": "2"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    // No mutation: balance untouched, no encashment rows recorded.
+    assert_eq!(
+        balance(&db, tenant, outsider, leave_type, 2026).await,
+        Decimal::from(10)
+    );
+    let recorded: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM leave.encashments WHERE tenant_id = $1")
+            .bind(tenant)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(recorded, 0);
 }

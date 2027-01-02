@@ -19,6 +19,17 @@ async fn stub_employee_service(manager_user: Uuid) -> String {
     async fn by_user(Path(_user_id): Path<Uuid>) -> Json<Value> {
         Json(json!({ "data": { "id": Uuid::nil(), "status": "active" } }))
     }
+    async fn by_id(Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
+        // Only the "known" tenant employee (nil) resolves; anything else simulates
+        // a missing/cross-tenant employee.
+        if id == Uuid::nil() {
+            Ok(Json(
+                json!({ "data": { "id": Uuid::nil(), "status": "active" } }),
+            ))
+        } else {
+            Err(StatusCode::NOT_FOUND)
+        }
+    }
     async fn reports(Path(_id): Path<Uuid>) -> Json<Value> {
         Json(json!({ "data": [Uuid::max()] }))
     }
@@ -30,6 +41,7 @@ async fn stub_employee_service(manager_user: Uuid) -> String {
     }
     let app = Router::new()
         .route("/internal/employees/by-user/{user_id}", get(by_user))
+        .route("/internal/employees/{id}", get(by_id))
         .route("/internal/employees/{id}/reports", get(reports))
         .route("/internal/employees/{id}/manager", get(manager))
         .with_state(manager_user);
@@ -479,6 +491,64 @@ async fn assignment_closes_the_previous_open_assignment(db: PgPool) {
         duplicate.is_err(),
         "a second open assignment must be rejected"
     );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn assign_shift_rejects_cross_tenant_or_missing_employee(db: PgPool) {
+    let url = stub_employee_service(MANAGER_USER).await;
+    let tenant = Uuid::new_v4();
+    seed_tenant(&db, tenant).await;
+    let manager = token(
+        tenant,
+        MANAGER_USER,
+        &["hr_manager"],
+        &["attendance.view", "attendance.manage"],
+    );
+
+    let (_, shift) = create_shift(
+        app(db.clone(), url.clone()),
+        &manager,
+        json!({ "name": "A", "code": "A", "start_time": "09:00", "end_time": "18:00" }),
+    )
+    .await;
+    let shift_id = shift["data"]["id"].as_str().unwrap().to_string();
+
+    let (status, body) = send(
+        app(db.clone(), url.clone()),
+        "POST",
+        "/api/v1/attendance/shifts/assignments",
+        &manager,
+        Some(json!({
+            "employee_id": Uuid::new_v4(),
+            "shift_id": shift_id,
+            "effective_from": "2026-01-01"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    let (status, body) = send(
+        app(db.clone(), url.clone()),
+        "POST",
+        "/api/v1/attendance/shifts/assignments",
+        &manager,
+        Some(json!({
+            "employee_id": Uuid::new_v4(),
+            "shift_id": shift_id,
+            "effective_from": "2026-01-01"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM att.employee_shift_assignments WHERE tenant_id = $1",
+    )
+    .bind(tenant)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

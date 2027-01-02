@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::Clients;
 use super::dto::{EncashmentQuery, EncashmentRequest, LeaveEncashment};
-use super::resolve_employee_id;
+use super::{resolve_employee_by_id, resolve_employee_id};
 use crate::idempotency;
 
 /// Idempotency scope of a payout, shared by the cached response and the
@@ -23,6 +23,7 @@ const SCOPE: &str = "leave.encashment";
 pub(super) async fn create_encashment(
     user: AuthUser,
     Extension(db): Extension<Db>,
+    Extension(clients): Extension<Clients>,
     headers: HeaderMap,
     Json(body): Json<EncashmentRequest>,
 ) -> ApiResult<Json<ApiResponse<serde_json::Value>>> {
@@ -60,6 +61,9 @@ pub(super) async fn create_encashment(
         return Err(ApiError::Validation("amount is out of range".into()));
     }
     let tenant = user.tenant_id();
+    // Resolve the employee before opening the transaction: never hold locks
+    // across HTTP calls, and reject missing/cross-tenant employees early.
+    resolve_employee_by_id(&clients, tenant, body.employee_id).await?;
 
     let mut tx = db.begin().await.map_err(map_db_error)?;
     if let Some(cached) = idempotency::get(&mut *tx, tenant, SCOPE, &key).await? {
