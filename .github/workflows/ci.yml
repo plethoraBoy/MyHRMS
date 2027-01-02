@@ -199,6 +199,120 @@ jobs:
             echo "::error::$name did not become ready on :$port within 180s"
             exit 1
           done
+      - name: Seed E2E organization fixtures
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+
+          gateway = "http://localhost:8080"
+          tenant = os.environ["E2E_TENANT_SLUG"]
+          email = os.environ["E2E_ADMIN_EMAIL"]
+          password = os.environ["E2E_ADMIN_PASSWORD"]
+
+          def req(method, path, body=None, token=None):
+              data = None if body is None else json.dumps(body).encode()
+              headers = {"Content-Type": "application/json"}
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              r = urllib.request.Request(gateway + path, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(r, timeout=20) as resp:
+                      raw = resp.read().decode()
+                      return resp.status, (json.loads(raw) if raw else {})
+              except urllib.error.HTTPError as e:
+                  raw = e.read().decode()
+                  try:
+                      payload = json.loads(raw) if raw else {}
+                  except Exception:
+                      payload = {"raw": raw}
+                  return e.code, payload
+
+          status, login = req("POST", "/api/v1/auth/login", {"tenant_slug": tenant, "email": email, "password": password})
+          if status != 200 or not login.get("data", {}).get("access_token"):
+              print(f"ERROR: login failed status={status} payload={login}", file=sys.stderr)
+              sys.exit(1)
+          token = login["data"]["access_token"]
+
+          # Company (idempotent: accept 200/201; on conflict, look up existing)
+          status, company = req("POST", "/api/v1/organization/companies", {
+              "name": "E2E Corp",
+              "country_code": "IN",
+              "timezone": "Asia/Kolkata",
+              "default_locale": "en",
+              "default_currency": "INR",
+          }, token)
+          company_id = (company.get("data") or {}).get("id")
+          if status not in (200, 201) or not company_id:
+              # Attempt lookup for idempotent reruns
+              s2, listing = req("GET", "/api/v1/organization/companies", token=token)
+              items = (listing.get("data") or [])
+              if isinstance(items, dict):
+                  items = items.get("items") or items.get("companies") or []
+              for item in items:
+                  if isinstance(item, dict) and item.get("name") == "E2E Corp":
+                      company_id = item.get("id")
+                      break
+              if not company_id:
+                  print(f"ERROR: company create failed status={status} payload={company}", file=sys.stderr)
+                  sys.exit(1)
+          print(f"SEEDED_COMPANY_ID={company_id}")
+
+          # Department (idempotent)
+          status, dept = req("POST", "/api/v1/organization/departments", {
+              "company_id": company_id,
+              "name": "Engineering",
+              "code": "ENG001",
+          }, token)
+          dept_id = (dept.get("data") or {}).get("id")
+          if status not in (200, 201) or not dept_id:
+              s2, listing = req("GET", f"/api/v1/organization/departments?company_id={company_id}", token=token)
+              items = (listing.get("data") or [])
+              if isinstance(items, dict):
+                  items = items.get("items") or items.get("departments") or []
+              for item in items:
+                  if isinstance(item, dict) and item.get("name") == "Engineering":
+                      dept_id = item.get("id")
+                      break
+              if not dept_id:
+                  print(f"ERROR: department create failed status={status} payload={dept}", file=sys.stderr)
+                  sys.exit(1)
+          print(f"SEEDED_DEPARTMENT_ID={dept_id}")
+          PY
+
+      - name: Validate E2E fixtures
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+
+          gateway = "http://localhost:8080"
+          tenant = os.environ["E2E_TENANT_SLUG"]
+          email = os.environ["E2E_ADMIN_EMAIL"]
+          password = os.environ["E2E_ADMIN_PASSWORD"]
+
+          def req(method, path, body=None, token=None):
+              data = None if body is None else json.dumps(body).encode()
+              headers = {"Content-Type": "application/json"}
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              r = urllib.request.Request(gateway + path, data=data, headers=headers, method=method)
+              with urllib.request.urlopen(r, timeout=20) as resp:
+                  return json.loads(resp.read().decode())
+
+          login = req("POST", "/api/v1/auth/login", {"tenant_slug": tenant, "email": email, "password": password})
+          token = login["data"]["access_token"]
+          listing = req("GET", "/api/v1/organization/departments", token=token)
+          items = (listing.get("data") or [])
+          if isinstance(items, dict):
+              items = items.get("items") or items.get("departments") or []
+          names = [i.get("name") for i in items if isinstance(i, dict)]
+          if "Engineering" not in names:
+              print(f"ERROR: expected Engineering department, got {names}", file=sys.stderr)
+              sys.exit(1)
+          print("E2E fixtures validated: Engineering department present")
+          PY
+
       - name: Build web
         run: yarn workspace web build
       - name: Install Playwright browser
