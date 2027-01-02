@@ -141,16 +141,19 @@ async fn audit(
     }
 }
 
-async fn emit_event(
-    db: &Db,
+async fn emit_event<'e, E>(
+    executor: E,
     tenant_id: Uuid,
     aggregate_type: &str,
     aggregate_id: Uuid,
     event_type: &str,
     payload: serde_json::Value,
-) {
-    if let Err(e) = enqueue_event(
-        db,
+) -> ApiResult<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    enqueue_event(
+        executor,
         tenant_id,
         aggregate_type,
         aggregate_id,
@@ -158,9 +161,7 @@ async fn emit_event(
         payload,
     )
     .await
-    {
-        tracing::error!(%e, event_type, "outbox event failed");
-    }
+    .map_err(map_db_error)
 }
 
 // ---------------------------------------------------------------- dashboard
@@ -449,6 +450,7 @@ async fn create_export(
         return Err(ApiError::Validation("invalid report type".into()));
     }
 
+    let mut tx = db.begin().await.map_err(map_db_error)?;
     let row = sqlx::query_as::<_, ExportJob>(
         r#"INSERT INTO school.report_exports
            (tenant_id, report_type, status, format, created_at)
@@ -458,19 +460,20 @@ async fn create_export(
     .bind(user.tenant_id())
     .bind(body.report_type.trim())
     .bind(format)
-    .fetch_one(&db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(map_db_error)?;
 
     emit_event(
-        &db,
+        &mut *tx,
         user.tenant_id(),
         "report_export",
         row.id,
         "report.export.started",
         serde_json::json!({"id": row.id, "report_type": row.report_type}),
     )
-    .await;
+    .await?;
+    tx.commit().await.map_err(map_db_error)?;
 
     audit(
         &db,

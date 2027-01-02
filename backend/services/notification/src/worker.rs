@@ -15,6 +15,15 @@ struct OutboxRow {
     tenant_id: Uuid,
     event_type: String,
     payload: Value,
+    attempts: i32,
+}
+
+const MAX_ATTEMPTS: i32 = 5;
+
+fn backoff_seconds(attempts: i32) -> i64 {
+    // 5s, 10s, 20s, 40s, 60s (capped)
+    let shift = attempts.clamp(1, 5) as u32;
+    (5_i64 * 2_i64.saturating_pow(shift - 1)).min(60)
 }
 
 /// Email work collected while the in-app rows are written. It is sent only
@@ -53,7 +62,9 @@ pub async fn process_pending_with(
     sms: &dyn SmsTransport,
 ) -> Result<usize, sqlx::Error> {
     let candidates: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM shared.outbox_events WHERE status = 'pending' ORDER BY created_at LIMIT $1",
+        "SELECT id FROM shared.outbox_events \
+         WHERE status = 'pending' AND next_attempt_at <= now() \
+         ORDER BY next_attempt_at, created_at LIMIT $1",
     )
     .bind(limit)
     .fetch_all(db)
@@ -75,7 +86,7 @@ async fn process_one(
     let mut tx = db.begin().await?;
     // Re-check under lock: another instance may have consumed it meanwhile.
     let event = sqlx::query_as::<_, OutboxRow>(
-        r#"SELECT id, tenant_id, event_type, payload
+        r#"SELECT id, tenant_id, event_type, payload, attempts
            FROM shared.outbox_events
            WHERE id = $1 AND status = 'pending'
            FOR UPDATE SKIP LOCKED"#,
@@ -110,7 +121,7 @@ async fn process_one(
     match deliver(&mut tx, &event).await {
         Ok((emails, sms_messages)) => {
             sqlx::query(
-                "UPDATE shared.outbox_events SET status = 'published', published_at = now() WHERE id = $1",
+                "UPDATE shared.outbox_events SET status = 'published', published_at = now(), last_error = NULL WHERE id = $1",
             )
             .bind(event.id)
             .execute(&mut *tx)
@@ -156,26 +167,95 @@ async fn process_one(
         Err(error) => {
             // Discard partial writes, then record the failure on a clean transaction.
             tx.rollback().await?;
-            tracing::error!(event_id = %event.id, %error, "notification delivery failed");
-            let mut dead = db.begin().await?;
-            sqlx::query(
-                r#"INSERT INTO notify.dead_letters (event_id, event_type, error, payload, tenant_id)
-                   VALUES ($1, $2, $3, $4, $5)
-                   ON CONFLICT (event_id) DO UPDATE SET error = EXCLUDED.error, created_at = now(), tenant_id = EXCLUDED.tenant_id"#,
-            )
-            .bind(event.id)
-            .bind(&event.event_type)
-            .bind(error.to_string())
-            .bind(&event.payload)
-            .bind(event.tenant_id)
-            .execute(&mut *dead)
-            .await?;
-            // Park the event so a poison message cannot block the queue.
-            sqlx::query("UPDATE shared.outbox_events SET status = 'failed' WHERE id = $1")
+            let attempts = event.attempts + 1;
+            let message = error.to_string();
+            // Unknown mappings are deterministic (not transient) - dead-letter immediately.
+            let permanent = message.contains("no notification mapping for event type");
+            let max_attempts = if permanent { 1 } else { MAX_ATTEMPTS };
+            tracing::error!(
+                event_id = %event.id,
+                attempts,
+                max_attempts,
+                permanent,
+                %error,
+                "notification delivery failed"
+            );
+
+            if attempts >= max_attempts {
+                let mut dead = db.begin().await?;
+                let dead_lettered: Result<(), sqlx::Error> = async {
+                    sqlx::query(
+                        r#"INSERT INTO notify.dead_letters (event_id, event_type, error, payload, tenant_id)
+                           VALUES ($1, $2, $3, $4, $5)
+                           ON CONFLICT (event_id) DO UPDATE SET error = EXCLUDED.error, created_at = now(), tenant_id = EXCLUDED.tenant_id"#,
+                    )
+                    .bind(event.id)
+                    .bind(&event.event_type)
+                    .bind(&message)
+                    .bind(&event.payload)
+                    .bind(event.tenant_id)
+                    .execute(&mut *dead)
+                    .await?;
+                    sqlx::query(
+                        "UPDATE shared.outbox_events \
+                         SET status = 'failed', attempts = $2, last_error = $3 \
+                         WHERE id = $1",
+                    )
+                    .bind(event.id)
+                    .bind(attempts)
+                    .bind(&message)
+                    .execute(&mut *dead)
+                    .await?;
+                    dead.commit().await?;
+                    Ok(())
+                }
+                .await;
+
+                if let Err(persist_err) = dead_lettered {
+                    // Do not block the queue on dead-letter persistence failure:
+                    // reschedule the event with backoff so it is retried.
+                    tracing::error!(
+                        event_id = %event.id,
+                        error = %persist_err,
+                        "failed to persist dead-letter; rescheduling event"
+                    );
+                    let delay = backoff_seconds(attempts);
+                    let mut retry = db.begin().await?;
+                    sqlx::query(
+                        "UPDATE shared.outbox_events \
+                         SET attempts = $2, last_error = $3, next_attempt_at = now() + make_interval(secs => $4) \
+                         WHERE id = $1",
+                    )
+                    .bind(event.id)
+                    .bind(attempts)
+                    .bind(&message)
+                    .bind(delay as f64)
+                    .execute(&mut *retry)
+                    .await?;
+                    retry.commit().await?;
+                }
+            } else {
+                let delay = backoff_seconds(attempts);
+                let mut retry = db.begin().await?;
+                sqlx::query(
+                    "UPDATE shared.outbox_events \
+                     SET attempts = $2, last_error = $3, next_attempt_at = now() + make_interval(secs => $4) \
+                     WHERE id = $1",
+                )
                 .bind(event.id)
-                .execute(&mut *dead)
+                .bind(attempts)
+                .bind(&message)
+                .bind(delay as f64)
+                .execute(&mut *retry)
                 .await?;
-            dead.commit().await?;
+                retry.commit().await?;
+                tracing::warn!(
+                    event_id = %event.id,
+                    attempts,
+                    delay_seconds = delay,
+                    "outbox event scheduled for retry"
+                );
+            }
             Ok(1)
         }
     }
@@ -241,7 +321,16 @@ async fn deliver(
     .await?;
     let mut emails = Vec::new();
     let mut sms_messages = Vec::new();
-    for mut notification in dispatch::dispatch(&event.event_type, &event.payload) {
+    let notifications = dispatch::dispatch(&event.event_type, &event.payload);
+    if notifications.is_empty() {
+        tracing::warn!(
+            event_id = %event.id,
+            event_type = %event.event_type,
+            tenant_id = %event.tenant_id,
+            "known outbox event produced no notification recipients; acknowledging without delivery"
+        );
+    }
+    for mut notification in notifications {
         if let Some((title, body)) = &template {
             notification.title = crate::api::render_template(title, &event.payload);
             notification.body = crate::api::render_template(body, &event.payload);

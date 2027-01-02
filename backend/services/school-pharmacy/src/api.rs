@@ -318,16 +318,19 @@ async fn audit(
     }
 }
 
-async fn emit_event(
-    db: &Db,
+async fn emit_event<'e, E>(
+    executor: E,
     tenant_id: Uuid,
     aggregate_type: &str,
     aggregate_id: Uuid,
     event_type: &str,
     payload: serde_json::Value,
-) {
-    if let Err(e) = enqueue_event(
-        db,
+) -> ApiResult<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    enqueue_event(
+        executor,
         tenant_id,
         aggregate_type,
         aggregate_id,
@@ -335,9 +338,7 @@ async fn emit_event(
         payload,
     )
     .await
-    {
-        tracing::error!(%e, event_type, "outbox event failed");
-    }
+    .map_err(map_db_error)
 }
 
 // ------------------------------------------------------- medicine handlers
@@ -713,12 +714,11 @@ async fn create_medicine_batch(
     .await
     .map_err(map_db_error)?;
 
-    tx.commit().await.map_err(map_db_error)?;
-
     emit_event(
-        &db, user.tenant_id(), "medicine_batch", row.id, "medicine.stock.received",
+        &mut *tx, user.tenant_id(), "medicine_batch", row.id, "medicine.stock.received",
         serde_json::json!({"medicine_id": medicine_id, "batch_id": row.id, "quantity": body.quantity}),
-    ).await;
+    ).await?;
+    tx.commit().await.map_err(map_db_error)?;
 
     audit(
         &db,
@@ -1016,12 +1016,11 @@ async fn create_stock_receipt(
     .await
     .map_err(map_db_error)?;
 
-    tx.commit().await.map_err(map_db_error)?;
-
     emit_event(
-        &db, user.tenant_id(), "stock_receipt", row.id, "medicine.stock.received",
+        &mut *tx, user.tenant_id(), "stock_receipt", row.id, "medicine.stock.received",
         serde_json::json!({"medicine_id": medicine_id, "quantity": body.quantity, "balance_after": new_balance}),
-    ).await;
+    ).await?;
+    tx.commit().await.map_err(map_db_error)?;
 
     audit(
         &db,
@@ -1234,12 +1233,11 @@ async fn create_stock_issue(
     .await
     .map_err(map_db_error)?;
 
-    tx.commit().await.map_err(map_db_error)?;
-
     emit_event(
-        &db, user.tenant_id(), "stock_issue", row.id, "medicine.stock.issued",
+        &mut *tx, user.tenant_id(), "stock_issue", row.id, "medicine.stock.issued",
         serde_json::json!({"medicine_id": medicine_id, "quantity": body.quantity, "balance_after": new_balance}),
-    ).await;
+    ).await?;
+    tx.commit().await.map_err(map_db_error)?;
 
     audit(
         &db,
@@ -1440,12 +1438,11 @@ async fn create_stock_adjustment(
     .await
     .map_err(map_db_error)?;
 
-    tx.commit().await.map_err(map_db_error)?;
-
     emit_event(
-        &db, user.tenant_id(), "stock_adjustment", row.id, "medicine.stock.issued",
+        &mut *tx, user.tenant_id(), "stock_adjustment", row.id, "medicine.stock.issued",
         serde_json::json!({"medicine_id": medicine_id, "delta": body.quantity_delta, "balance_after": new_balance}),
-    ).await;
+    ).await?;
+    tx.commit().await.map_err(map_db_error)?;
 
     audit(
         &db,
