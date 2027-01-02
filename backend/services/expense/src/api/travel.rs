@@ -171,6 +171,8 @@ pub(super) async fn set_travel_status(
                 .await
                 .is_some_and(|manager_user| manager_user == user.user_id());
     match body.status.as_str() {
+        // No break-glass: the traveller must not approve/reject their own request.
+        "approved" | "rejected" if is_owner => return Err(ApiError::Forbidden),
         "approved" | "rejected" if !is_approver => return Err(ApiError::Forbidden),
         // Completing records the trip's actual cost: the traveller owns those
         // numbers, an approver may also close it out on their behalf.

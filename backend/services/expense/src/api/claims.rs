@@ -219,6 +219,21 @@ pub(super) async fn set_status(
         }
         ClaimStatus::Reimbursed => {
             require(&user, "expense.approve")?;
+            if !elevated {
+                let manager = resolve_manager(&clients, tenant, claim.employee_id).await;
+                if manager != Some(user.user_id()) {
+                    return Err(ApiError::Forbidden);
+                }
+            }
+            // Fail closed: block self-reimbursement, and deny when the actor's
+            // employee identity cannot be resolved (cannot prove not self).
+            match mine {
+                Some(actor_employee) if actor_employee == claim.employee_id => {
+                    return Err(ApiError::Forbidden);
+                }
+                None => return Err(ApiError::Forbidden),
+                Some(_) => {}
+            }
         }
         ClaimStatus::Draft => return Err(ApiError::Validation("cannot return to draft".into())),
     }
