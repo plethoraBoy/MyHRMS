@@ -120,7 +120,11 @@ jobs:
       FINANCE_URL: http://localhost:8087
       TALENT_URL: http://localhost:8088
       WORK_URL: http://localhost:8094
+      SCHOOL_CORE_URL: http://localhost:8095
+      SCHOOL_STUDENT_URL: http://localhost:8096
+      SCHOOL_HEALTH_URL: http://localhost:8097
       SCHOOL_PHARMACY_URL: http://localhost:8098
+      SCHOOL_REPORTING_URL: http://localhost:8099
       # Admin seeded by `hrms-auth bootstrap`. A dedicated tenant (not the
       # platform workspace, which renders the operator console) keeps the
       # tenant HR UI; in non-production CI an unmapped tenant falls back to the
@@ -156,7 +160,11 @@ jobs:
           -p hrms-talent-hiring
           -p hrms-work-management
           -p hrms-communications
+          -p hrms-school-core
+          -p hrms-school-student
+          -p hrms-school-health
           -p hrms-school-pharmacy
+          -p hrms-school-reporting
           -p hrms-gateway
       - name: Bootstrap administrator
         working-directory: backend
@@ -178,13 +186,18 @@ jobs:
           start_service finance-payroll 8087
           start_service talent-hiring 8088
           start_service work-management 8094
+          start_service school-core 8095
+          start_service school-student 8096
+          start_service school-health 8097
           start_service school-pharmacy 8098
+          start_service school-reporting 8099
           start_service gateway 8080
       - name: Wait for backend readiness
         run: |
           set -euo pipefail
           for entry in auth:8081 organization:8082 people-workforce:8083 communications:8085 \
-                       finance-payroll:8087 talent-hiring:8088 work-management:8094 school-pharmacy:8098 gateway:8080; do
+                       finance-payroll:8087 talent-hiring:8088 work-management:8094 school-core:8095 \
+                       school-student:8096 school-health:8097 school-pharmacy:8098 school-reporting:8099 gateway:8080; do
             name=${entry%%:*}
             port=${entry##*:}
             pid=$(cat ".logs/$name.pid")
