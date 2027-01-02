@@ -6,12 +6,13 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
+import QRCode from "react-qr-code";
 import { RiShieldCheckLine } from "@/lib/icons";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 import { Button } from "@workspace/ui/components/base/buttons/button";
 import { FormField } from "@workspace/ui/components/patterns/form-field";
-import { api, ApiError } from "@workspace/api-client/client";
+import { api, ApiError, isMfaSetupRequired } from "@workspace/api-client/client";
 
 import { useAuth } from "@/stores/auth-store";
 import { apiBaseUrl } from "@/lib/api-base";
@@ -35,6 +36,8 @@ export interface LoginViewProps {
   variant?: "tenant" | "platform";
 }
 
+type MfaEnrollment = { secret: string; otpauth_url: string; recovery_codes: string[] };
+
 export function LoginView({
   defaultWorkspace = "",
   redirectTo = "/",
@@ -44,6 +47,13 @@ export function LoginView({
   const setSession = useAuth((state) => state.setSession);
   const token = useAuth((state) => state.accessToken);
   const [mfaRequired, setMfaRequired] = useState(false);
+  const [setupToken, setSetupToken] = useState<string | null>(null);
+  const [setupEmail, setSetupEmail] = useState<string | null>(null);
+  const [setupEnrollment, setSetupEnrollment] = useState<MfaEnrollment | null>(null);
+  const [setupCode, setSetupCode] = useState("");
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupDone, setSetupDone] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
 
   useEffect(() => {
     if (token) router.replace(redirectTo);
@@ -89,6 +99,60 @@ export function LoginView({
     window.location.href = `${base}/api/v1/auth/sso/start?${params.toString()}`;
   };
 
+  const resetSetup = () => {
+    setSetupToken(null);
+    setSetupEmail(null);
+    setSetupEnrollment(null);
+    setSetupCode("");
+    setSetupBusy(false);
+    setSetupDone(false);
+    setSetupError(null);
+    setMfaRequired(false);
+    setValue("password", "");
+    setValue("totp_code", "");
+  };
+
+  const beginMfaSetup = async () => {
+    if (!setupToken) return;
+    setSetupBusy(true);
+    setSetupError(null);
+    try {
+      const { data } = await api.enrollMfa(setupToken);
+      setSetupEnrollment(data);
+    } catch (err) {
+      setSetupError(err instanceof ApiError ? err.message : "Unable to start MFA setup.");
+    } finally {
+      setSetupBusy(false);
+    }
+  };
+
+  const confirmMfaSetup = async () => {
+    if (!setupToken) return;
+    const code = setupCode.trim();
+    if (code.length < 6) {
+      setSetupError("Enter the 6-digit code from your authenticator app.");
+      return;
+    }
+    setSetupBusy(true);
+    setSetupError(null);
+    try {
+      await api.activateMfa(code, setupToken);
+      setSetupDone(true);
+      setSetupEnrollment(null);
+      setSetupToken(null);
+    } catch (err) {
+      setSetupError(
+        err instanceof ApiError
+          ? err.status === 401
+            ? "That code was invalid or expired. Enter the current 6-digit code and try again."
+            : err.message
+          : "Unable to activate MFA.",
+      );
+    } finally {
+      setSetupBusy(false);
+    }
+  };
+
   const onSubmit = handleSubmit(async (values) => {
     if (mfaRequired && (values.totp_code ?? "").trim().length < 6) {
       setError("root", { message: "Enter the 6-digit code from your authenticator app." });
@@ -96,6 +160,17 @@ export function LoginView({
     }
     try {
       const { data } = await api.login(values);
+      if (isMfaSetupRequired(data)) {
+        // No session tokens are issued until MFA is enrolled. Keep the
+        // restricted setup token in memory only; never store it as a session.
+        setSetupToken(data.mfa_setup_token);
+        setSetupEmail(data.email);
+        setSetupEnrollment(null);
+        setSetupCode("");
+        setSetupDone(false);
+        setSetupError(null);
+        return;
+      }
       setSession(data.access_token, data.refresh_token, {
         userId: data.user_id,
         tenantId: data.tenant_id,
@@ -199,6 +274,108 @@ export function LoginView({
                 : "Use your workspace credentials to continue."}
             </p>
 
+            {setupToken || setupDone ? (
+              <div className="mt-8 flex flex-col gap-4">
+                {setupError && (
+                  <p
+                    role="alert"
+                    className="rounded-2xl border border-border-error-default bg-background-tertiary-error px-3 py-2 text-body-2-medium text-text-error-primary"
+                  >
+                    {setupError}
+                  </p>
+                )}
+
+                {setupDone ? (
+                  <>
+                    <div className="rounded-2xl border border-border-success-default bg-background-tertiary-success px-4 py-3">
+                      <p className="text-body-2-medium text-text-success-primary">
+                        Multi-factor authentication is enabled for {setupEmail ?? "your account"}.
+                      </p>
+                      <p className="mt-1 text-caption-1-regular text-text-secondary">
+                        Sign in again with your password and your new authenticator code to continue.
+                      </p>
+                    </div>
+                    <Button variant="primary" size="medium" className="w-full" onClick={resetSetup}>
+                      Back to sign in
+                    </Button>
+                  </>
+                ) : !setupEnrollment ? (
+                  <>
+                    <div className="rounded-2xl border border-border-secondary bg-background-secondary-default px-4 py-3">
+                      <p className="text-body-2-medium text-text-primary">Multi-factor authentication setup required</p>
+                      <p className="mt-1 text-caption-1-regular text-text-secondary">
+                        Your organization requires MFA before this account can sign in
+                        {setupEmail ? ` (${setupEmail})` : ""}. Your password was verified, but no
+                        session was created yet. Set up an authenticator app now to continue.
+                      </p>
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="medium"
+                      className="w-full"
+                      disabled={setupBusy}
+                      onClick={() => void beginMfaSetup()}
+                    >
+                      {setupBusy ? "Preparing setup…" : "Set up authenticator"}
+                    </Button>
+                    <Button variant="secondary" size="medium" className="w-full" onClick={resetSetup}>
+                      Back to sign in
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <div className="rounded-2xl border border-border-secondary bg-background-secondary-default px-4 py-3">
+                      <p className="text-body-2-medium text-text-primary">Scan this code with your authenticator app</p>
+                      <p className="mt-1 text-caption-1-regular text-text-secondary">
+                        Scan the QR code or enter the secret manually, then enter the 6-digit code to confirm.
+                        Save your recovery codes somewhere safe.
+                      </p>
+                    </div>
+                    <div className="flex justify-center rounded-2xl border border-border-secondary bg-white p-4">
+                      <QRCode value={setupEnrollment.otpauth_url} size={160} aria-label="Authenticator setup QR code" />
+                    </div>
+                    <div className="rounded-2xl border border-border-secondary bg-background-secondary-default px-3 py-2">
+                      <p className="text-caption-1-regular text-text-tertiary">Setup secret (manual entry)</p>
+                      <p className="mt-1 break-all font-mono text-caption-1-regular text-text-primary">{setupEnrollment.secret}</p>
+                    </div>
+                    <div className="rounded-2xl border border-border-secondary bg-background-secondary-default px-3 py-2">
+                      <p className="text-caption-1-regular text-text-tertiary">Recovery codes (save these now)</p>
+                      <div className="mt-2 grid grid-cols-2 gap-1">
+                        {setupEnrollment.recovery_codes.map((code) => (
+                          <span key={code} className="font-mono text-caption-1-regular text-text-primary">
+                            {code}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-body-2-medium text-text-primary">Authenticator code</span>
+                      <input
+                        name="mfa_setup_code"
+                        value={setupCode}
+                        onChange={(e) => setSetupCode(e.target.value)}
+                        placeholder="123456"
+                        autoComplete="one-time-code"
+                        inputMode="numeric"
+                        className="rounded-full border border-border-secondary bg-background-primary-default px-4 py-2.5 text-body-2-regular text-text-primary outline-none focus:border-border-brand-default"
+                      />
+                    </label>
+                    <Button
+                      variant="primary"
+                      size="medium"
+                      className="w-full"
+                      disabled={setupBusy}
+                      onClick={() => void confirmMfaSetup()}
+                    >
+                      {setupBusy ? "Confirming…" : "Activate MFA and continue"}
+                    </Button>
+                    <Button variant="secondary" size="medium" className="w-full" onClick={resetSetup}>
+                      Cancel
+                    </Button>
+                  </>
+                )}
+              </div>
+            ) : (
             <form className="mt-8 flex flex-col gap-5" onSubmit={onSubmit} noValidate>
               {errors.root?.message && (
                 <p
@@ -266,6 +443,7 @@ export function LoginView({
                 {isSubmitting ? "Signing in…" : "Sign in"}
               </Button>
             </form>
+            )}
 
             {sso && ssoEntry.visible && (
               <div className="mt-6 flex flex-col gap-3">
